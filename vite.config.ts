@@ -5,7 +5,7 @@ export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
   plugins: [react()],
   server: {
-    port: 5175,
-    strictPort: false,
+    port: 5199,
+    strictPort: true,
   },
 });

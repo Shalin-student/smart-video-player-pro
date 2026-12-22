@@ -4,9 +4,9 @@
   "version": "2.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --port 5175",
+    "dev": "vite --port 5199 --strictPort",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --port 5175",
+    "preview": "vite preview --port 5199 --strictPort",
     "test": "vitest run"
   },
   "dependencies": {
