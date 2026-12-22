@@ -417,7 +417,7 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
               )}
               <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6 }}>
                 <ShieldCheck size={13} color="var(--success)" />
-                Local on-device profile — zero cloud accounts or remote servers. Export backups anytime in Dashboard.
+                Local on-device profile — zero cloud accounts or remote servers. Download a backup anytime in See My Progress → Storage. Your PIN and photo are never included.
               </div>
             </div>
 

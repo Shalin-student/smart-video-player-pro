@@ -1925,15 +1925,39 @@ export function App() {
               setState((prev) => ({ ...prev, dailyStats: buildSampleDailyStats() }));
               notify('Loaded 45-day sample study history', 'info');
             }}
-            onResetAllData={() => {
+            onResetAllData={async () => {
+              persistenceLockRef.current = true;
+              if (saveTimerRef.current) {
+                window.clearTimeout(saveTimerRef.current);
+                saveTimerRef.current = null;
+              }
               const fresh = createDefaultState();
-              const epoch = readLocalEpoch();
+              const res = await replaceStateAtomically({
+                next: fresh,
+                sessionEpoch: sessionEpochRef.current,
+                safetyCopy: null,
+                journal: null,
+              });
+              if (!res.ok) {
+                if (res.reason === 'stale') {
+                  setTabNotice('stale');
+                } else {
+                  persistenceLockRef.current = false;
+                  notify('Could not reset all data. Your library was not changed.', 'info');
+                }
+                return false;
+              }
+              writeLocalEpoch(res.epoch);
+              sessionEpochRef.current = res.epoch;
+              saveAppState(fresh, res.epoch);
               setState(fresh);
-              saveAppState(fresh, epoch);
-              saveStateToIndexedDb(fresh, epoch).catch(() => {});
+              setRestoreNotice(null);
               setMiniActive(false);
               setAbRange({ a: null, b: null });
               setView('home');
+              await deleteAllSafetyCopies();
+              persistenceLockRef.current = false;
+              return true;
             }}
             onGoHome={() => navigateView('home')}
             onOpenQuickMenu={() => setShowQuickMenu(true)}

@@ -141,7 +141,7 @@ export const DocsAndShortcutsView: React.FC<{ onGoHome?: () => void; onOpenQuick
           <ShieldCheck size={17} color="var(--success)" /> Local-First Privacy Guarantee
         </div>
         <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-          Local videos and study notes stay on this device — zero accounts, zero telemetry servers, and zero file uploads. Playlists, watch progress, visual bookmarks, study plans, and EQ presets are stored locally in IndexedDB with 1-click JSON &amp; Markdown export. Online videos (YouTube or direct URLs) connect directly to their hosts, and in-browser Frame OCR downloads its language data pack on first use.
+          Local videos and study notes stay on this device — zero accounts, zero telemetry servers, and zero file uploads. Playlists, watch progress, visual bookmarks, study plans, and EQ presets are stored locally in IndexedDB. You can download and restore a JSON backup in See My Progress → Storage. Online videos (YouTube or direct URLs) connect directly to their hosts, and in-browser Frame OCR downloads its language data pack on first use.
         </p>
       </div>
       </div>

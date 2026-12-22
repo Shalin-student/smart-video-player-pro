@@ -75,7 +75,7 @@ A calm, desktop-first, privacy-first **web video learning studio** built with **
 
 - **Honest Day-1 Learning Analytics (`#analytics`)**: Starts with clean `0m` metrics on a fresh workspace (plus a 1-click **`Load Sample 45-Day History`** button for demoing charts), featuring a 365-day study heatmap, current/best streak tracker, **Course ETA Predictor**, and **Effective Time Saved** from `>1×` speeds.
 - **Bulk Study Planner (`#planning`)**: Calendar scheduler supporting multi-lesson batch scheduling, status tracking (`Scheduled`, `In Progress`, `Completed`, `Missed`), and automatic completion sync when lessons finish.
-- **100 MB+ IndexedDB Storage & Backup (`Dashboard → Storage`)**: Debounced persistence (`1500ms` + immediate flush on tab hide/unload), real `navigator.storage.estimate()` quota telemetry, validated JSON Backup Export/Import, and PWA offline shell (`public/sw.js`) with network-first HTML + `Range`/media stream bypass.
+- **100 MB+ IndexedDB Storage & Backup (`See My Progress → Storage`)**: Debounced persistence (`1500ms` + immediate flush on tab hide/unload), real `navigator.storage.estimate()` quota telemetry, versioned SHA-256 JSON Backup & Restore with preview, automatic safety copies, reload verification, Undo last restore, cross-tab protection, and PWA offline shell (`public/sw.js`) with network-first HTML + `Range`/media stream bypass.
 
 ---
 

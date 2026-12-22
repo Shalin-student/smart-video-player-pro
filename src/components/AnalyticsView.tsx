@@ -37,7 +37,7 @@ interface AnalyticsViewProps {
   onClearBookmarks: () => void;
   onClearWatchHistory: () => void;
   onLoadSampleHistory: () => void;
-  onResetAllData: () => void;
+  onResetAllData: () => Promise<boolean>;
   onGoHome: () => void;
   onOpenQuickMenu: () => void;
   backupSection?: React.ReactNode;
@@ -952,11 +952,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                       ? 'clearing cached local video vault'
                       : 'resetting all data'}
                     ?
+                    {confirmAction === 'reset'
+                      ? ' Download a backup first if you may need this data.'
+                      : ''}
                   </span>
                   <button
                     className="btn-primary"
                     style={{ height: 32, background: 'var(--danger)', color: '#ffffff', border: 'none' }}
                     onClick={async () => {
+                      let ok = true;
                       if (confirmAction === 'bookmarks') onClearBookmarks();
                       if (confirmAction === 'history') onClearWatchHistory();
                       if (confirmAction === 'vault') {
@@ -964,12 +968,17 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                         refreshStorage();
                       }
                       if (confirmAction === 'reset') {
-                        await clearMediaVault();
-                        onResetAllData();
+                        ok = await onResetAllData();
+                        if (ok) {
+                          await clearMediaVault();
+                          refreshStorage();
+                        }
                       }
                       setConfirmAction(null);
-                      setStatusMsg('Storage action completed cleanly.');
-                      setTimeout(() => setStatusMsg(null), 2600);
+                      if (ok) {
+                        setStatusMsg('Storage action completed cleanly.');
+                        setTimeout(() => setStatusMsg(null), 2600);
+                      }
                     }}
                   >
                     Yes, Proceed
