@@ -8797,11 +8797,10 @@ button.sp-search-cmd-left:hover {
   font-weight: 700;
   color: var(--text-bright);
   user-select: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: list-item;
+  width: fit-content;
   border-radius: 6px;
-  padding: 2px 4px;
+  padding: 2px 6px;
 }
 
 .s1-details-body {
