@@ -106,6 +106,21 @@ export async function countStoredDirectoryHandles(): Promise<number> {
   }
 }
 
+export async function listDirectoryHandleIds(): Promise<Set<string>> {
+  try {
+    const db = await openHandlesDb();
+    return await new Promise<Set<string>>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAllKeys();
+      tx.oncomplete = () => resolve(new Set((req.result ?? []).map(String)));
+      tx.onerror = () => resolve(new Set());
+      tx.onabort = () => resolve(new Set());
+    });
+  } catch {
+    return new Set();
+  }
+}
+
 interface ScannedFileEntry {
   file: File;
   folder: string;

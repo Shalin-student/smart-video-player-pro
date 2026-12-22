@@ -13,6 +13,36 @@ import {
 import { toLocalDateKey } from '../utils/format';
 
 const STORAGE_KEY = 'smart-video-player-pro:v2';
+export const LOCAL_EPOCH_KEY = 'smart-video-player-pro:restore-epoch';
+
+export function readLocalEpoch(): number {
+  try {
+    return Number(localStorage.getItem(LOCAL_EPOCH_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeLocalEpoch(epoch: number): void {
+  try {
+    localStorage.setItem(LOCAL_EPOCH_KEY, String(epoch));
+  } catch {
+    /* the IndexedDB check still protects us */
+  }
+}
+
+export function readMirrorEpoch(): number {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as { restoreEpoch?: unknown };
+    return typeof parsed?.restoreEpoch === 'number' && Number.isFinite(parsed.restoreEpoch)
+      ? parsed.restoreEpoch
+      : 0;
+  } catch {
+    return 0;
+  }
+}
 
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
   fontSize: 19,
@@ -339,9 +369,10 @@ export function loadAppState(): PlayerAppState {
 
 // Lightweight localStorage mirror strips large inline image data URLs so localStorage never overflows 5MB
 // (full thumbnails & cover images persist cleanly inside 100MB+ IndexedDB).
-export function saveAppState(state: PlayerAppState): boolean {
+export function saveAppState(state: PlayerAppState, sessionEpoch: number): boolean {
+  if (readLocalEpoch() > sessionEpoch) return false;
   try {
-    const compact: PlayerAppState = {
+    const compact: PlayerAppState & { restoreEpoch: number } = {
       ...state,
       playlists: state.playlists.map((pl) => ({
         ...pl,
@@ -371,6 +402,7 @@ export function saveAppState(state: PlayerAppState): boolean {
               : state.settings.profile?.avatarDataUrl,
         },
       },
+      restoreEpoch: sessionEpoch,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
     return true;

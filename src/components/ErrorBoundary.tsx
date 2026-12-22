@@ -1,5 +1,5 @@
 import React from 'react';
-import { createDefaultState, saveAppState } from '../lib/storage';
+import { createDefaultState, readLocalEpoch, saveAppState } from '../lib/storage';
 import { saveStateToIndexedDb } from '../lib/idbStore';
 
 interface ErrorBoundaryState {
@@ -19,8 +19,9 @@ export class ErrorBoundary extends React.Component<
 
   private handleReset = async () => {
     const fresh = createDefaultState();
-    saveAppState(fresh);
-    await saveStateToIndexedDb(fresh);
+    const epoch = readLocalEpoch();
+    saveAppState(fresh, epoch);
+    await saveStateToIndexedDb(fresh, epoch);
     window.location.reload();
   };
 

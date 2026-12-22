@@ -31,6 +31,7 @@ import {
   calculateStreaks,
   createDefaultState,
   loadAppState,
+  readLocalEpoch,
   sanitizeAppState,
   saveAppState,
 } from './lib/storage';
@@ -166,8 +167,9 @@ export function App() {
   // Hydrate full 100MB+ IndexedDB state + AUTOMATICALLY rehydrate local videos from Permanent Media Vault!
   useEffect(() => {
     let active = true;
-    loadStateFromIndexedDb().then(async (idbState) => {
+    loadStateFromIndexedDb().then(async (loaded) => {
       if (!active) return;
+      const idbState = loaded.status === 'ok' ? loaded.state : null;
       let targetState = stateRef.current;
       if (idbState && Array.isArray(idbState.playlists) && idbState.playlists.length > 0) {
         const sanitized = sanitizeAppState(idbState, true);
@@ -374,8 +376,9 @@ export function App() {
   const flushPersistence = useCallback(() => {
     if (!isHydrated) return;
     const latest = stateRef.current;
-    saveAppState(latest);
-    saveStateToIndexedDb(latest).catch(() => {});
+    const epoch = readLocalEpoch();
+    saveAppState(latest, epoch);
+    saveStateToIndexedDb(latest, epoch).catch(() => {});
   }, [isHydrated]);
 
   useEffect(() => {
@@ -1597,9 +1600,10 @@ export function App() {
             }}
             onResetAllData={() => {
               const fresh = createDefaultState();
+              const epoch = readLocalEpoch();
               setState(fresh);
-              saveAppState(fresh);
-              saveStateToIndexedDb(fresh).catch(() => {});
+              saveAppState(fresh, epoch);
+              saveStateToIndexedDb(fresh, epoch).catch(() => {});
               setMiniActive(false);
               setAbRange({ a: null, b: null });
               setView('home');

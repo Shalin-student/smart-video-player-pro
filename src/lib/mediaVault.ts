@@ -306,6 +306,30 @@ export async function getMediaVaultStats(): Promise<{ count: number; totalBytes:
   }
 }
 
+export async function listStoredMediaIds(): Promise<{
+  blobIds: Set<string>;
+  fileHandleIds: Set<string>;
+}> {
+  try {
+    const db = await openMediaDb();
+    return await new Promise<{ blobIds: Set<string>; fileHandleIds: Set<string> }>((resolve) => {
+      const tx = db.transaction([BLOBS_STORE, FILE_HANDLES_STORE], 'readonly');
+      const blobReq = tx.objectStore(BLOBS_STORE).getAllKeys();
+      const handleReq = tx.objectStore(FILE_HANDLES_STORE).getAllKeys();
+      tx.oncomplete = () => {
+        resolve({
+          blobIds: new Set((blobReq.result ?? []).map(String)),
+          fileHandleIds: new Set((handleReq.result ?? []).map(String)),
+        });
+      };
+      tx.onerror = () => resolve({ blobIds: new Set(), fileHandleIds: new Set() });
+      tx.onabort = () => resolve({ blobIds: new Set(), fileHandleIds: new Set() });
+    });
+  } catch {
+    return { blobIds: new Set(), fileHandleIds: new Set() };
+  }
+}
+
 export async function clearMediaVault(): Promise<void> {
   try {
     const db = await openMediaDb();
