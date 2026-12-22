@@ -1,0 +1,1860 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  BookOpen,
+  Calendar,
+  Download,
+  Home,
+  Search,
+  Sliders,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
+  AppView,
+  Bookmark,
+  BookmarkTag,
+  LoopMode,
+  PdfQueueItem,
+  PlanStatus,
+  PlayerAppState,
+  PlayerSettings,
+  Playlist,
+  StudyPlanItem,
+  ThemeMode,
+  VideoItem,
+} from './types/player';
+import {
+  buildSampleDailyStats,
+  buildStressTest50Playlists,
+  buildStressTest50VideosPlaylist,
+  calculateStreaks,
+  createDefaultState,
+  loadAppState,
+  sanitizeAppState,
+  saveAppState,
+} from './lib/storage';
+import { loadStateFromIndexedDb, saveStateToIndexedDb } from './lib/idbStore';
+import { bumpHeatmapBucket } from './lib/lectureIntelligence';
+import { reorderArray } from './lib/miniPlayer';
+import {
+  deleteDirectoryHandle,
+  rehydratePlaylistFromHandle,
+  rehydratePlaylistSilentlyFromHandle,
+} from './lib/fsHandles';
+import {
+  deleteVideoAssets,
+  rehydrateLocalVideoSilently,
+  rehydrateLocalVideoWithPermission,
+  saveFileHandle,
+  saveVideoBlob,
+} from './lib/mediaVault';
+import { downloadStudyPdf, normalizeImageToJpeg, PdfCaptureItem } from './lib/pdfExport';
+import {
+  formatTime,
+  generateId,
+  isVideoFile,
+  probeVideoDurationsPooled,
+  sortLocalFilesSmart,
+  stripExtension,
+  toLocalDateKey,
+} from './utils/format';
+import { VideoPlayerController, VideoPlayerStage } from './components/VideoPlayerStage';
+import { PlaylistSidebar } from './components/PlaylistSidebar';
+import { StudyTimerState } from './components/InspectorPanel';
+import { HomeView } from './components/HomeView';
+import { AnalyticsView } from './components/AnalyticsView';
+import { PlanningView } from './components/PlanningView';
+import { DocsAndShortcutsView } from './components/DocsAndShortcutsView';
+import { ImportModal } from './components/ImportModal';
+import { CommandPalette } from './components/CommandPalette';
+import { CustomizeModal } from './components/CustomizeModal';
+import { PlaylistEditorModal } from './components/PlaylistEditorModal';
+import { LocalLoginScreen } from './components/LocalLoginScreen';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+const CONFETTI_PIECES = [
+  { dx: '-95px', dy: '75px', rot: '160deg', color: '#ffe033' },
+  { dx: '-65px', dy: '110px', rot: '-140deg', color: '#ff6b9d' },
+  { dx: '-30px', dy: '95px', rot: '210deg', color: '#4ade80' },
+  { dx: '10px', dy: '120px', rot: '-180deg', color: '#1e4ee8' },
+  { dx: '45px', dy: '95px', rot: '130deg', color: '#ffe033' },
+  { dx: '85px', dy: '75px', rot: '-120deg', color: '#ff6b9d' },
+  { dx: '-115px', dy: '45px', rot: '95deg', color: '#c4b5fd' },
+  { dx: '110px', dy: '50px', rot: '-160deg', color: '#4ade80' },
+  { dx: '-45px', dy: '140px', rot: '240deg', color: '#1e4ee8' },
+  { dx: '55px', dy: '135px', rot: '-210deg', color: '#c4b5fd' },
+  { dx: '-15px', dy: '65px', rot: '190deg', color: '#ffe033' },
+  { dx: '30px', dy: '65px', rot: '-110deg', color: '#ff6b9d' },
+];
+
+const THEME_OPTIONS: { id: ThemeMode; label: string; swatches: [string, string, string] }[] = [
+  { id: 'obsidian', label: 'Obsidian', swatches: ['#0c0d10', '#6366f1', '#f59e0b'] },
+  { id: 'alabaster', label: 'Alabaster', swatches: ['#f7f7f5', '#2563eb', '#0f172a'] },
+  { id: 'neobrutalism', label: 'Neo', swatches: ['#f5f0e4', '#4452ff', '#ffe033'] },
+  { id: 'oled', label: 'OLED', swatches: ['#000000', '#38bdf8', '#34d399'] },
+];
+
+function parseHashRoute(): { view: AppView; playlistId?: string; videoId?: string } {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim();
+  if (!raw) return { view: 'home' };
+  const parts = raw.split('/').map(decodeURIComponent);
+  const head = parts[0];
+  if (head === 'home' || head === 'library') return { view: 'home' };
+  if (head === 'analytics' || head === 'dashboard') return { view: 'analytics' };
+  if (head === 'planning' || head === 'planner') return { view: 'planning' };
+  if (head === 'docs' || head === 'guide') return { view: 'docs' };
+  if (head === 'player') {
+    return { view: 'player', playlistId: parts[1], videoId: parts[2] };
+  }
+  return { view: 'home' };
+}
+
+export function App() {
+  const [state, setState] = useState<PlayerAppState>(() => {
+    const loaded = loadAppState();
+    const route = parseHashRoute();
+    if (route.playlistId && loaded.playlists.some((p) => p.id === route.playlistId)) {
+      const pl = loaded.playlists.find((p) => p.id === route.playlistId)!;
+      const vidId = route.videoId && pl.videos.some((v) => v.id === route.videoId)
+        ? route.videoId
+        : pl.lastVideoId || pl.videos[0]?.id || loaded.activeVideoId;
+      return { ...loaded, activePlaylistId: pl.id, activeVideoId: vidId };
+    }
+    return loaded;
+  });
+  const [view, setView] = useState<AppView>(() => parseHashRoute().view);
+  const [theaterMode, setTheaterMode] = useState(false);
+  const [showLeftPanel, setShowLeftPanel] = useState(true);
+  const [miniPos, setMiniPos] = useState<{ x: number; y: number } | null>(null);
+  const [miniDragging, setMiniDragging] = useState(false);
+  const [miniSize, setMiniSize] = useState<'compact' | 'medium'>('compact');
+  const miniHostRef = useRef<HTMLDivElement | null>(null);
+  const [showQuickMenu, setShowQuickMenu] = useState(false);
+  const [loopMode, setLoopMode] = useState<LoopMode>('playlist');
+  const [abRange, setAbRange] = useState<{ a: number | null; b: number | null }>({ a: null, b: null });
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [customizeModalTab, setCustomizeModalTab] = useState<'hub' | 'profile' | null>(null);
+  const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null);
+  const [showSignInScreen, setShowSignInScreen] = useState<boolean>(() =>
+    Boolean(state.settings.profile.pinEnabled && state.settings.profile.pinCode)
+  );
+  const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const [, setLiveTime] = useState(0);
+  const [livePlaying, setLivePlaying] = useState(false);
+  const [miniActive, setMiniActive] = useState(false);
+  const [confettiKey, setConfettiKey] = useState<number | null>(null);
+  const [toasts, setToasts] = useState<{ id: number; text: string; tone: 'default' | 'success' | 'info' }[]>([]);
+  const [isHydrated, setIsHydrated] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  // Lifted wall-clock Study / Sleep Timer (survives closing Studio Drawer and playback re-renders!)
+  const [studyTimer, setStudyTimer] = useState<StudyTimerState>({
+    durationMin: 25,
+    remainingSec: 25 * 60,
+    running: false,
+    pauseOnEnd: true,
+  });
+  const timerTargetEndRef = useRef<number | null>(null);
+
+  // Hydrate full 100MB+ IndexedDB state + AUTOMATICALLY rehydrate local videos from Permanent Media Vault!
+  useEffect(() => {
+    let active = true;
+    loadStateFromIndexedDb().then(async (idbState) => {
+      if (!active) return;
+      let targetState = stateRef.current;
+      if (idbState && Array.isArray(idbState.playlists) && idbState.playlists.length > 0) {
+        const sanitized = sanitizeAppState(idbState, true);
+        const route = parseHashRoute();
+        let activePlaylistId = sanitized.activePlaylistId;
+        let activeVideoId = sanitized.activeVideoId;
+        if (route.playlistId && sanitized.playlists.some((p) => p.id === route.playlistId)) {
+          const pl = sanitized.playlists.find((p) => p.id === route.playlistId)!;
+          activePlaylistId = pl.id;
+          activeVideoId =
+            route.videoId && pl.videos.some((v) => v.id === route.videoId)
+              ? route.videoId
+              : pl.lastVideoId || pl.videos[0]?.id || activeVideoId;
+        }
+        targetState = {
+          ...sanitized,
+          activePlaylistId,
+          activeVideoId,
+          settings: {
+            ...sanitized.settings,
+            theme: stateRef.current.settings.theme,
+          },
+        };
+        setState(targetState);
+      }
+      setIsHydrated(true);
+
+      // Silently restore local videos from IndexedDB Media Vault (ZERO re-linking prompts!)
+      const playlistsWithEphemeral = targetState.playlists.filter((pl) =>
+        pl.videos.some((v) => v.sourceType === 'local' && v.isEphemeral)
+      );
+      if (playlistsWithEphemeral.length === 0) return;
+
+      const restoredUrlMap = new Map<string, string>();
+      for (const pl of playlistsWithEphemeral) {
+        for (const v of pl.videos) {
+          if (v.sourceType === 'local' && v.isEphemeral) {
+            const url = await rehydrateLocalVideoSilently(v.id);
+            if (!active) return;
+            if (url) restoredUrlMap.set(v.id, url);
+          }
+        }
+        // Fallback: check silent directory handle permission if any video in this folder playlist wasn't in blob vault
+        const stillMissing = pl.videos.some(
+          (v) => v.sourceType === 'local' && v.isEphemeral && !restoredUrlMap.has(v.id)
+        );
+        if (stillMissing && pl.hasPersistentFolder) {
+          const folderRestored = await rehydratePlaylistSilentlyFromHandle(pl.id, pl.videos);
+          if (!active) return;
+          if (folderRestored) {
+            folderRestored.forEach((rv) => {
+              if (!rv.isEphemeral && rv.src) restoredUrlMap.set(rv.id, rv.src);
+            });
+          }
+        }
+      }
+
+      if (restoredUrlMap.size > 0 && active) {
+        setState((prev) => ({
+          ...prev,
+          playlists: prev.playlists.map((pl) => ({
+            ...pl,
+            videos: pl.videos.map((v) => {
+              const freshUrl = restoredUrlMap.get(v.id);
+              return freshUrl ? { ...v, src: freshUrl, isEphemeral: false, hasVaultBlob: true } : v;
+            }),
+          })),
+        }));
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // True 60fps Free-Draggable Mini-Player (move anywhere on screen, clamped cleanly to viewport!)
+  const handleMiniDragStart = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const host = miniHostRef.current;
+    if (!host) return;
+    e.preventDefault();
+    const rect = host.getBoundingClientRect();
+    const offsetX = e.clientX - rect.left;
+    const offsetY = e.clientY - rect.top;
+    setMiniDragging(true);
+    setMiniPos({ x: rect.left, y: rect.top });
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const w = host.offsetWidth || rect.width;
+      const h = host.offsetHeight || rect.height;
+      const maxX = Math.max(12, window.innerWidth - w - 12);
+      const maxY = Math.max(12, window.innerHeight - h - 12);
+      const nextX = Math.max(12, Math.min(maxX, moveEvent.clientX - offsetX));
+      const nextY = Math.max(12, Math.min(maxY, moveEvent.clientY - offsetY));
+      setMiniPos({ x: nextX, y: nextY });
+    };
+    const onUp = () => {
+      setMiniDragging(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, []);
+
+  // Keep dragged Mini-Player safely inside viewport on window resize
+  useEffect(() => {
+    if (!miniPos) return;
+    const onResize = () => {
+      const host = miniHostRef.current;
+      const w = host?.offsetWidth ?? 340;
+      const h = host?.offsetHeight ?? 240;
+      setMiniPos((prev) =>
+        prev
+          ? {
+              x: Math.max(12, Math.min(window.innerWidth - w - 12, prev.x)),
+              y: Math.max(12, Math.min(window.innerHeight - h - 12, prev.y)),
+            }
+          : null
+      );
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [miniPos]);
+
+  // Capture PWA Install Prompt
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPromptEvent(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+  }, []);
+
+  const notify = useCallback((text: string, tone: 'default' | 'success' | 'info' = 'default') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 2800);
+  }, []);
+
+  const triggerConfetti = useCallback(() => {
+    setConfettiKey(Date.now());
+    window.setTimeout(() => setConfettiKey(null), 950);
+  }, []);
+
+  const playerControllerRef = useRef<VideoPlayerController | null>(null);
+  const pendingSeekRef = useRef<number | null>(null);
+
+  // Sync URL hash for Back/Forward navigation & deep-linking
+  useEffect(() => {
+    const targetHash =
+      view === 'player'
+        ? `#player/${encodeURIComponent(state.activePlaylistId)}/${encodeURIComponent(state.activeVideoId)}`
+        : `#${view}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [view, state.activePlaylistId, state.activeVideoId]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const parsed = parseHashRoute();
+      setView(parsed.view);
+      if (parsed.playlistId) {
+        setState((prev) => {
+          const pl = prev.playlists.find((p) => p.id === parsed.playlistId);
+          if (!pl) return prev;
+          const vidId =
+            parsed.videoId && pl.videos.some((v) => v.id === parsed.videoId)
+              ? parsed.videoId
+              : pl.lastVideoId || pl.videos[0]?.id || prev.activeVideoId;
+          return { ...prev, activePlaylistId: pl.id, activeVideoId: vidId };
+        });
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Activate persistent Mini-Player automatically whenever playback is active and user navigates away
+  useEffect(() => {
+    if (livePlaying) {
+      setMiniActive(true);
+    }
+  }, [livePlaying]);
+
+  const navigateView = useCallback((nextView: AppView) => {
+    setView(nextView);
+    const targetHash =
+      nextView === 'player'
+        ? `#player/${encodeURIComponent(state.activePlaylistId)}/${encodeURIComponent(state.activeVideoId)}`
+        : `#${nextView}`;
+    if (window.location.hash !== targetHash) {
+      window.history.pushState(null, '', targetHash);
+    }
+  }, [state.activePlaylistId, state.activeVideoId]);
+
+  // Debounced persistence (avoids 3,600x/hr full-library serialization while flushing immediately on tab hide/close)
+  const saveTimerRef = useRef<number | null>(null);
+  const flushPersistence = useCallback(() => {
+    if (!isHydrated) return;
+    const latest = stateRef.current;
+    saveAppState(latest);
+    saveStateToIndexedDb(latest).catch(() => {});
+  }, [isHydrated]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      flushPersistence();
+    }, 1500);
+    return () => {
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [state, isHydrated, flushPersistence]);
+
+  useEffect(() => {
+    const onVisibilityOrUnload = () => {
+      if (document.visibilityState === 'hidden') {
+        flushPersistence();
+      }
+    };
+    const onBeforeUnload = () => flushPersistence();
+    document.addEventListener('visibilitychange', onVisibilityOrUnload);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityOrUnload);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+    };
+  }, [flushPersistence]);
+
+  // Wall-clock Study Timer ticker (immune to video playback renders & drawer collapse)
+  useEffect(() => {
+    if (!studyTimer.running) {
+      timerTargetEndRef.current = null;
+      return;
+    }
+    if (!timerTargetEndRef.current) {
+      timerTargetEndRef.current = Date.now() + studyTimer.remainingSec * 1000;
+    }
+    const id = window.setInterval(() => {
+      if (!timerTargetEndRef.current) return;
+      const left = Math.max(0, Math.ceil((timerTargetEndRef.current - Date.now()) / 1000));
+      if (left <= 0) {
+        timerTargetEndRef.current = null;
+        setStudyTimer((prev) => {
+          if (prev.pauseOnEnd) {
+            playerControllerRef.current?.pause();
+          }
+          return { ...prev, running: false, remainingSec: 0 };
+        });
+        notify('Study timer complete! Take a short breather.', 'success');
+      } else {
+        setStudyTimer((prev) => (prev.remainingSec === left ? prev : { ...prev, remainingSec: left }));
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [studyTimer.running, notify]);
+
+  // Sync theme attribute to <html>
+  useEffect(() => {
+    document.documentElement.dataset.theme = state.settings.theme;
+  }, [state.settings.theme]);
+
+  // Global Ctrl+K Command Palette, Escape overlay dismissal, & Alt+1..5 view switch
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+        return;
+      }
+      if (e.key === 'Escape') {
+        if (showQuickMenu) setShowQuickMenu(false);
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.key === '1') navigateView('player');
+        if (e.key === '2') navigateView('home');
+        if (e.key === '3') navigateView('analytics');
+        if (e.key === '4') navigateView('planning');
+        if (e.key === '5') navigateView('docs');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showQuickMenu, navigateView]);
+
+  const activePlaylist = useMemo(
+    () => state.playlists.find((p) => p.id === state.activePlaylistId) ?? state.playlists[0],
+    [state.playlists, state.activePlaylistId]
+  );
+
+  const activeVideo = useMemo(
+    () => activePlaylist?.videos.find((v) => v.id === state.activeVideoId) ?? activePlaylist?.videos[0] ?? null,
+    [activePlaylist, state.activeVideoId]
+  );
+
+  const updateSettings = useCallback((updater: (prev: PlayerSettings) => PlayerSettings) => {
+    setState((prev) => ({
+      ...prev,
+      settings: updater(prev.settings),
+    }));
+  }, []);
+
+  const selectVideo = useCallback(
+    (playlistId: string, videoId: string, seekTimestamp?: number, keepCurrentView = false) => {
+      setAbRange({ a: null, b: null });
+      const isSameVideo =
+        stateRef.current.activePlaylistId === playlistId && stateRef.current.activeVideoId === videoId;
+      if (typeof seekTimestamp === 'number') {
+        if (isSameVideo) {
+          pendingSeekRef.current = null;
+          playerControllerRef.current?.seekTo(seekTimestamp);
+        } else {
+          // Consumed deterministically by VideoPlayerStage on loadedmetadata / YT onReady
+          pendingSeekRef.current = seekTimestamp;
+        }
+      } else {
+        pendingSeekRef.current = null;
+      }
+      setState((prev) => ({
+        ...prev,
+        activePlaylistId: playlistId,
+        activeVideoId: videoId,
+        playlists: prev.playlists.map((pl) =>
+          pl.id === playlistId
+            ? { ...pl, lastVideoId: videoId, lastWatchedAt: new Date().toISOString() }
+            : pl
+        ),
+      }));
+      if (!keepCurrentView) {
+        setView('player');
+      }
+    },
+    []
+  );
+
+  const handleVideoProgress = useCallback(
+    (videoId: string, position: number, duration: number, deltaWatchSec: number, speed: number) => {
+      const todayKey = toLocalDateKey();
+      setState((prev) => {
+        let newlyCompleted = false;
+        const playlists = prev.playlists.map((pl) => ({
+          ...pl,
+          videos: pl.videos.map((v) => {
+            if (v.id !== videoId) return v;
+            const effectiveDur = duration > 0 ? duration : v.duration;
+            const autoDone =
+              effectiveDur > 0 && position / effectiveDur >= prev.settings.autoCompleteThreshold;
+            if (autoDone && !v.completed) newlyCompleted = true;
+            return {
+              ...v,
+              duration: effectiveDur,
+              lastPosition: position,
+              watchTime: v.watchTime + deltaWatchSec,
+              completed: v.completed || autoDone,
+            };
+          }),
+        }));
+
+        const existingDay = prev.dailyStats[todayKey] ?? {
+          date: todayKey,
+          seconds: 0,
+          videosCompleted: 0,
+          sessions: 1,
+          speedSum: 0,
+          speedSamples: 0,
+        };
+
+        const dailyStats =
+          deltaWatchSec > 0 || newlyCompleted
+            ? {
+                ...prev.dailyStats,
+                [todayKey]: {
+                  ...existingDay,
+                  seconds: existingDay.seconds + deltaWatchSec,
+                  videosCompleted: existingDay.videosCompleted + (newlyCompleted ? 1 : 0),
+                  speedSum: existingDay.speedSum + (deltaWatchSec > 0 ? speed : 0),
+                  speedSamples: existingDay.speedSamples + (deltaWatchSec > 0 ? 1 : 0),
+                },
+              }
+            : prev.dailyStats;
+
+        const studyPlan = newlyCompleted
+          ? prev.studyPlan.map((item) =>
+              item.videoId === videoId ? { ...item, status: 'completed' as PlanStatus } : item
+            )
+          : prev.studyPlan;
+
+        return { ...prev, playlists, dailyStats, studyPlan };
+      });
+    },
+    []
+  );
+
+  const navigateRelativeVideo = useCallback(
+    (step: 1 | -1, keepCurrentView = false) => {
+      if (!activePlaylist || activePlaylist.videos.length === 0) return;
+      const idx = activePlaylist.videos.findIndex((v) => v.id === activeVideo?.id);
+      if (idx === -1) return;
+      let nextIdx = idx + step;
+      if (nextIdx >= activePlaylist.videos.length) {
+        if (loopMode === 'playlist') nextIdx = 0;
+        else return;
+      }
+      if (nextIdx < 0) nextIdx = activePlaylist.videos.length - 1;
+      selectVideo(activePlaylist.id, activePlaylist.videos[nextIdx].id, undefined, keepCurrentView);
+    },
+    [activePlaylist, activeVideo?.id, loopMode, selectVideo]
+  );
+
+  const handleVideoEnded = useCallback(() => {
+    if (state.settings.autoPlayNext || loopMode === 'playlist') {
+      navigateRelativeVideo(1, view !== 'player');
+    }
+  }, [state.settings.autoPlayNext, loopMode, navigateRelativeVideo, view]);
+
+  const streaks = useMemo(() => calculateStreaks(state.dailyStats), [state.dailyStats]);
+
+  const handleUpdateBookmark = useCallback(
+    (id: string, patch: { title: string; note: string; tag: BookmarkTag }) => {
+      setState((prev) => ({
+        ...prev,
+        bookmarks: prev.bookmarks.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+      }));
+    },
+    []
+  );
+
+  // Probe durations asynchronously with concurrency limit (3 decoders max) so large folders never exhaust RAM
+  const probeAndPatchDurations = useCallback((videos: VideoItem[]) => {
+    const candidates = videos.filter((v) => v.sourceType === 'local' && v.duration <= 0 && Boolean(v.src));
+    if (candidates.length === 0) return;
+    probeVideoDurationsPooled(
+      candidates.map((v) => ({ id: v.id, src: v.src })),
+      (vidId, dur) => {
+        if (dur <= 0) return;
+        setState((prev) => ({
+          ...prev,
+          playlists: prev.playlists.map((pl) => ({
+            ...pl,
+            videos: pl.videos.map((v) => (v.id === vidId && v.duration <= 0 ? { ...v, duration: dur } : v)),
+          })),
+        }));
+      },
+      3
+    ).catch(() => {});
+  }, []);
+
+  const handleImportPersistentFolder = useCallback(
+    (
+      folderName: string,
+      videos: VideoItem[],
+      targetPlaylistId: string | 'new',
+      newPlaylistName: string | undefined,
+      onPlaylistReady: (playlistId: string) => void
+    ) => {
+      const now = new Date().toISOString();
+      if (targetPlaylistId === 'new') {
+        const newId = generateId('pl');
+        const newPl: Playlist = {
+          id: newId,
+          name: newPlaylistName || folderName,
+          description: `Persistent local folder (${videos.length} videos) linked via File System Access API & IndexedDB.`,
+          accentColor: '#1e4ee8',
+          videos,
+          createdAt: now,
+          lastWatchedAt: now,
+          lastVideoId: videos[0].id,
+          hasPersistentFolder: true,
+        };
+        setState((prev) => ({
+          ...prev,
+          playlists: [newPl, ...prev.playlists],
+          activePlaylistId: newId,
+          activeVideoId: videos[0].id,
+        }));
+        onPlaylistReady(newId);
+      } else {
+        setState((prev) => ({
+          ...prev,
+          playlists: prev.playlists.map((pl) =>
+            pl.id === targetPlaylistId
+              ? {
+                  ...pl,
+                  videos: [...pl.videos, ...videos],
+                  lastVideoId: videos[0].id,
+                  lastWatchedAt: now,
+                  hasPersistentFolder: true,
+                }
+              : pl
+          ),
+          activePlaylistId: targetPlaylistId,
+          activeVideoId: videos[0].id,
+        }));
+        onPlaylistReady(targetPlaylistId);
+      }
+      probeAndPatchDurations(videos);
+      setView('player');
+    },
+    [probeAndPatchDurations]
+  );
+
+  const handleRegrantFolderAccess = useCallback(async () => {
+    if (!activePlaylist) return;
+    const restored = await rehydratePlaylistFromHandle(activePlaylist.id, activePlaylist.videos);
+    if (!restored || restored.length === 0) {
+      notify('Folder permission denied or folder handle unavailable — please re-import.', 'info');
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      playlists: prev.playlists.map((pl) =>
+        pl.id === activePlaylist.id ? { ...pl, videos: restored } : pl
+      ),
+    }));
+    probeAndPatchDurations(restored);
+    notify(`Reconnected ${restored.length} local lesson(s)!`, 'success');
+  }, [activePlaylist, probeAndPatchDurations, notify]);
+
+  const handleToggleComplete = useCallback((videoId: string) => {
+    const todayKey = toLocalDateKey();
+    const targetVideo = stateRef.current.playlists
+      .flatMap((pl) => pl.videos)
+      .find((v) => v.id === videoId);
+    const willBeCompleted = targetVideo ? !targetVideo.completed : false;
+
+    setState((prev) => {
+      const playlists = prev.playlists.map((pl) => ({
+        ...pl,
+        videos: pl.videos.map((v) =>
+          v.id === videoId ? { ...v, completed: !v.completed } : v
+        ),
+      }));
+
+      const existingDay = prev.dailyStats[todayKey] ?? {
+        date: todayKey,
+        seconds: 0,
+        videosCompleted: 0,
+        sessions: 1,
+        speedSum: 0,
+        speedSamples: 0,
+      };
+      const dailyStats = willBeCompleted
+        ? {
+            ...prev.dailyStats,
+            [todayKey]: {
+              ...existingDay,
+              videosCompleted: existingDay.videosCompleted + 1,
+            },
+          }
+        : prev.dailyStats;
+
+      const studyPlan = prev.studyPlan.map((item) =>
+        item.videoId === videoId
+          ? { ...item, status: (willBeCompleted ? 'completed' : 'scheduled') as PlanStatus }
+          : item
+      );
+
+      return { ...prev, playlists, dailyStats, studyPlan };
+    });
+
+    if (willBeCompleted) {
+      triggerConfetti();
+      notify('Lesson Completed! Streak Updated 🔥', 'success');
+    }
+  }, [triggerConfetti, notify]);
+
+  const handleUnlockLocalFile = useCallback(
+    async (videoId: string) => {
+      const url = await rehydrateLocalVideoWithPermission(videoId);
+      if (!url) {
+        notify('Could not unlock saved file handle — please import the file once to save it permanently.', 'info');
+        return;
+      }
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) => ({
+          ...pl,
+          videos: pl.videos.map((v) =>
+            v.id === videoId ? { ...v, src: url, isEphemeral: false, hasVaultBlob: true } : v
+          ),
+        })),
+      }));
+      notify('Local video unlocked and saved permanently!', 'success');
+    },
+    [notify]
+  );
+
+  const handleQueuePdfCaptures = useCallback(
+    (items: Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>[]) => {
+      if (!activeVideo || !activePlaylist || items.length === 0) return;
+      const now = new Date().toISOString();
+      const additions: PdfQueueItem[] = items.map((it) => ({
+        ...it,
+        id: generateId('pdfq'),
+        videoId: activeVideo.id,
+        playlistId: activePlaylist.id,
+        createdAt: now,
+      }));
+      setState((prev) => ({
+        ...prev,
+        pdfQueue: [...prev.pdfQueue, ...additions],
+      }));
+    },
+    [activeVideo, activePlaylist]
+  );
+
+  const handleDeletePdfQueueItem = useCallback((id: string) => {
+    setState((prev) => ({
+      ...prev,
+      pdfQueue: prev.pdfQueue.filter((q) => q.id !== id),
+    }));
+  }, []);
+
+  // Export ALL Bookmarks (image + timing + note) + ALL Queued Pause Edits for the active video as 1 Combined PDF!
+  const handleExportCombinedPdf = useCallback(
+    async (extraCaptures?: Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>[]) => {
+      if (!activeVideo || !activePlaylist) return;
+      const curr = stateRef.current;
+      const vidBookmarks = curr.bookmarks
+        .filter((b) => b.videoId === activeVideo.id)
+        .sort((a, b) => a.timestamp - b.timestamp);
+      const vidQueued = curr.pdfQueue
+        .filter((q) => q.videoId === activeVideo.id)
+        .sort((a, b) => a.timestamp - b.timestamp);
+
+      type CombinedEntry = {
+        sortTs: number;
+        id: string;
+        label: string;
+        timestampLabel: string;
+        note?: string;
+        rawImg?: string;
+        width?: number;
+        height?: number;
+      };
+
+      const entries: CombinedEntry[] = [
+        ...vidBookmarks.map((b) => ({
+          sortTs: b.timestamp,
+          id: b.id,
+          label: `Bookmark @ ${formatTime(b.timestamp)}`,
+          timestampLabel: formatTime(b.timestamp),
+          note: b.note || b.title,
+          rawImg: b.thumbnail,
+        })),
+        ...vidQueued.map((q) => ({
+          sortTs: q.timestamp,
+          id: q.id,
+          label: q.label,
+          timestampLabel: q.timestampLabel,
+          note: q.note,
+          rawImg: q.jpegDataUrl,
+          width: q.width,
+          height: q.height,
+        })),
+        ...(extraCaptures ?? []).map((ex, idx) => ({
+          sortTs: ex.timestamp,
+          id: `extra-${idx}`,
+          label: ex.label,
+          timestampLabel: ex.timestampLabel,
+          note: ex.note,
+          rawImg: ex.jpegDataUrl,
+          width: ex.width,
+          height: ex.height,
+        })),
+      ].sort((a, b) => a.sortTs - b.sortTs);
+
+      if (entries.length === 0) {
+        notify('No bookmarks or pause captures to export yet.', 'info');
+        return;
+      }
+
+      const pdfCaptures: PdfCaptureItem[] = [];
+      const textOnlyNotes: string[] = [];
+
+      for (const entry of entries) {
+        if (entry.rawImg) {
+          const normalized = await normalizeImageToJpeg(entry.rawImg, 1280);
+          if (normalized) {
+            pdfCaptures.push({
+              id: entry.id,
+              label: entry.label,
+              timestamp: entry.timestampLabel,
+              note: entry.note,
+              jpegDataUrl: normalized.jpegDataUrl,
+              width: normalized.width,
+              height: normalized.height,
+            });
+            continue;
+          }
+        }
+        if (entry.note) {
+          textOnlyNotes.push(`[${entry.timestampLabel}] ${entry.note}`);
+        }
+      }
+
+      downloadStudyPdf({
+        videoTitle: activeVideo.title,
+        playlistName: activePlaylist.name,
+        timestampLabel: formatTime(activeVideo.lastPosition || 0),
+        noteText: textOnlyNotes.join('\n\n'),
+        captures: pdfCaptures,
+      });
+      notify(
+        `Exported 1 combined PDF with ${pdfCaptures.length} image capture${pdfCaptures.length === 1 ? '' : 's'}!`,
+        'success'
+      );
+    },
+    [activeVideo, activePlaylist, notify]
+  );
+
+  const handleBumpHeatmap = useCallback(
+    (videoId: string, timeSec: number, durSec: number, weight = 1) => {
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) => ({
+          ...pl,
+          videos: pl.videos.map((v) =>
+            v.id === videoId
+              ? { ...v, heatmapBuckets: bumpHeatmapBucket(v.heatmapBuckets, timeSec, durSec, weight) }
+              : v
+          ),
+        })),
+      }));
+    },
+    []
+  );
+
+  const handleReorderVideo = useCallback(
+    (fromVideoId: string, toVideoId: string) => {
+      if (!activePlaylist) return;
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) => {
+          if (pl.id !== activePlaylist.id) return pl;
+          const fromIdx = pl.videos.findIndex((v) => v.id === fromVideoId);
+          const toIdx = pl.videos.findIndex((v) => v.id === toVideoId);
+          if (fromIdx === -1 || toIdx === -1) return pl;
+          return { ...pl, videos: reorderArray(pl.videos, fromIdx, toIdx) };
+        }),
+      }));
+      notify('Playlist order updated', 'info');
+    },
+    [activePlaylist, notify]
+  );
+
+  const handleSetPlaylistCover = useCallback(() => {
+    if (!activePlaylist) return;
+    const thumb = playerControllerRef.current?.captureThumbnail();
+    if (!thumb) {
+      notify('Load or play a local/demo video to capture cover art', 'info');
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      playlists: prev.playlists.map((pl) =>
+        pl.id === activePlaylist.id ? { ...pl, coverThumbnail: thumb } : pl
+      ),
+    }));
+    notify('Updated course cover art on My Playlists Hub!', 'success');
+  }, [activePlaylist, notify]);
+
+  const handleDeleteVideo = useCallback((videoId: string) => {
+    // Revoke local blob URL & remove from Permanent Media Vault to free disk space
+    const target = stateRef.current.playlists
+      .flatMap((pl) => pl.videos)
+      .find((v) => v.id === videoId);
+    if (target?.src.startsWith('blob:')) {
+      URL.revokeObjectURL(target.src);
+    }
+    deleteVideoAssets([videoId]).catch(() => {});
+    setState((prev) => {
+      const playlists = prev.playlists.map((pl) =>
+        pl.id === prev.activePlaylistId
+          ? { ...pl, videos: pl.videos.filter((v) => v.id !== videoId) }
+          : pl
+      );
+      const currentPl = playlists.find((p) => p.id === prev.activePlaylistId);
+      const nextVideoId =
+        prev.activeVideoId === videoId ? currentPl?.videos[0]?.id ?? '' : prev.activeVideoId;
+      return {
+        ...prev,
+        playlists,
+        activeVideoId: nextVideoId,
+        bookmarks: prev.bookmarks.filter((b) => b.videoId !== videoId),
+        pdfQueue: prev.pdfQueue.filter((q) => q.videoId !== videoId),
+        flashcards: prev.flashcards.filter((c) => c.videoId !== videoId),
+        studyPlan: prev.studyPlan.filter((s) => s.videoId !== videoId),
+      };
+    });
+  }, []);
+
+  const handleAddBookmark = useCallback(
+    (data: { timestamp: number; title: string; note: string; tag: BookmarkTag; thumbnail?: string }) => {
+      if (!activeVideo || !activePlaylist) return;
+      const bm: Bookmark = {
+        id: generateId('bm'),
+        videoId: activeVideo.id,
+        playlistId: activePlaylist.id,
+        timestamp: data.timestamp,
+        title: data.title,
+        note: data.note,
+        tag: data.tag,
+        thumbnail: data.thumbnail,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({ ...prev, bookmarks: [bm, ...prev.bookmarks] }));
+    },
+    [activeVideo, activePlaylist]
+  );
+
+  const handleImportLocalFiles = useCallback(
+    async (
+      files: FileList | File[],
+      targetPlaylistId: string | 'new',
+      newPlaylistName?: string,
+      fileHandles?: Map<File, FileSystemFileHandle>
+    ) => {
+      const fileArray = Array.from(files);
+      // Smart ordering: numbered files sort numerically; random-named files keep EXACT user selection order!
+      const videoFiles = sortLocalFilesSmart(fileArray.filter(isVideoFile));
+      if (videoFiles.length === 0) return;
+
+      const now = new Date().toISOString();
+      const targetExistingPl =
+        targetPlaylistId !== 'new'
+          ? stateRef.current.playlists.find((p) => p.id === targetPlaylistId)
+          : undefined;
+
+      // Smart in-place relinking: if importing into an existing playlist that has matching unlinked videos, relink instead of duplicating!
+      const relinkMap = new Map<string, { url: string; file: File; handle?: FileSystemFileHandle }>();
+      const brandNewEntries: { video: VideoItem; file: File; handle?: FileSystemFileHandle }[] = [];
+
+      videoFiles.forEach((file) => {
+        const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+        const parts = relPath.split('/').filter(Boolean);
+        const folder = parts.length > 2 ? parts.slice(1, -1).join(' / ') : parts.length === 2 ? parts[0] : 'Local Imports';
+        const base = stripExtension(file.name);
+        const handle = fileHandles?.get(file);
+        const objectUrl = URL.createObjectURL(file);
+
+        const existingMatch = targetExistingPl?.videos.find(
+          (v) => v.sourceType === 'local' && v.isEphemeral && v.title.toLowerCase() === base.toLowerCase()
+        );
+        if (existingMatch && !relinkMap.has(existingMatch.id)) {
+          relinkMap.set(existingMatch.id, { url: objectUrl, file, handle });
+          return;
+        }
+
+        const vid: VideoItem = {
+          id: generateId('vid'),
+          title: base,
+          folder,
+          sourceType: 'local',
+          src: objectUrl,
+          duration: 0,
+          lastPosition: 0,
+          completed: false,
+          watchTime: 0,
+          subtitleTracks: [],
+          chapters: [],
+          addedAt: now,
+          fileSize: file.size,
+          isEphemeral: false,
+          hasVaultBlob: true,
+          hasFileHandle: Boolean(handle),
+        };
+        brandNewEntries.push({ video: vid, file, handle });
+      });
+
+      const newVideos = brandNewEntries.map((x) => x.video);
+
+      // Persist all local files & handles in background into Permanent Media Vault (zero future re-linking!)
+      Promise.resolve().then(async () => {
+        for (const [vidId, entry] of relinkMap.entries()) {
+          if (entry.handle) await saveFileHandle(vidId, entry.handle);
+          await saveVideoBlob(vidId, entry.file, entry.file.name);
+        }
+        for (const entry of brandNewEntries) {
+          if (entry.handle) await saveFileHandle(entry.video.id, entry.handle);
+          const ok = await saveVideoBlob(entry.video.id, entry.file, entry.file.name);
+          if (!ok && !entry.handle) break;
+        }
+      });
+
+      setState((prev) => {
+        const shouldCreateNew =
+          targetPlaylistId === 'new' || !prev.playlists.some((p) => p.id === targetPlaylistId);
+        if (shouldCreateNew) {
+          const firstRel = (videoFiles[0] as File & { webkitRelativePath?: string }).webkitRelativePath || '';
+          const inferredName = newPlaylistName || firstRel.split('/')[0] || `Local Playlist (${newVideos.length} videos)`;
+          const newPl: Playlist = {
+            id: generateId('pl'),
+            name: inferredName,
+            description: '',
+            accentColor: '#4452ff',
+            videos: newVideos,
+            createdAt: now,
+            lastVideoId: newVideos[0].id,
+          };
+          return {
+            ...prev,
+            playlists: [newPl, ...prev.playlists],
+            activePlaylistId: newPl.id,
+            activeVideoId: newVideos[0].id,
+          };
+        }
+
+        const playlists = prev.playlists.map((pl) => {
+          if (pl.id !== targetPlaylistId) return pl;
+          const updatedExisting = pl.videos.map((v) => {
+            const relinked = relinkMap.get(v.id);
+            if (!relinked) return v;
+            return {
+              ...v,
+              src: relinked.url,
+              isEphemeral: false,
+              hasVaultBlob: true,
+              hasFileHandle: Boolean(relinked.handle) || v.hasFileHandle,
+            };
+          });
+          const merged = [...updatedExisting, ...newVideos];
+          const nextActiveId = newVideos[0]?.id ?? pl.lastVideoId ?? merged[0]?.id ?? '';
+          return {
+            ...pl,
+            videos: merged,
+            lastVideoId: nextActiveId,
+          };
+        });
+        const targetAfter = playlists.find((p) => p.id === targetPlaylistId);
+        return {
+          ...prev,
+          playlists,
+          activePlaylistId: targetPlaylistId,
+          activeVideoId: newVideos[0]?.id ?? targetAfter?.lastVideoId ?? targetAfter?.videos[0]?.id ?? prev.activeVideoId,
+        };
+      });
+
+      probeAndPatchDurations(newVideos);
+      notify(
+        relinkMap.size > 0 && newVideos.length === 0
+          ? `Reconnected & permanently vaulted ${relinkMap.size} local video${relinkMap.size === 1 ? '' : 's'}!`
+          : `Saved ${newVideos.length + relinkMap.size} video${newVideos.length + relinkMap.size === 1 ? '' : 's'} into Permanent Local Vault!`,
+        'success'
+      );
+      setView('player');
+    },
+    [probeAndPatchDurations, notify]
+  );
+
+  const handleImportUrls = useCallback(
+    (
+      items: { url: string; title: string; youtubeId?: string; thumbnailUrl?: string }[],
+      targetPlaylistId: string | 'new',
+      newPlaylistName?: string
+    ) => {
+      if (items.length === 0) return;
+      const now = new Date().toISOString();
+      const newVideos: VideoItem[] = items.map((item) => ({
+        id: generateId('vid'),
+        title: item.title,
+        folder: 'Videos',
+        sourceType: item.youtubeId ? 'youtube' : 'url',
+        src: item.url,
+        youtubeId: item.youtubeId,
+        duration: 0,
+        lastPosition: 0,
+        completed: false,
+        watchTime: 0,
+        subtitleTracks: [],
+        chapters: [],
+        addedAt: now,
+      }));
+      const firstThumb = items.find((i) => i.thumbnailUrl)?.thumbnailUrl;
+      const hasYt = items.some((i) => Boolean(i.youtubeId));
+
+      setState((prev) => {
+        const shouldCreateNew =
+          targetPlaylistId === 'new' || !prev.playlists.some((p) => p.id === targetPlaylistId);
+        if (shouldCreateNew) {
+          const newPl: Playlist = {
+            id: generateId('pl'),
+            name: newPlaylistName || (newVideos.length === 1 ? newVideos[0].title : `Web Playlist (${newVideos.length} videos)`),
+            description: hasYt ? 'YouTube study playlist' : 'Direct external video playlist',
+            accentColor: hasYt ? '#e11d48' : '#8b68cc',
+            coverThumbnail: firstThumb,
+            videos: newVideos,
+            createdAt: now,
+            lastWatchedAt: now,
+            lastVideoId: newVideos[0].id,
+          };
+          return {
+            ...prev,
+            playlists: [newPl, ...prev.playlists],
+            activePlaylistId: newPl.id,
+            activeVideoId: newVideos[0].id,
+          };
+        }
+        return {
+          ...prev,
+          playlists: prev.playlists.map((pl) =>
+            pl.id === targetPlaylistId
+              ? {
+                  ...pl,
+                  coverThumbnail: pl.coverThumbnail || firstThumb,
+                  videos: [...pl.videos, ...newVideos],
+                  lastVideoId: newVideos[0].id,
+                  lastWatchedAt: now,
+                }
+              : pl
+          ),
+          activePlaylistId: targetPlaylistId,
+          activeVideoId: newVideos[0].id,
+        };
+      });
+      notify(
+        newVideos.length === 1 ? `Added "${newVideos[0].title}"` : `Added ${newVideos.length} video links!`,
+        'success'
+      );
+      setView('player');
+    },
+    [notify]
+  );
+
+  const handleSelectTheme = (next: ThemeMode) => {
+    updateSettings((prev) => ({ ...prev, theme: next }));
+    const label = THEME_OPTIONS.find((t) => t.id === next)?.label ?? next;
+    notify(`Theme switched to ${label}`, 'info');
+  };
+
+  const handleCycleLoopMode = () => {
+    const order: LoopMode[] = ['off', 'single', 'playlist'];
+    const idx = order.indexOf(loopMode === 'ab' ? 'off' : loopMode);
+    setLoopMode(order[(idx + 1) % order.length]);
+  };
+
+  // Study Timer controls
+  const handleToggleTimerRun = useCallback(() => {
+    setStudyTimer((prev) => {
+      if (prev.running) {
+        timerTargetEndRef.current = null;
+        return { ...prev, running: false };
+      }
+      const nextRemaining = prev.remainingSec > 0 ? prev.remainingSec : prev.durationMin * 60;
+      timerTargetEndRef.current = Date.now() + nextRemaining * 1000;
+      return { ...prev, running: true, remainingSec: nextRemaining };
+    });
+  }, []);
+
+  const handleResetTimer = useCallback(() => {
+    timerTargetEndRef.current = null;
+    setStudyTimer((prev) => ({ ...prev, running: false, remainingSec: prev.durationMin * 60 }));
+  }, []);
+
+  const handleSelectTimerMinutes = useCallback((minutes: number) => {
+    timerTargetEndRef.current = null;
+    setStudyTimer((prev) => ({
+      ...prev,
+      durationMin: minutes,
+      remainingSec: minutes * 60,
+      running: false,
+    }));
+  }, []);
+
+  const handleToggleTimerPauseOnEnd = useCallback((pauseOnEnd: boolean) => {
+    setStudyTimer((prev) => ({ ...prev, pauseOnEnd }));
+  }, []);
+
+  const handleDeletePlaylist = useCallback(
+    (plId: string) => {
+      const curr = stateRef.current;
+      const targetPl = curr.playlists.find((p) => p.id === plId);
+      if (!targetPl) return;
+      if (!window.confirm(`Delete "${targetPl.name}" and its linked bookmarks/flashcards?`)) {
+        return;
+      }
+      // Revoke all local blob URLs & free Permanent Media Vault blobs for deleted playlist
+      targetPl.videos.forEach((v) => {
+        if (v.src.startsWith('blob:')) URL.revokeObjectURL(v.src);
+      });
+      deleteVideoAssets(targetPl.videos.map((v) => v.id)).catch(() => {});
+      deleteDirectoryHandle(plId).catch(() => {});
+      setState((prev) => {
+        const remaining = prev.playlists.filter((p) => p.id !== plId);
+        const nextPl = remaining[0];
+        return {
+          ...prev,
+          playlists: remaining,
+          activePlaylistId: prev.activePlaylistId === plId ? nextPl?.id ?? '' : prev.activePlaylistId,
+          activeVideoId: prev.activePlaylistId === plId ? nextPl?.videos[0]?.id ?? '' : prev.activeVideoId,
+          bookmarks: prev.bookmarks.filter((b) => b.playlistId !== plId),
+          pdfQueue: prev.pdfQueue.filter((q) => q.playlistId !== plId),
+          flashcards: prev.flashcards.filter((c) => c.playlistId !== plId),
+          studyPlan: prev.studyPlan.filter((s) => s.playlistId !== plId),
+        };
+      });
+      if (curr.playlists.length <= 1) {
+        setMiniActive(false);
+        setView('home');
+      }
+      notify(`Deleted "${targetPl.name}"`, 'info');
+    },
+    [notify]
+  );
+
+  const handleUpdatePlaylistMeta = useCallback(
+    (
+      playlistId: string,
+      patch: { name: string; description: string; coverThumbnail?: string; accentColor: string }
+    ) => {
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) =>
+          pl.id === playlistId ? { ...pl, ...patch } : pl
+        ),
+      }));
+      notify('Playlist details & cover updated!', 'success');
+    },
+    [notify]
+  );
+
+  const hasStressDemos = useMemo(
+    () => state.playlists.some((p) => p.id.startsWith('pl-stress-')),
+    [state.playlists]
+  );
+
+  const handleLoadStress50Videos = useCallback(() => {
+    const stressPl = buildStressTest50VideosPlaylist();
+    setState((prev) => ({
+      ...prev,
+      playlists: [stressPl, ...prev.playlists.filter((p) => p.id !== stressPl.id)],
+      activePlaylistId: stressPl.id,
+      activeVideoId: stressPl.lastVideoId || stressPl.videos[0].id,
+    }));
+    notify('Added 50-Video copyright-free demo playlist!', 'success');
+  }, [notify]);
+
+  const handleLoadStress50Playlists = useCallback(() => {
+    const stressLists = buildStressTest50Playlists();
+    setState((prev) => {
+      const keep = prev.playlists.filter((p) => !p.id.startsWith('pl-stress-grid-'));
+      return {
+        ...prev,
+        playlists: [...keep, ...stressLists],
+        activePlaylistId: prev.activePlaylistId || stressLists[0].id,
+        activeVideoId: prev.activeVideoId || stressLists[0].videos[0].id,
+      };
+    });
+    notify('Added 50 copyright-free demo playlists!', 'success');
+  }, [notify]);
+
+  const handleClearStressDemos = useCallback(() => {
+    setState((prev) => {
+      const remaining = prev.playlists.filter((p) => !p.id.startsWith('pl-stress-'));
+      const validPlIds = new Set(remaining.map((p) => p.id));
+      const nextPl = remaining[0];
+      return {
+        ...prev,
+        playlists: remaining,
+        activePlaylistId: validPlIds.has(prev.activePlaylistId) ? prev.activePlaylistId : nextPl?.id ?? '',
+        activeVideoId: validPlIds.has(prev.activePlaylistId) ? prev.activeVideoId : nextPl?.videos[0]?.id ?? '',
+        bookmarks: prev.bookmarks.filter((b) => validPlIds.has(b.playlistId)),
+        flashcards: prev.flashcards.filter((c) => validPlIds.has(c.playlistId)),
+        studyPlan: prev.studyPlan.filter((s) => validPlIds.has(s.playlistId)),
+      };
+    });
+    notify('Removed all demo stress-test playlists', 'info');
+  }, [notify]);
+
+  const editingPlaylist = useMemo(
+    () => (editingPlaylistId ? state.playlists.find((p) => p.id === editingPlaylistId) ?? null : null),
+    [editingPlaylistId, state.playlists]
+  );
+
+  const anyModalOpen = Boolean(
+    showImportModal ||
+      showCommandPalette ||
+      showQuickMenu ||
+      customizeModalTab !== null ||
+      editingPlaylistId !== null ||
+      showSignInScreen
+  );
+
+  const activeThemeId = state.settings.theme;
+
+  if (showSignInScreen) {
+    return (
+      <LocalLoginScreen
+        settings={state.settings}
+        playlistCount={state.playlists.length}
+        bookmarkCount={state.bookmarks.length}
+        onSignIn={(displayName, studyGoal) => {
+          updateSettings((prev) => ({
+            ...prev,
+            profile: { ...prev.profile, displayName, studyGoal, signedIn: true },
+          }));
+          setShowSignInScreen(false);
+          notify(`Welcome back, ${displayName}!`, 'success');
+        }}
+        onSelectTheme={handleSelectTheme}
+        onResetLocalPin={() => {
+          updateSettings((prev) => ({
+            ...prev,
+            profile: { ...prev.profile, pinEnabled: false, pinCode: undefined },
+          }));
+          notify('Local PIN lock removed (all courses & notes intact)', 'info');
+        }}
+      />
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      {/* Desktop / PC / Laptop Only Guard (Shown automatically on Mobile & Tablet screens < 1024px) */}
+      <div className="desktop-only-guard" role="alert" aria-live="polite">
+        <div className="desktop-only-card">
+          <div className="desktop-only-badge">PC · DESKTOP · LAPTOP ONLY</div>
+          <h1>Open on Desktop or Laptop</h1>
+          <p>
+            Smart Video Player Pro is designed exclusively for PC, Desktop, and Laptop screens (1024px+).
+            Mobile phones and tablets are not supported — please open this app on your computer.
+          </p>
+        </div>
+      </div>
+
+      {/* Persistent Player Workspace — Calm 2-Column with Mini-Rail Collapse & Free-Draggable Mini-Player */}
+      {activePlaylist && (
+        <div
+          ref={miniHostRef}
+          className={
+            view === 'player'
+              ? `sp-player-shell ${theaterMode ? 'theater' : ''} ${
+                  !showLeftPanel ? 'sidebar-collapsed' : ''
+                }`
+              : miniActive
+              ? `player-mini-host size-${miniSize} ${miniPos ? 'is-custom-pos' : 'corner-bottom-right'} ${
+                  miniDragging ? 'is-dragging' : ''
+                }`
+              : 'player-mini-host is-hidden'
+          }
+          style={
+            view !== 'player' && miniActive && miniPos
+              ? { left: miniPos.x, top: miniPos.y, right: 'auto', bottom: 'auto' }
+              : undefined
+          }
+          role={view === 'player' ? 'main' : undefined}
+        >
+          {view === 'player' && !theaterMode && (
+            <div className={`sp-sidebar-slide-wrap ${showLeftPanel ? 'is-open' : 'is-collapsed'}`}>
+              <PlaylistSidebar
+                playlists={state.playlists}
+                activePlaylist={activePlaylist}
+                activeVideoId={activeVideo?.id ?? ''}
+                collapsed={!showLeftPanel}
+                onGoHome={() => navigateView('home')}
+                onToggleCollapse={() => setShowLeftPanel((v) => !v)}
+                onSelectPlaylist={(plId) => {
+                  const pl = state.playlists.find((p) => p.id === plId);
+                  if (pl && pl.videos[0]) selectVideo(pl.id, pl.lastVideoId || pl.videos[0].id);
+                }}
+                onSelectVideo={(vidId) => selectVideo(activePlaylist.id, vidId)}
+                onReorderVideo={handleReorderVideo}
+                onToggleComplete={handleToggleComplete}
+                onDeleteVideo={handleDeleteVideo}
+                onOpenImportModal={() => setShowImportModal(true)}
+                onDropFiles={(files) => handleImportLocalFiles(files, activePlaylist.id)}
+              />
+            </div>
+          )}
+
+          <VideoPlayerStage
+            key="persistent-video-stage"
+            playlist={activePlaylist}
+            video={activeVideo}
+            playlistName={activePlaylist.name}
+            streakCount={streaks.current}
+            skipIntroSeconds={activePlaylist.skipIntroSeconds ?? 0}
+            skipOutroSeconds={activePlaylist.skipOutroSeconds ?? 0}
+            hasPersistentFolder={Boolean(activePlaylist.hasPersistentFolder)}
+            miniMode={view !== 'player'}
+            miniSize={miniSize}
+            onMiniDragStart={handleMiniDragStart}
+            onMiniDragReset={() => setMiniPos(null)}
+            bookmarks={state.bookmarks}
+            pdfQueue={state.pdfQueue}
+            settings={state.settings}
+            theaterMode={theaterMode}
+            showLeftPanel={showLeftPanel}
+            loopMode={loopMode}
+            abRange={abRange}
+            studyTimer={studyTimer}
+            onToggleTimerRun={handleToggleTimerRun}
+            onResetTimer={handleResetTimer}
+            onSelectTimerMinutes={handleSelectTimerMinutes}
+            onToggleTimerPauseOnEnd={handleToggleTimerPauseOnEnd}
+            shortcutsDisabled={anyModalOpen}
+            pendingSeekRef={pendingSeekRef}
+            controllerRef={playerControllerRef}
+            onUpdateSettings={updateSettings}
+            onToggleTheater={() => {
+              setTheaterMode((t) => !t);
+            }}
+            onToggleLeftPanel={() => {
+              setTheaterMode(false);
+              setShowLeftPanel((v) => !v);
+            }}
+            onBumpHeatmap={handleBumpHeatmap}
+            onToggleMiniSize={() => setMiniSize((s) => (s === 'compact' ? 'medium' : 'compact'))}
+            onActivateMiniFallback={() => {
+              setMiniActive(true);
+              navigateView('home');
+            }}
+            onCycleLoopMode={handleCycleLoopMode}
+            onSetAbRange={setAbRange}
+            onVideoProgress={handleVideoProgress}
+            onVideoEnded={handleVideoEnded}
+            onPrevVideo={() => navigateRelativeVideo(-1)}
+            onNextVideo={() => navigateRelativeVideo(1)}
+            onSaveBookmarkNote={handleAddBookmark}
+            onUpdateBookmark={handleUpdateBookmark}
+            onDeleteBookmark={(id) =>
+              setState((prev) => ({ ...prev, bookmarks: prev.bookmarks.filter((b) => b.id !== id) }))
+            }
+            onQueuePdfCaptures={handleQueuePdfCaptures}
+            onDeletePdfQueueItem={handleDeletePdfQueueItem}
+            onExportCombinedPdf={handleExportCombinedPdf}
+            onToggleComplete={handleToggleComplete}
+            onRegrantFolderAccess={handleRegrantFolderAccess}
+            onUnlockLocalFile={handleUnlockLocalFile}
+            onExpandFromMini={() => navigateView('player')}
+            onCloseMini={() => {
+              playerControllerRef.current?.pause();
+              setMiniActive(false);
+            }}
+            onDropFiles={(files) => handleImportLocalFiles(files, activePlaylist.id)}
+            onOpenImportModal={() => setShowImportModal(true)}
+            onOpenShortcuts={() => navigateView('docs')}
+            onOpenQuickMenu={() => setShowQuickMenu(true)}
+            onUpdateVideoTitle={(videoId, nextTitle) => {
+              setState((prev) => ({
+                ...prev,
+                playlists: prev.playlists.map((pl) => ({
+                  ...pl,
+                  videos: pl.videos.map((v) => (v.id === videoId ? { ...v, title: nextTitle } : v)),
+                })),
+              }));
+            }}
+            onNotify={notify}
+            playlistStats={{
+              index: Math.max(0, activePlaylist.videos.findIndex((v) => v.id === activeVideo?.id)),
+              total: activePlaylist.videos.length,
+              completed: activePlaylist.videos.filter((v) => v.completed).length,
+              pct:
+                activePlaylist.videos.length > 0
+                  ? Math.round(
+                      (activePlaylist.videos.filter((v) => v.completed).length /
+                        activePlaylist.videos.length) *
+                        100
+                    )
+                  : 0,
+            }}
+            onTimeUpdateExternal={(t, _d, playing) => {
+              setLiveTime(t);
+              setLivePlaying(playing);
+            }}
+          />
+        </div>
+      )}
+
+      {(view === 'home' || (view === 'player' && !activePlaylist)) && (
+        <main>
+          <HomeView
+            playlists={state.playlists}
+            activePlaylistId={state.activePlaylistId}
+            activeVideoId={state.activeVideoId}
+            bookmarks={state.bookmarks}
+            dailyStats={state.dailyStats}
+            dailyGoalMinutes={state.settings.dailyGoalMinutes}
+            profile={state.settings.profile}
+            hub={state.settings.hub}
+            onOpenVideo={(plId, vidId) => selectVideo(plId, vidId)}
+            onEditPlaylist={(plId) => setEditingPlaylistId(plId)}
+            onDeletePlaylist={handleDeletePlaylist}
+            onOpenImport={() => setShowImportModal(true)}
+            onQuickImportLocalFiles={(files, folderName) => handleImportLocalFiles(files, 'new', folderName)}
+            onQuickImportPersistentFolder={(folderName, videos, onReady) =>
+              handleImportPersistentFolder(folderName, videos, 'new', undefined, onReady)
+            }
+            onOpenCustomize={(tab = 'hub') => setCustomizeModalTab(tab)}
+            onOpenSignIn={() => {
+              playerControllerRef.current?.pause();
+              setShowSignInScreen(true);
+            }}
+            onOpenQuickMenu={() => setShowQuickMenu(true)}
+            onOpenCommandPalette={() => setShowCommandPalette(true)}
+            onNavigate={navigateView}
+          />
+        </main>
+      )}
+
+      {view === 'analytics' && (
+        <main>
+          <AnalyticsView
+            state={state}
+            playlists={state.playlists}
+            bookmarks={state.bookmarks}
+            dailyStats={state.dailyStats}
+            dailyGoalMinutes={state.settings.dailyGoalMinutes}
+            onChangeDailyGoal={(mins) => updateSettings((prev) => ({ ...prev, dailyGoalMinutes: mins }))}
+            onClearBookmarks={() => setState((prev) => ({ ...prev, bookmarks: [], pdfQueue: [] }))}
+            onClearWatchHistory={() => setState((prev) => ({ ...prev, dailyStats: {} }))}
+            onLoadSampleHistory={() => {
+              setState((prev) => ({ ...prev, dailyStats: buildSampleDailyStats() }));
+              notify('Loaded 45-day sample study history', 'info');
+            }}
+            onResetAllData={() => {
+              const fresh = createDefaultState();
+              setState(fresh);
+              saveAppState(fresh);
+              saveStateToIndexedDb(fresh).catch(() => {});
+              setMiniActive(false);
+              setAbRange({ a: null, b: null });
+              setView('home');
+            }}
+            onGoHome={() => navigateView('home')}
+            onOpenQuickMenu={() => setShowQuickMenu(true)}
+          />
+        </main>
+      )}
+
+      {view === 'planning' && (
+        <main>
+          <PlanningView
+            playlists={state.playlists}
+            studyPlan={state.studyPlan}
+            onAddPlanItems={(items: StudyPlanItem[]) =>
+              setState((prev) => ({ ...prev, studyPlan: [...prev.studyPlan, ...items] }))
+            }
+            onUpdateStatus={(id: string, status: PlanStatus) =>
+              setState((prev) => ({
+                ...prev,
+                studyPlan: prev.studyPlan.map((p) => (p.id === id ? { ...p, status } : p)),
+              }))
+            }
+            onRescheduleMissedToToday={() => {
+              const todayKey = toLocalDateKey();
+              setState((prev) => ({
+                ...prev,
+                studyPlan: prev.studyPlan.map((p) =>
+                  p.status === 'missed' || (p.status === 'scheduled' && p.date < todayKey)
+                    ? { ...p, date: todayKey, status: 'scheduled' as PlanStatus }
+                    : p
+                ),
+              }));
+              notify('Rescheduled all missed lessons to today!', 'success');
+            }}
+            onDeletePlanItem={(id: string) =>
+              setState((prev) => ({ ...prev, studyPlan: prev.studyPlan.filter((p) => p.id !== id) }))
+            }
+            onOpenVideo={(plId, vidId) => selectVideo(plId, vidId)}
+            onGoHome={() => navigateView('home')}
+            onOpenQuickMenu={() => setShowQuickMenu(true)}
+          />
+        </main>
+      )}
+
+      {view === 'docs' && (
+        <main>
+          <DocsAndShortcutsView
+            onGoHome={() => navigateView('home')}
+            onOpenQuickMenu={() => setShowQuickMenu(true)}
+          />
+        </main>
+      )}
+
+      {/* Quick Menu is cleanly docked in the topbar/banner of every view (never floating over the video Fullscreen button!) */}
+
+      {/* Quick Actions Overlay */}
+      {showQuickMenu && (
+        <div className="modal-backdrop" onClick={() => setShowQuickMenu(false)}>
+          <div
+            className="sp-quick-menu-card"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Quick Actions Menu"
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <span style={{ fontWeight: 900, fontSize: 13, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
+                QUICK ACTIONS
+              </span>
+              <button className="sp-sidebar-icon-btn" onClick={() => setShowQuickMenu(false)} title="Close">
+                <X size={16} />
+              </button>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                className="sp-quick-btn blue"
+                onClick={() => {
+                  setShowQuickMenu(false);
+                  navigateView('home');
+                }}
+              >
+                <Home size={16} /> MY PLAYLISTS
+              </button>
+              <button
+                className="sp-quick-btn mint"
+                onClick={() => {
+                  setShowQuickMenu(false);
+                  navigateView('analytics');
+                }}
+              >
+                <BarChart3 size={16} /> SEE MY PROGRESS
+              </button>
+              <button
+                className="sp-quick-btn lavender"
+                onClick={() => {
+                  setShowQuickMenu(false);
+                  navigateView('planning');
+                }}
+              >
+                <Calendar size={16} /> VIDEO PLANNING
+              </button>
+              {installPromptEvent && (
+                <button
+                  className="sp-quick-btn mint"
+                  onClick={async () => {
+                    await installPromptEvent.prompt();
+                    setInstallPromptEvent(null);
+                    setShowQuickMenu(false);
+                  }}
+                >
+                  <Download size={16} /> INSTALL DESKTOP APP
+                </button>
+              )}
+              <button
+                className="sp-quick-btn white"
+                onClick={() => {
+                  setShowQuickMenu(false);
+                  setCustomizeModalTab('hub');
+                }}
+              >
+                <Sliders size={16} /> CUSTOMIZE &amp; PROFILE
+              </button>
+              <button
+                className="sp-quick-btn white"
+                onClick={() => {
+                  setShowQuickMenu(false);
+                  setShowCommandPalette(true);
+                }}
+              >
+                <Search size={16} /> GLOBAL SEARCH (CTRL+K)
+              </button>
+              <button
+                className="sp-quick-btn white"
+                onClick={() => {
+                  setShowQuickMenu(false);
+                  navigateView('docs');
+                }}
+              >
+                <BookOpen size={15} /> GUIDE
+              </button>
+              <div style={{ paddingTop: 6, borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 8 }}>
+                  Studio Theme
+                </div>
+                <div className="theme-swatch-grid">
+                  {THEME_OPTIONS.map((t) => (
+                    <button
+                      key={t.id}
+                      className={`theme-swatch-btn ${activeThemeId === t.id ? 'active' : ''}`}
+                      onClick={() => handleSelectTheme(t.id)}
+                    >
+                      <span className="theme-swatch-dots">
+                        {t.swatches.map((hex, i) => (
+                          <span key={i} style={{ background: hex }} />
+                        ))}
+                      </span>
+                      <span>{t.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modals */}
+      {showImportModal && (
+        <ImportModal
+          playlists={state.playlists}
+          activePlaylistId={state.activePlaylistId}
+          onClose={() => setShowImportModal(false)}
+          onImportLocalFiles={handleImportLocalFiles}
+          onImportPersistentFolder={handleImportPersistentFolder}
+          onImportUrls={handleImportUrls}
+        />
+      )}
+
+      {customizeModalTab && (
+        <CustomizeModal
+          initialTab={customizeModalTab}
+          settings={state.settings}
+          hasStressDemos={hasStressDemos}
+          onUpdateSettings={updateSettings}
+          onOpenSignInScreen={() => {
+            playerControllerRef.current?.pause();
+            setShowSignInScreen(true);
+          }}
+          onLoadStress50Videos={handleLoadStress50Videos}
+          onLoadStress50Playlists={handleLoadStress50Playlists}
+          onClearStressDemos={handleClearStressDemos}
+          onClose={() => setCustomizeModalTab(null)}
+          onNotify={notify}
+        />
+      )}
+
+      {editingPlaylist && (
+        <PlaylistEditorModal
+          playlist={editingPlaylist}
+          onSave={handleUpdatePlaylistMeta}
+          onClose={() => setEditingPlaylistId(null)}
+        />
+      )}
+
+      {showCommandPalette && (
+        <CommandPalette
+          playlists={state.playlists}
+          bookmarks={state.bookmarks}
+          onClose={() => setShowCommandPalette(false)}
+          onJumpToVideo={(plId, vidId, ts) => selectVideo(plId, vidId, ts)}
+          onNavigate={navigateView}
+          onOpenImport={() => setShowImportModal(true)}
+          onSelectTheme={handleSelectTheme}
+          onSetSpeed={(rate) => {
+            updateSettings((prev) => ({ ...prev, playbackRate: rate }));
+            notify(`Playback speed set to ${rate}×`, 'info');
+          }}
+        />
+      )}
+
+      {/* Neo-Brutalist Geometric Confetti Burst */}
+      {confettiKey && (
+        <div key={confettiKey} className="confetti-layer" aria-hidden="true">
+          {CONFETTI_PIECES.map((p, idx) => (
+            <span
+              key={idx}
+              className="confetti-piece"
+              style={
+                {
+                  background: p.color,
+                  '--dx': p.dx,
+                  '--dy': p.dy,
+                  '--rot': p.rot,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+
+      {/* Live Toast Notifications */}
+      {toasts.length > 0 && (
+        <div className="toast-stack" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className={`toast-item ${t.tone}`}>
+              <Sparkles size={14} />
+              <span>{t.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

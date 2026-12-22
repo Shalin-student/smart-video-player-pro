@@ -1,0 +1,16 @@
+{
+  "name": "Smart Video Player Pro",
+  "short_name": "SmartPlayer Pro",
+  "description": "100% local, privacy-first video learning studio with Audio Waveform Seekbar, 5-band EQ, Silence Skipper, Visual Bookmarks, SM-2 Flashcards & Analytics.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0c10",
+  "theme_color": "#6366f1",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
