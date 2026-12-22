@@ -30,6 +30,8 @@ Phase S1 (Backup & Restore) was implemented locally inside `C:\Users\shali\Deskt
 - `a96065c` — `Stage 4: Add BackupRestorePanel, dialogs, Analytics integration, and S1 styles`
 - `2ed530c` — `Stage 5: Upgrade ErrorBoundary crash screen, atomic Reset All Data, and update copy`
 - `51470e0` — `Stage 6: Restore native disclosure marker on S1 details summary`
+- `78e39ef` — `Stage 6: Add S1_IMPLEMENTATION_REPORT.md with verified test results`
+- *(HEAD)* — `Fix: Show verified restore notice once and deduplicate journal toasts`
 
 ---
 
@@ -50,7 +52,7 @@ Measured via `git diff --numstat 7c0d2ae..HEAD`:
 | `src/lib/tabSync.ts` | New | +93 / −0 | `BroadcastChannel` ping/pong multi-tab check + `storage` event epoch watcher |
 | `src/components/TabNotice.tsx` | New | +108 / −0 | Blocking accessible dialog for `stale` and `storage-error` states (including over PIN screen) |
 | `src/components/BackupRestorePanel.tsx` | New | +826 / −0 | Backup & Restore section, Restore Preview dialog, Undo Confirmation dialog, verified/rolled-back/unverified notices, missing local video file list |
-| `src/App.tsx` | Changed | +482 / −105 | Ordered startup hydration, post-reload verification & auto-rollback, persistence lock, `commitReplacement`, `handleUndoRestore`, atomic `onResetAllData`, shortcut isolation, `TabNotice` & `BackupRestorePanel` wiring |
+| `src/App.tsx` | Changed | +504 / −105 | Ordered startup hydration, post-reload verification & auto-rollback, one-time `verified` notice + single-shot journal toast tracking, persistence lock, `commitReplacement`, `handleUndoRestore`, atomic `onResetAllData`, shortcut isolation, `TabNotice` & `BackupRestorePanel` wiring |
 | `src/components/AnalyticsView.tsx` | Changed | +19 / −6 | Added `backupSection` prop between storage tiles and Clear/Reset actions, updated Reset All Data order & confirmation text |
 | `src/components/ErrorBoundary.tsx` | Changed | +519 / −37 | Safe crash recovery screen: Reload App, full/emergency/stripped-raw Download Backup (never exports PIN/photo/blob URLs), Undo Last Restore, confirmed Reset Everything with `crash-reset` safety copy |
 | `src/components/CustomizeModal.tsx` | Changed | +1 / −1 | Updated profile privacy text to point to `See My Progress → Storage` |
@@ -97,7 +99,7 @@ npx tsc --noEmit -> exit 0
 npm run build -> exit 0 (built in 3.91s)
 ```
 
-### After (Stage 6 final, commit `51470e0`)
+### After (Post-review fix)
 
 Commands: `npx tsc --noEmit`, `npm test`, `npm run build`
 
@@ -106,27 +108,27 @@ npx tsc --noEmit -> exit 0
 
  RUN  v3.2.7 C:/Users/shali/Desktop/ssc mock test/smart-video-player-v2
 
- ✓ src/__tests__/miniPlayer.test.ts (2 tests) 3ms
- ✓ src/__tests__/spacedRepetition.test.ts (4 tests) 4ms
- ✓ src/__tests__/subtitles.test.ts (5 tests) 7ms
- ✓ src/__tests__/format.test.ts (6 tests) 14ms
+ ✓ src/__tests__/format.test.ts (6 tests) 19ms
  ✓ src/__tests__/storage.test.ts (2 tests) 8ms
- ✓ src/__tests__/lectureIntelligence.test.ts (4 tests) 26ms
- ✓ src/__tests__/mediaAndPdf.test.ts (3 tests) 25ms
- ✓ src/__tests__/backup.test.ts (12 tests) 88ms
- ✓ src/__tests__/restore.test.ts (9 tests) 90ms
+ ✓ src/__tests__/subtitles.test.ts (5 tests) 9ms
+ ✓ src/__tests__/lectureIntelligence.test.ts (4 tests) 30ms
+ ✓ src/__tests__/miniPlayer.test.ts (2 tests) 4ms
+ ✓ src/__tests__/spacedRepetition.test.ts (4 tests) 7ms
+ ✓ src/__tests__/mediaAndPdf.test.ts (3 tests) 29ms
+ ✓ src/__tests__/backup.test.ts (12 tests) 109ms
+ ✓ src/__tests__/restore.test.ts (9 tests) 100ms
 
  Test Files  9 passed (9)
       Tests  47 passed (47)
-   Start at  00:30:01
-   Duration  988ms
+   Start at  01:08:35
+   Duration  1.13s
 
 vite v6.4.6 building for production...
 ✓ 1664 modules transformed.
 dist/index.html                   1.00 kB │ gzip:   0.52 kB
 dist/assets/index-zoQczao4.css  166.23 kB │ gzip:  28.20 kB
-dist/assets/index-DMS8xIKj.js   599.66 kB │ gzip: 174.79 kB
-✓ built in 3.08s
+dist/assets/index-ZApANsvM.js   599.92 kB │ gzip: 174.90 kB
+✓ built in 3.05s
 ```
 
 ---
@@ -158,6 +160,7 @@ All tests ran against the production build (`npm run build`, served via `vite pr
 | **M19** | PASS | Verified Home, Import modal (added 3 external YouTube/MP4 links + imported local `.webm` file), deleted 1 lecture (3 remained), switched theme to `alabaster`, opened Video Planning (`#planning`), and triggered normal `beforeunload` + reload with all changes persisted. *(Note: native OS `showDirectoryPicker` folder dialog is interactive-only and not automatable in headless mode.)* |
 | **Edge 159** | PASS | Restored and verified the 86-lecture backup in Microsoft Edge `159.0.4402.72` (`Restore complete and checked: 1 playlists, 86 lectures, 25 bookmarks.`). |
 | **Rollback (Sec 15)** | PASS | Restored 86-lecture library on S1, checked out baseline commit `7c0d2ae`, served via `vite --port 5199 --strictPort` on the same Chrome profile; baseline loaded `TEST – 86 Lectures` cleanly with zero errors, then switched back to `feature/s1-backup-restore`. |
+| **Review Bug Fix (Verified Notice)** | PASS | Restored 86-lecture backup in Chrome 159 on port `5199`: Start #1 showed `"Restore complete and checked: 1 playlists, 86 lectures, 25 bookmarks."` notice + toast; Reload #1 and Reload #2 showed neither notice nor toast; added lecture #87 (`AddedAfterRestore87.mp4`) and reloaded #3 → `lectureCount: 87`, still no notice/toast. Verified `rolled-back` and `unverified` notices stay in panel across reloads until Dismiss while firing their toast once only. |
 
 ---
 

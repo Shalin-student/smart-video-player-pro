@@ -130,6 +130,25 @@ const THEME_OPTIONS: { id: ThemeMode; label: string; swatches: [string, string, 
   { id: 'oled', label: 'OLED', swatches: ['#000000', '#38bdf8', '#34d399'] },
 ];
 
+const TOASTED_JOURNAL_KEY = 'smart-video-player-pro:toasted-journal-epoch';
+let verifiedEpochThisPageLoad: number | null = null;
+
+function hasToastedJournalEpoch(epoch: number): boolean {
+  try {
+    return localStorage.getItem(TOASTED_JOURNAL_KEY) === String(epoch);
+  } catch {
+    return false;
+  }
+}
+
+function markToastedJournalEpoch(epoch: number): void {
+  try {
+    localStorage.setItem(TOASTED_JOURNAL_KEY, String(epoch));
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 function parseHashRoute(): { view: AppView; playlistId?: string; videoId?: string } {
   const raw = window.location.hash.replace(/^#\/?/, '').trim();
   if (!raw) return { view: 'home' };
@@ -278,8 +297,9 @@ export function App() {
         lectures,
         bookmarks: targetState.bookmarks.length,
       });
-      if (toastedJournalEpochRef.current !== epoch) {
+      if (toastedJournalEpochRef.current !== epoch && !hasToastedJournalEpoch(epoch)) {
         toastedJournalEpochRef.current = epoch;
+        markToastedJournalEpoch(epoch);
         if (status === 'verified') {
           notify(
             kind === 'undo'
@@ -362,6 +382,7 @@ export function App() {
         });
 
         if (ver.action === 'verified') {
+          verifiedEpochThisPageLoad = loaded.meta.epoch;
           await setJournalStatus(loaded.meta.epoch, 'verified');
           if (!active) return;
           showNoticeForJournal('verified', journal.kind, loaded.meta.epoch, decision.targetState);
@@ -400,9 +421,10 @@ export function App() {
         }
       } else if (
         decision.journal &&
-        (decision.journal.status === 'verified' ||
-          decision.journal.status === 'rolled-back' ||
-          decision.journal.status === 'unverified')
+        (decision.journal.status === 'rolled-back' ||
+          decision.journal.status === 'unverified' ||
+          (decision.journal.status === 'verified' &&
+            verifiedEpochThisPageLoad === decision.journal.epoch))
       ) {
         showNoticeForJournal(
           decision.journal.status,
