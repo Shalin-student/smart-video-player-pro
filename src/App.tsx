@@ -88,6 +88,7 @@ import { CustomizeModal } from './components/CustomizeModal';
 import { PlaylistEditorModal } from './components/PlaylistEditorModal';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
 import { TabNotice, TabNoticeKind } from './components/TabNotice';
+import { BackupRestorePanel } from './components/BackupRestorePanel';
 
 export interface RestoreNoticeInfo {
   status: 'verified' | 'rolled-back' | 'unverified';
@@ -1936,6 +1937,20 @@ export function App() {
             }}
             onGoHome={() => navigateView('home')}
             onOpenQuickMenu={() => setShowQuickMenu(true)}
+            backupSection={
+              <BackupRestorePanel
+                state={state}
+                getLatestState={() => stateRef.current}
+                isHydrated={isHydrated}
+                mediaCheckDone={mediaCheckDone}
+                emergencyMode={emergencyBackupModeRef.current}
+                restoreNotice={restoreNotice}
+                onDismissRestoreNotice={handleDismissRestoreNotice}
+                onCommitRestore={(candidate) => commitReplacement(candidate, 'restore')}
+                onCommitUndo={handleUndoRestore}
+                onDialogOpenChange={setBackupDialogOpen}
+              />
+            }
           />
         </main>
       )}

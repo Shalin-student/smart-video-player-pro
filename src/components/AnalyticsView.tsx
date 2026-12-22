@@ -40,6 +40,7 @@ interface AnalyticsViewProps {
   onResetAllData: () => void;
   onGoHome: () => void;
   onOpenQuickMenu: () => void;
+  backupSection?: React.ReactNode;
 }
 
 const DONUT_PALETTE = ['#6366f1', '#14b8a6', '#f59e0b', '#ec4899', '#38bdf8', '#a855f7', '#22c55e'];
@@ -57,6 +58,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   onResetAllData,
   onGoHome,
   onOpenQuickMenu,
+  backupSection,
 }) => {
   const [heatmapMode, setHeatmapMode] = useState<'monthly' | 'yearly'>('monthly');
   const [monthCursor, setMonthCursor] = useState(() => {
@@ -394,7 +396,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   return (
     <div className="sp-subpage">
-      {/* Clean Banner — JSON / CSV / RESTORE buttons removed per user request */}
+      {/* Clean Banner — Backup & Restore lives inside Storage & Local Video Vault below */}
       <header className="sp-subpage-banner">
         <div className="sp-subpage-banner-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
@@ -934,6 +936,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 </div>
               ))}
             </div>
+
+            {backupSection}
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {confirmAction ? (
