@@ -32,10 +32,25 @@ import {
   createDefaultState,
   loadAppState,
   readLocalEpoch,
+  readMirrorEpoch,
   sanitizeAppState,
   saveAppState,
+  writeLocalEpoch,
 } from './lib/storage';
-import { loadStateFromIndexedDb, saveStateToIndexedDb } from './lib/idbStore';
+import {
+  deleteAllSafetyCopies,
+  evaluateVerificationDecision,
+  loadLatestSafetyCopy,
+  loadSafetyCopyByKey,
+  loadStateFromIndexedDb,
+  readStartupStorageInOrder,
+  replaceStateAtomically,
+  resolveStartupDecision,
+  saveStateToIndexedDb,
+  setJournalStatus,
+} from './lib/idbStore';
+import { fingerprint, toBackupData } from './lib/backup';
+import { isAnotherTabOpen, onReplacedElsewhere, startTabPresence } from './lib/tabSync';
 import { bumpHeatmapBucket } from './lib/lectureIntelligence';
 import { reorderArray } from './lib/miniPlayer';
 import {
@@ -72,6 +87,20 @@ import { CommandPalette } from './components/CommandPalette';
 import { CustomizeModal } from './components/CustomizeModal';
 import { PlaylistEditorModal } from './components/PlaylistEditorModal';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
+import { TabNotice, TabNoticeKind } from './components/TabNotice';
+
+export interface RestoreNoticeInfo {
+  status: 'verified' | 'rolled-back' | 'unverified';
+  kind: 'restore' | 'undo';
+  epoch: number;
+  playlists: number;
+  lectures: number;
+  bookmarks: number;
+}
+
+export type CommitReplacementResult =
+  | { ok: true }
+  | { ok: false; reason: 'other-tab' | 'stale' | 'storage-full' | 'failed'; message: string };
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -152,6 +181,15 @@ export function App() {
   const [confettiKey, setConfettiKey] = useState<number | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string; tone: 'default' | 'success' | 'info' }[]>([]);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [mediaCheckDone, setMediaCheckDone] = useState(false);
+  const [restoreNotice, setRestoreNotice] = useState<RestoreNoticeInfo | null>(null);
+  const [tabNotice, setTabNotice] = useState<TabNoticeKind | null>(null);
+  const [backupDialogOpen, setBackupDialogOpen] = useState(false);
+  const sessionEpochRef = useRef<number>(0);
+  const persistenceLockRef = useRef<boolean>(false);
+  const emergencyBackupModeRef = useRef<boolean>(false);
+  const toastedJournalEpochRef = useRef<number | null>(null);
+  const continueAfterStorageErrorRef = useRef<(() => void) | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
 
@@ -164,85 +202,240 @@ export function App() {
   });
   const timerTargetEndRef = useRef<number | null>(null);
 
-  // Hydrate full 100MB+ IndexedDB state + AUTOMATICALLY rehydrate local videos from Permanent Media Vault!
+  const notify = useCallback((text: string, tone: 'default' | 'success' | 'info' = 'default') => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 2800);
+  }, []);
+
+  // Hydrate full 100MB+ IndexedDB state, verify any pending restore, and rehydrate local videos from Permanent Media Vault
   useEffect(() => {
     let active = true;
-    loadStateFromIndexedDb().then(async (loaded) => {
-      if (!active) return;
-      const idbState = loaded.status === 'ok' ? loaded.state : null;
-      let targetState = stateRef.current;
-      if (idbState && Array.isArray(idbState.playlists) && idbState.playlists.length > 0) {
-        const sanitized = sanitizeAppState(idbState, true);
-        const route = parseHashRoute();
-        let activePlaylistId = sanitized.activePlaylistId;
-        let activeVideoId = sanitized.activeVideoId;
-        if (route.playlistId && sanitized.playlists.some((p) => p.id === route.playlistId)) {
-          const pl = sanitized.playlists.find((p) => p.id === route.playlistId)!;
-          activePlaylistId = pl.id;
-          activeVideoId =
-            route.videoId && pl.videos.some((v) => v.id === route.videoId)
-              ? route.videoId
-              : pl.lastVideoId || pl.videos[0]?.id || activeVideoId;
+
+    const rehydrateLocalVideos = async (targetState: PlayerAppState) => {
+      try {
+        const playlistsWithEphemeral = targetState.playlists.filter((pl) =>
+          pl.videos.some((v) => v.sourceType === 'local' && v.isEphemeral)
+        );
+        if (playlistsWithEphemeral.length === 0) return;
+
+        const restoredUrlMap = new Map<string, string>();
+        for (const pl of playlistsWithEphemeral) {
+          for (const v of pl.videos) {
+            if (v.sourceType === 'local' && v.isEphemeral) {
+              const url = await rehydrateLocalVideoSilently(v.id);
+              if (!active) return;
+              if (url) restoredUrlMap.set(v.id, url);
+            }
+          }
+          // Fallback: check silent directory handle permission if any video in this folder playlist wasn't in blob vault
+          const stillMissing = pl.videos.some(
+            (v) => v.sourceType === 'local' && v.isEphemeral && !restoredUrlMap.has(v.id)
+          );
+          if (stillMissing && pl.hasPersistentFolder) {
+            const folderRestored = await rehydratePlaylistSilentlyFromHandle(pl.id, pl.videos);
+            if (!active) return;
+            if (folderRestored) {
+              folderRestored.forEach((rv) => {
+                if (!rv.isEphemeral && rv.src) restoredUrlMap.set(rv.id, rv.src);
+              });
+            }
+          }
         }
-        targetState = {
-          ...sanitized,
-          activePlaylistId,
-          activeVideoId,
-          settings: {
-            ...sanitized.settings,
-            theme: stateRef.current.settings.theme,
-          },
+
+        if (restoredUrlMap.size > 0 && active) {
+          setState((prev) => ({
+            ...prev,
+            playlists: prev.playlists.map((pl) => ({
+              ...pl,
+              videos: pl.videos.map((v) => {
+                const freshUrl = restoredUrlMap.get(v.id);
+                return freshUrl ? { ...v, src: freshUrl, isEphemeral: false, hasVaultBlob: true } : v;
+              }),
+            })),
+          }));
+        }
+      } finally {
+        if (active) setMediaCheckDone(true);
+      }
+    };
+
+    const showNoticeForJournal = (
+      status: 'verified' | 'rolled-back' | 'unverified',
+      kind: 'restore' | 'undo',
+      epoch: number,
+      targetState: PlayerAppState
+    ) => {
+      const lectures = targetState.playlists.reduce((acc, p) => acc + p.videos.length, 0);
+      setRestoreNotice({
+        status,
+        kind,
+        epoch,
+        playlists: targetState.playlists.length,
+        lectures,
+        bookmarks: targetState.bookmarks.length,
+      });
+      if (toastedJournalEpochRef.current !== epoch) {
+        toastedJournalEpochRef.current = epoch;
+        if (status === 'verified') {
+          notify(
+            kind === 'undo'
+              ? `Your earlier library is back: ${targetState.playlists.length} playlists, ${lectures} lectures.`
+              : `Restore complete and checked: ${targetState.playlists.length} playlists, ${lectures} lectures.`,
+            'success'
+          );
+        } else if (status === 'rolled-back') {
+          notify('Restore check failed; your earlier library was put back.', 'info');
+        } else {
+          notify('Restore finished, but could not be checked. Review your playlists.', 'info');
+        }
+      }
+    };
+
+    (async () => {
+      // Steps 1-2: read localStorage epoch BEFORE IndexedDB
+      const initial = await readStartupStorageInOrder({
+        readLocalEpoch,
+        readMirrorEpoch,
+        loadStateFromIndexedDb,
+      });
+      if (!active) return;
+
+      let { localEpoch, mirrorEpoch, loaded } = initial;
+
+      // Step 3: retry once after 500ms if IndexedDB returned an error
+      if (loaded.status === 'error') {
+        await new Promise((r) => window.setTimeout(r, 500));
+        if (!active) return;
+        const retry = await readStartupStorageInOrder({
+          readLocalEpoch,
+          readMirrorEpoch,
+          loadStateFromIndexedDb,
+        });
+        if (!active) return;
+        localEpoch = retry.localEpoch;
+        mirrorEpoch = retry.mirrorEpoch;
+        loaded = retry.loaded;
+      }
+
+      if (loaded.status === 'error') {
+        persistenceLockRef.current = true;
+        continueAfterStorageErrorRef.current = () => {
+          sessionEpochRef.current = Math.max(readLocalEpoch(), readMirrorEpoch());
+          persistenceLockRef.current = false;
+          emergencyBackupModeRef.current = true;
+          setTabNotice(null);
+          setIsHydrated(true);
+          void rehydrateLocalVideos(stateRef.current);
         };
-        setState(targetState);
+        setTabNotice('storage-error');
+        return;
+      }
+
+      // Step 4 & 6-7: pure startup decision
+      const decision = resolveStartupDecision({
+        localEpoch,
+        mirrorEpoch,
+        mirrorState: stateRef.current,
+        loaded,
+        route: parseHashRoute(),
+      });
+      sessionEpochRef.current = decision.sessionEpoch;
+
+      // Step 5: verification after reload (before setIsHydrated(true))
+      if (loaded.status === 'ok' && decision.needsVerification && loaded.meta?.journal) {
+        const journal = loaded.meta.journal;
+        const sanitizedForFp = sanitizeAppState(loaded.state, true);
+        const actualFp = await fingerprint(toBackupData(sanitizedForFp));
+        if (!active) return;
+        const safetyCopy = journal.safetyKey ? await loadSafetyCopyByKey(journal.safetyKey) : null;
+        if (!active) return;
+
+        const ver = evaluateVerificationDecision({
+          record: loaded.state,
+          meta: loaded.meta,
+          actualFingerprint: actualFp,
+          hasSafetyCopy: Boolean(safetyCopy),
+        });
+
+        if (ver.action === 'verified') {
+          await setJournalStatus(loaded.meta.epoch, 'verified');
+          if (!active) return;
+          showNoticeForJournal('verified', journal.kind, loaded.meta.epoch, decision.targetState);
+        } else if (ver.action === 'rollback' && safetyCopy) {
+          persistenceLockRef.current = true;
+          const rolledBackState = sanitizeAppState(safetyCopy.state, true);
+          const rb = await replaceStateAtomically({
+            next: rolledBackState,
+            sessionEpoch: decision.sessionEpoch,
+            safetyCopy: null,
+            journal: {
+              status: 'rolled-back',
+              kind: journal.kind,
+              startedAt: new Date().toISOString(),
+              expectedFingerprint: '',
+            },
+            consumeSafetyKey: ver.safetyKey,
+          });
+          if (!active) return;
+          if (rb.ok) {
+            writeLocalEpoch(rb.epoch);
+            saveAppState(rolledBackState, rb.epoch);
+            window.history.replaceState(null, '', '#analytics');
+            window.location.reload();
+            return;
+          }
+          // Rollback transaction failed; mark unverified and keep current data
+          persistenceLockRef.current = false;
+          await setJournalStatus(loaded.meta.epoch, 'unverified');
+          if (!active) return;
+          showNoticeForJournal('unverified', journal.kind, loaded.meta.epoch, decision.targetState);
+        } else if (ver.action === 'unverified') {
+          await setJournalStatus(loaded.meta.epoch, 'unverified');
+          if (!active) return;
+          showNoticeForJournal('unverified', journal.kind, loaded.meta.epoch, decision.targetState);
+        }
+      } else if (
+        decision.journal &&
+        (decision.journal.status === 'verified' ||
+          decision.journal.status === 'rolled-back' ||
+          decision.journal.status === 'unverified')
+      ) {
+        showNoticeForJournal(
+          decision.journal.status,
+          decision.journal.kind,
+          decision.journal.epoch,
+          decision.targetState
+        );
+      }
+
+      if (decision.source === 'full') {
+        setState(decision.targetState);
       }
       setIsHydrated(true);
 
-      // Silently restore local videos from IndexedDB Media Vault (ZERO re-linking prompts!)
-      const playlistsWithEphemeral = targetState.playlists.filter((pl) =>
-        pl.videos.some((v) => v.sourceType === 'local' && v.isEphemeral)
-      );
-      if (playlistsWithEphemeral.length === 0) return;
+      await rehydrateLocalVideos(decision.targetState);
+    })();
 
-      const restoredUrlMap = new Map<string, string>();
-      for (const pl of playlistsWithEphemeral) {
-        for (const v of pl.videos) {
-          if (v.sourceType === 'local' && v.isEphemeral) {
-            const url = await rehydrateLocalVideoSilently(v.id);
-            if (!active) return;
-            if (url) restoredUrlMap.set(v.id, url);
-          }
-        }
-        // Fallback: check silent directory handle permission if any video in this folder playlist wasn't in blob vault
-        const stillMissing = pl.videos.some(
-          (v) => v.sourceType === 'local' && v.isEphemeral && !restoredUrlMap.has(v.id)
-        );
-        if (stillMissing && pl.hasPersistentFolder) {
-          const folderRestored = await rehydratePlaylistSilentlyFromHandle(pl.id, pl.videos);
-          if (!active) return;
-          if (folderRestored) {
-            folderRestored.forEach((rv) => {
-              if (!rv.isEphemeral && rv.src) restoredUrlMap.set(rv.id, rv.src);
-            });
-          }
-        }
-      }
-
-      if (restoredUrlMap.size > 0 && active) {
-        setState((prev) => ({
-          ...prev,
-          playlists: prev.playlists.map((pl) => ({
-            ...pl,
-            videos: pl.videos.map((v) => {
-              const freshUrl = restoredUrlMap.get(v.id);
-              return freshUrl ? { ...v, src: freshUrl, isEphemeral: false, hasVaultBlob: true } : v;
-            }),
-          })),
-        }));
-      }
-    });
     return () => {
       active = false;
     };
+  }, [notify]);
+
+  // Tab presence & cross-tab replacement listener (Section 6.7)
+  useEffect(() => {
+    startTabPresence();
+    return onReplacedElsewhere(
+      () => sessionEpochRef.current,
+      () => {
+        if (persistenceLockRef.current) return;
+        persistenceLockRef.current = true;
+        playerControllerRef.current?.pause();
+        setTabNotice('stale');
+      }
+    );
   }, []);
 
   // True 60fps Free-Draggable Mini-Player (move anywhere on screen, clamped cleanly to viewport!)
@@ -306,14 +499,6 @@ export function App() {
     return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
   }, []);
 
-  const notify = useCallback((text: string, tone: 'default' | 'success' | 'info' = 'default') => {
-    const id = Date.now() + Math.floor(Math.random() * 1000);
-    setToasts((prev) => [...prev.slice(-2), { id, text, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 2800);
-  }, []);
-
   const triggerConfetti = useCallback(() => {
     setConfettiKey(Date.now());
     window.setTimeout(() => setConfettiKey(null), 950);
@@ -373,20 +558,36 @@ export function App() {
 
   // Debounced persistence (avoids 3,600x/hr full-library serialization while flushing immediately on tab hide/close)
   const saveTimerRef = useRef<number | null>(null);
-  const flushPersistence = useCallback(() => {
-    if (!isHydrated) return;
+  const flushPersistence = useCallback((unloading = false) => {
+    if (!isHydrated || persistenceLockRef.current) return;
+    const epoch = sessionEpochRef.current;
     const latest = stateRef.current;
-    const epoch = readLocalEpoch();
-    saveAppState(latest, epoch);
-    saveStateToIndexedDb(latest, epoch).catch(() => {});
+    const mirrorSaved = saveAppState(latest, epoch);
+    if (!mirrorSaved && readLocalEpoch() > epoch) {
+      if (!persistenceLockRef.current && sessionEpochRef.current === epoch) {
+        persistenceLockRef.current = true;
+        playerControllerRef.current?.pause();
+        setTabNotice('stale');
+      }
+      return;
+    }
+    saveStateToIndexedDb(latest, epoch, { unloading })
+      .then((res) => {
+        if (res === 'stale' && !persistenceLockRef.current && sessionEpochRef.current === epoch) {
+          persistenceLockRef.current = true;
+          playerControllerRef.current?.pause();
+          setTabNotice('stale');
+        }
+      })
+      .catch(() => {});
   }, [isHydrated]);
 
   useEffect(() => {
-    if (!isHydrated) return;
+    if (!isHydrated || persistenceLockRef.current) return;
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     saveTimerRef.current = window.setTimeout(() => {
       saveTimerRef.current = null;
-      flushPersistence();
+      flushPersistence(false);
     }, 1500);
     return () => {
       if (saveTimerRef.current) {
@@ -399,10 +600,10 @@ export function App() {
   useEffect(() => {
     const onVisibilityOrUnload = () => {
       if (document.visibilityState === 'hidden') {
-        flushPersistence();
+        flushPersistence(true);
       }
     };
-    const onBeforeUnload = () => flushPersistence();
+    const onBeforeUnload = () => flushPersistence(true);
     document.addEventListener('visibilitychange', onVisibilityOrUnload);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
@@ -410,6 +611,119 @@ export function App() {
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [flushPersistence]);
+
+  // Atomic library replacement for Restore and Undo (Sections 6.5 & 6.8)
+  const commitReplacement = useCallback(
+    async (
+      candidate: PlayerAppState,
+      kind: 'restore' | 'undo',
+      options: { consumeSafetyKey?: string } = {}
+    ): Promise<CommitReplacementResult> => {
+      const otherOpen = await isAnotherTabOpen();
+      if (otherOpen) {
+        return {
+          ok: false,
+          reason: 'other-tab',
+          message: 'The app is open in another tab. Close the other tabs, then try again.',
+        };
+      }
+
+      playerControllerRef.current?.pause();
+      setMiniActive(false);
+
+      persistenceLockRef.current = true;
+      if (saveTimerRef.current) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+
+      const safetyCopy =
+        kind === 'restore'
+          ? {
+              savedAt: new Date().toISOString(),
+              reason: 'restore' as const,
+              state: stateRef.current,
+            }
+          : null;
+
+      let expectedFingerprint: string;
+      try {
+        expectedFingerprint = await fingerprint(toBackupData(candidate));
+      } catch {
+        persistenceLockRef.current = false;
+        return {
+          ok: false,
+          reason: 'failed',
+          message: 'The restore did not work. Your library was not changed.',
+        };
+      }
+
+      const res = await replaceStateAtomically({
+        next: candidate,
+        sessionEpoch: sessionEpochRef.current,
+        safetyCopy,
+        journal: {
+          status: 'awaiting-verification',
+          kind,
+          startedAt: new Date().toISOString(),
+          expectedFingerprint,
+        },
+        consumeSafetyKey: options.consumeSafetyKey,
+      });
+
+      if (!res.ok) {
+        if (res.reason === 'stale') {
+          setTabNotice('stale');
+          return {
+            ok: false,
+            reason: 'stale',
+            message: 'This tab is out of date. Reload to continue.',
+          };
+        }
+        persistenceLockRef.current = false;
+        flushPersistence(false);
+        return {
+          ok: false,
+          reason: res.reason,
+          message:
+            res.reason === 'storage-full'
+              ? 'There is not enough storage space. Your library was not changed. Free some disk space, then try again.'
+              : 'The restore did not work. Your library was not changed.',
+        };
+      }
+
+      // Step 7: update local epoch + small copy (continue even if small copy fails)
+      writeLocalEpoch(res.epoch);
+      saveAppState(candidate, res.epoch);
+
+      // Step 8: navigate hash to #analytics and reload while keeping persistence lock ON (Trap T1)
+      window.history.replaceState(null, '', '#analytics');
+      window.location.reload();
+      return { ok: true };
+    },
+    [flushPersistence]
+  );
+
+  const handleUndoRestore = useCallback(async (): Promise<CommitReplacementResult> => {
+    const latest = await loadLatestSafetyCopy();
+    if (!latest) {
+      return {
+        ok: false,
+        reason: 'failed',
+        message: 'No safety copy was found to restore.',
+      };
+    }
+    const candidate = sanitizeAppState(latest.copy.state, true);
+    return commitReplacement(candidate, 'undo', { consumeSafetyKey: latest.key });
+  }, [commitReplacement]);
+
+  const handleDismissRestoreNotice = useCallback(async () => {
+    const current = restoreNotice;
+    setRestoreNotice(null);
+    if (current) {
+      await setJournalStatus(current.epoch, 'dismissed');
+    }
+  }, [restoreNotice]);
 
   // Wall-clock Study Timer ticker (immune to video playback renders & drawer collapse)
   useEffect(() => {
@@ -447,6 +761,7 @@ export function App() {
   // Global Ctrl+K Command Palette, Escape overlay dismissal, & Alt+1..5 view switch
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (backupDialogOpen || tabNotice !== null) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowCommandPalette((v) => !v);
@@ -466,7 +781,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showQuickMenu, navigateView]);
+  }, [showQuickMenu, navigateView, backupDialogOpen, tabNotice]);
 
   const activePlaylist = useMemo(
     () => state.playlists.find((p) => p.id === state.activePlaylistId) ?? state.playlists[0],
@@ -1363,34 +1678,45 @@ export function App() {
       showQuickMenu ||
       customizeModalTab !== null ||
       editingPlaylistId !== null ||
-      showSignInScreen
+      showSignInScreen ||
+      backupDialogOpen ||
+      tabNotice !== null
   );
 
   const activeThemeId = state.settings.theme;
 
   if (showSignInScreen) {
     return (
-      <LocalLoginScreen
-        settings={state.settings}
-        playlistCount={state.playlists.length}
-        bookmarkCount={state.bookmarks.length}
-        onSignIn={(displayName, studyGoal) => {
-          updateSettings((prev) => ({
-            ...prev,
-            profile: { ...prev.profile, displayName, studyGoal, signedIn: true },
-          }));
-          setShowSignInScreen(false);
-          notify(`Welcome back, ${displayName}!`, 'success');
-        }}
-        onSelectTheme={handleSelectTheme}
-        onResetLocalPin={() => {
-          updateSettings((prev) => ({
-            ...prev,
-            profile: { ...prev.profile, pinEnabled: false, pinCode: undefined },
-          }));
-          notify('Local PIN lock removed (all courses & notes intact)', 'info');
-        }}
-      />
+      <>
+        <LocalLoginScreen
+          settings={state.settings}
+          playlistCount={state.playlists.length}
+          bookmarkCount={state.bookmarks.length}
+          onSignIn={(displayName, studyGoal) => {
+            updateSettings((prev) => ({
+              ...prev,
+              profile: { ...prev.profile, displayName, studyGoal, signedIn: true },
+            }));
+            setShowSignInScreen(false);
+            notify(`Welcome back, ${displayName}!`, 'success');
+          }}
+          onSelectTheme={handleSelectTheme}
+          onResetLocalPin={() => {
+            updateSettings((prev) => ({
+              ...prev,
+              profile: { ...prev.profile, pinEnabled: false, pinCode: undefined },
+            }));
+            notify('Local PIN lock removed (all courses & notes intact)', 'info');
+          }}
+        />
+        <TabNotice
+          kind={tabNotice}
+          onReload={() => window.location.reload()}
+          onContinueAnyway={
+            tabNotice === 'storage-error' ? () => continueAfterStorageErrorRef.current?.() : undefined
+          }
+        />
+      </>
     );
   }
 
@@ -1857,6 +2183,14 @@ export function App() {
           ))}
         </div>
       )}
+
+      <TabNotice
+        kind={tabNotice}
+        onReload={() => window.location.reload()}
+        onContinueAnyway={
+          tabNotice === 'storage-error' ? () => continueAfterStorageErrorRef.current?.() : undefined
+        }
+      />
     </div>
   );
 }
