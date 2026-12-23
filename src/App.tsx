@@ -207,7 +207,8 @@ export function App() {
   const [showQuickMenu, setShowQuickMenu] = useState(false);
   const [loopMode, setLoopMode] = useState<LoopMode>('playlist');
   const [abRange, setAbRange] = useState<{ a: number | null; b: number | null }>({ a: null, b: null });
-  const [showImportModal, setShowImportModal] = useState(false);
+  /** null = closed, 'new' = new playlist, otherwise a playlist ID */
+  const [importTarget, setImportTarget] = useState<string | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [customizeModalTab, setCustomizeModalTab] = useState<'hub' | 'profile' | null>(null);
   const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null);
@@ -1866,7 +1867,7 @@ export function App() {
   );
 
   const anyModalOpen = Boolean(
-    showImportModal ||
+    importTarget !== null ||
       showCommandPalette ||
       showQuickMenu ||
       customizeModalTab !== null ||
@@ -1968,7 +1969,7 @@ export function App() {
                 onReorderVideo={handleReorderVideo}
                 onToggleComplete={handleToggleComplete}
                 onDeleteVideo={handleDeleteVideo}
-                onOpenImportModal={() => setShowImportModal(true)}
+                onOpenImportModal={() => setImportTarget(activePlaylist.id)}
                 onDropFiles={(files) => handleImportLocalFiles(files, activePlaylist.id)}
               />
             </div>
@@ -2041,7 +2042,7 @@ export function App() {
               setMiniActive(false);
             }}
             onDropFiles={(files) => handleImportLocalFiles(files, activePlaylist.id)}
-            onOpenImportModal={() => setShowImportModal(true)}
+            onOpenImportModal={() => setImportTarget(activePlaylist.id)}
             onOpenShortcuts={() => navigateView('docs')}
             onOpenQuickMenu={() => setShowQuickMenu(true)}
             onUpdateVideoTitle={(videoId, nextTitle) => {
@@ -2089,7 +2090,7 @@ export function App() {
             onOpenVideo={(plId, vidId) => selectVideo(plId, vidId)}
             onEditPlaylist={(plId) => setEditingPlaylistId(plId)}
             onDeletePlaylist={handleDeletePlaylist}
-            onOpenImport={() => setShowImportModal(true)}
+            onOpenImport={() => setImportTarget('new')}
             onQuickImportLocalFiles={(files, folderName) => handleImportLocalFiles(files, 'new', folderName)}
             onQuickImportPersistentFolder={(folderName, videos, onReady) =>
               handleImportPersistentFolder(folderName, videos, 'new', undefined, onReady)
@@ -2334,11 +2335,11 @@ export function App() {
       )}
 
       {/* Modals */}
-      {showImportModal && (
+      {importTarget !== null && (
         <ImportModal
           playlists={state.playlists}
-          activePlaylistId={state.activePlaylistId}
-          onClose={() => setShowImportModal(false)}
+          initialTarget={importTarget}
+          onClose={() => setImportTarget(null)}
           onImportLocalFiles={handleImportLocalFiles}
           onImportPersistentFolder={handleImportPersistentFolder}
           onImportUrls={handleImportUrls}
@@ -2378,7 +2379,7 @@ export function App() {
           onClose={() => setShowCommandPalette(false)}
           onJumpToVideo={(plId, vidId, ts) => selectVideo(plId, vidId, ts)}
           onNavigate={navigateView}
-          onOpenImport={() => setShowImportModal(true)}
+          onOpenImport={() => setImportTarget(view === 'player' && activePlaylist ? activePlaylist.id : 'new')}
           onSelectTheme={handleSelectTheme}
           onSetSpeed={(rate) => {
             updateSettings((prev) => ({ ...prev, playbackRate: rate }));

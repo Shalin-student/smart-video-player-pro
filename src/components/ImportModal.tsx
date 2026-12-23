@@ -8,7 +8,8 @@ import { ProSelect } from './ProSelect';
 
 interface ImportModalProps {
   playlists: Playlist[];
-  activePlaylistId: string;
+  /** A playlist ID, or 'new' */
+  initialTarget: string;
   onClose: () => void;
   onImportLocalFiles: (
     files: FileList | File[],
@@ -101,7 +102,7 @@ async function extractDroppedFilesAndFolderName(
 
 export const ImportModal: React.FC<ImportModalProps> = ({
   playlists,
-  activePlaylistId,
+  initialTarget,
   onClose,
   onImportLocalFiles,
   onImportPersistentFolder,
@@ -109,9 +110,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'local' | 'url'>('local');
   const [targetPlaylistId, setTargetPlaylistId] = useState<string>(() =>
-    playlists.some((p) => p.id === activePlaylistId)
-      ? activePlaylistId
-      : playlists[0]?.id ?? 'new'
+    playlists.some((p) => p.id === initialTarget) ? initialTarget : 'new'
   );
   const [newPlaylistName, setNewPlaylistName] = useState('');
   const [urlInput, setUrlInput] = useState('');
