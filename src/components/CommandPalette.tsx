@@ -80,7 +80,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       let vidCount = 0;
       playlists.forEach((pl) => {
         pl.videos.forEach((v) => {
-          if (vidCount < 6 && (!q || v.title.toLowerCase().includes(q) || v.folder.toLowerCase().includes(q))) {
+          if (vidCount < 6 && (!q || v.title.toLowerCase().includes(q) || (v.folder ?? '').toLowerCase().includes(q))) {
             vidCount++;
             list.push({
               id: `vid-${v.id}`,
