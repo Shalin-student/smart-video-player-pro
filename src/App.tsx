@@ -1507,25 +1507,36 @@ export function App() {
           ? stateRef.current.playlists.find((p) => p.id === targetPlaylistId)
           : undefined;
 
-      // Smart in-place relinking: if importing into an existing playlist that has matching unlinked videos, relink instead of duplicating!
+      // Connect missing lectures first. Only files that belong to no missing lecture are added as new.
+      const folderOf = (file: File): string | null => {
+        const parts = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || '').split('/').filter(Boolean);
+        return parts.length > 2 ? parts.slice(1, -1).join(' / ') : parts.length === 2 ? parts[0] : null;
+      };
+      const picked = planPickedRelink(
+        targetExistingPl?.videos ?? [],
+        videoFiles.map((file) => ({ file, folder: folderOf(file) })),
+        stateRef.current.activeVideoId
+      );
       const relinkMap = new Map<string, { url: string; file: File; handle?: FileSystemFileHandle }>();
+      picked.links.forEach((l) =>
+        relinkMap.set(l.videoId, {
+          url: URL.createObjectURL(l.found.file),
+          file: l.found.file,
+          handle: fileHandles?.get(l.found.file),
+        })
+      );
+      const unclearText = `${picked.unclear.length} file${picked.unclear.length === 1 ? ' was' : 's were'} not added: more than one lecture has this name. Use Choose Folder.`;
+      if (picked.links.length === 0 && picked.newFiles.length === 0) {
+        notify(unclearText, 'info');
+        return;
+      }
       const brandNewEntries: { video: VideoItem; file: File; handle?: FileSystemFileHandle }[] = [];
 
-      videoFiles.forEach((file) => {
-        const relPath = (file as File & { webkitRelativePath?: string }).webkitRelativePath || '';
-        const parts = relPath.split('/').filter(Boolean);
-        const folder = parts.length > 2 ? parts.slice(1, -1).join(' / ') : parts.length === 2 ? parts[0] : 'Local Imports';
+      picked.newFiles.forEach(({ file, folder: knownFolder }) => {
+        const folder = knownFolder ?? 'Local Imports';
         const base = stripExtension(file.name);
         const handle = fileHandles?.get(file);
         const objectUrl = URL.createObjectURL(file);
-
-        const existingMatch = targetExistingPl?.videos.find(
-          (v) => v.sourceType === 'local' && v.isEphemeral && v.title.toLowerCase() === base.toLowerCase()
-        );
-        if (existingMatch && !relinkMap.has(existingMatch.id)) {
-          relinkMap.set(existingMatch.id, { url: objectUrl, file, handle });
-          return;
-        }
 
         const vid: VideoItem = {
           id: generateId('vid'),
@@ -1594,6 +1605,7 @@ export function App() {
             return {
               ...v,
               src: relinked.url,
+              fileSize: relinked.file.size,
               isEphemeral: false,
               hasVaultBlob: true,
               hasFileHandle: Boolean(relinked.handle) || v.hasFileHandle,
@@ -1623,6 +1635,7 @@ export function App() {
           : `Saved ${newVideos.length + relinkMap.size} video${newVideos.length + relinkMap.size === 1 ? '' : 's'} into Permanent Local Vault!`,
         'success'
       );
+      if (picked.unclear.length > 0) notify(unclearText, 'info');
       setView('player');
     },
     [probeAndPatchDurations, notify]
