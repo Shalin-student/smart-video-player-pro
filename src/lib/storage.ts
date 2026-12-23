@@ -44,6 +44,16 @@ export function readMirrorEpoch(): number {
   }
 }
 
+/** When the small copy was saved. 0 = saved by an older version. */
+export function readMirrorSavedAt(): number {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as { savedAt?: unknown } | null;
+    return typeof parsed?.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export const DEFAULT_SUBTITLE_STYLE: SubtitleStyle = {
   fontSize: 19,
   bgOpacity: 0.72,
@@ -369,10 +379,11 @@ export function loadAppState(): PlayerAppState {
 
 // Lightweight localStorage mirror strips large inline image data URLs so localStorage never overflows 5MB
 // (full thumbnails & cover images persist cleanly inside 100MB+ IndexedDB).
-export function saveAppState(state: PlayerAppState, sessionEpoch: number): boolean {
+// After a restore or reset, `savedAt` is the epoch, the same value as in the full copy.
+export function saveAppState(state: PlayerAppState, sessionEpoch: number, savedAt = sessionEpoch): boolean {
   if (readLocalEpoch() > sessionEpoch) return false;
   try {
-    const compact: PlayerAppState & { restoreEpoch: number } = {
+    const compact: PlayerAppState & { restoreEpoch: number; savedAt: number } = {
       ...state,
       playlists: state.playlists.map((pl) => ({
         ...pl,
@@ -403,6 +414,7 @@ export function saveAppState(state: PlayerAppState, sessionEpoch: number): boole
         },
       },
       restoreEpoch: sessionEpoch,
+      savedAt,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(compact));
     return true;

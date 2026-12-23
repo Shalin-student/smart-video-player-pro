@@ -1,4 +1,5 @@
 import { PlayerAppState } from '../types/player';
+import { addImagesFromFullCopy, applyLiveProgress, LiveProgress } from './liveProgress';
 import { readLocalEpoch, sanitizeAppState } from './storage';
 
 const IDB_NAME = 'smart-video-player-pro-state';
@@ -8,9 +9,10 @@ const WAVEFORM_STORE = 'waveforms';
 const STATE_KEY = 'app-state-v2';
 const META_KEY = 'restore-meta';
 const SAFETY_PREFIX = 'safety-copy:';
+const LIVE_KEY = 'live-progress';
 export const MAX_SAFETY_COPIES = 3;
 
-export type PersistedState = PlayerAppState & { restoreEpoch?: number };
+export type PersistedState = PlayerAppState & { restoreEpoch?: number; savedAt?: number };
 export type SaveResult = 'saved' | 'stale' | 'failed';
 
 export interface RestoreJournal {
@@ -47,7 +49,7 @@ export type ReplaceResult =
   | { ok: false; reason: 'stale' | 'storage-full' | 'failed' };
 
 export type LoadResult =
-  | { status: 'ok'; state: Partial<PersistedState>; meta: RestoreMeta | null }
+  | { status: 'ok'; state: Partial<PersistedState>; meta: RestoreMeta | null; live?: LiveProgress | null }
   | { status: 'empty'; meta: RestoreMeta | null }
   | { status: 'unavailable' } // this browser has no IndexedDB: behave as today
   | { status: 'error' }; // IndexedDB exists but could not be read: never overwrite it blindly
@@ -97,21 +99,40 @@ function settled(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export async function saveStateToIndexedDb(
+export function saveStateToIndexedDb(
   state: PlayerAppState,
   sessionEpoch: number,
-  options: { unloading?: boolean } = {}
+  options: { unloading?: boolean; savedAt?: number } = {}
+): Promise<SaveResult> {
+  const record: PersistedState = { ...state, restoreEpoch: sessionEpoch, savedAt: options.savedAt };
+  return guardedWrite(sessionEpoch, options.unloading ?? false, 'relaxed', (store) => {
+    store.put(record, STATE_KEY); // issue the write first: a closing page may never receive a read result
+    store.delete(LIVE_KEY); // the full copy already contains it
+  });
+}
+
+/** Very small and written to the disk at once ('strict'), so a power cut costs only seconds. */
+export function saveLiveProgress(live: LiveProgress): Promise<SaveResult> {
+  return guardedWrite(live.epoch, false, 'strict', (store) => {
+    store.put(live, LIVE_KEY);
+  });
+}
+
+async function guardedWrite(
+  sessionEpoch: number,
+  unloading: boolean,
+  durability: IDBTransactionDurability,
+  write: (store: IDBObjectStore) => void
 ): Promise<SaveResult> {
   if (readLocalEpoch() > sessionEpoch) return 'stale';
   let stale = false;
   try {
     const db = await openStateDb();
-    const tx = db.transaction(STATE_STORE, 'readwrite');
+    const tx = db.transaction(STATE_STORE, 'readwrite', { durability });
     const done = settled(tx);
     const store = tx.objectStore(STATE_STORE);
-    const record: PersistedState = { ...state, restoreEpoch: sessionEpoch };
-    store.put(record, STATE_KEY); // issue the write first: a closing page may never receive a read result
-    if (options.unloading) {
+    write(store);
+    if (unloading) {
       tx.commit?.();
     } else {
       const metaReq = store.get(META_KEY);
@@ -119,7 +140,7 @@ export async function saveStateToIndexedDb(
         const storedEpoch = (metaReq.result as RestoreMeta | undefined)?.epoch ?? 0;
         if (storedEpoch > sessionEpoch) {
           stale = true;
-          tx.abort(); // undoes the put above
+          tx.abort(); // undoes the write above
         }
       };
     }
@@ -150,7 +171,8 @@ export async function replaceStateAtomically(req: ReplaceRequest): Promise<Repla
       const safetyKey = req.safetyCopy ? `${SAFETY_PREFIX}${epoch}` : null;
       if (req.safetyCopy && safetyKey) store.put({ ...req.safetyCopy, epoch }, safetyKey);
       if (req.consumeSafetyKey) store.delete(req.consumeSafetyKey);
-      store.put({ ...req.next, restoreEpoch: epoch } satisfies PersistedState, STATE_KEY);
+      store.put({ ...req.next, restoreEpoch: epoch, savedAt: epoch } satisfies PersistedState, STATE_KEY);
+      store.delete(LIVE_KEY);
       const meta: RestoreMeta = { epoch, journal: req.journal ? { ...req.journal, epoch, safetyKey } : null };
       store.put(meta, META_KEY);
       const keysReq = store.getAllKeys(IDBKeyRange.bound(SAFETY_PREFIX, `${SAFETY_PREFIX}\uffff`));
@@ -177,10 +199,14 @@ export async function loadStateFromIndexedDb(): Promise<LoadResult> {
     const store = tx.objectStore(STATE_STORE);
     const stateReq = store.get(STATE_KEY); // both reads in ONE transaction, so they always belong together
     const metaReq = store.get(META_KEY);
+    const liveReq = store.get(LIVE_KEY);
     await done;
     const meta = (metaReq.result as RestoreMeta | undefined) ?? null;
+    const live = (liveReq.result as LiveProgress | undefined) ?? null;
     const state = stateReq.result as Partial<PersistedState> | undefined;
-    return state ? { status: 'ok', state, meta } : { status: 'empty', meta };
+    return state
+      ? { status: 'ok', state: applyLiveProgress(state, live), meta, live }
+      : { status: 'empty', meta };
   } catch {
     return { status: 'error' };
   }
@@ -276,6 +302,8 @@ export async function readStartupStorageInOrder(deps: {
 export interface StartupDecision {
   sessionEpoch: number;
   source: 'full' | 'mirror' | 'storage-error';
+  /** When the loaded copy was saved. 0 = older version. */
+  savedAt: number;
   targetState: PlayerAppState;
   needsVerification: boolean;
   journal: RestoreJournal | null;
@@ -284,17 +312,19 @@ export interface StartupDecision {
 export function resolveStartupDecision(input: {
   localEpoch: number;
   mirrorEpoch: number;
+  mirrorSavedAt?: number;
   mirrorState: PlayerAppState;
   loaded: LoadResult;
   route?: { playlistId?: string; videoId?: string };
 }): StartupDecision {
-  const { localEpoch, mirrorEpoch, mirrorState, loaded, route } = input;
+  const { localEpoch, mirrorEpoch, mirrorSavedAt = 0, mirrorState, loaded, route } = input;
 
   if (loaded.status === 'unavailable' || loaded.status === 'empty') {
     const metaEpoch = loaded.status === 'empty' ? loaded.meta?.epoch ?? 0 : 0;
     return {
       sessionEpoch: Math.max(localEpoch, metaEpoch),
       source: 'mirror',
+      savedAt: mirrorSavedAt,
       targetState: mirrorState,
       needsVerification: false,
       journal: loaded.status === 'empty' ? loaded.meta?.journal ?? null : null,
@@ -305,6 +335,7 @@ export function resolveStartupDecision(input: {
     return {
       sessionEpoch: Math.max(localEpoch, mirrorEpoch),
       source: 'storage-error',
+      savedAt: 0,
       targetState: mirrorState,
       needsVerification: false,
       journal: null,
@@ -328,13 +359,26 @@ export function resolveStartupDecision(input: {
     return {
       sessionEpoch,
       source: 'mirror',
+      savedAt: mirrorSavedAt,
       targetState: mirrorState,
       needsVerification,
       journal,
     };
   }
 
-  const sanitized = sanitizeAppState(loaded.state, true);
+  // Both copies get the same time in one save. A newer small copy means: the last full save did not finish.
+  const fullSavedAt = loaded.state.savedAt ?? 0;
+  const useNewerMirror = !needsVerification && mirrorEpoch === recordEpoch && mirrorSavedAt > fullSavedAt;
+  const fullState = sanitizeAppState(loaded.state, true);
+  const sanitized = useNewerMirror
+    ? sanitizeAppState(
+        applyLiveProgress(
+          { ...addImagesFromFullCopy(mirrorState, fullState), savedAt: mirrorSavedAt, restoreEpoch: mirrorEpoch },
+          loaded.live
+        ),
+        true
+      )
+    : fullState;
   let activePlaylistId = sanitized.activePlaylistId;
   let activeVideoId = sanitized.activeVideoId;
   if (route?.playlistId && sanitized.playlists.some((p) => p.id === route.playlistId)) {
@@ -353,6 +397,7 @@ export function resolveStartupDecision(input: {
   return {
     sessionEpoch,
     source: 'full',
+    savedAt: useNewerMirror ? mirrorSavedAt : fullSavedAt,
     targetState: {
       ...sanitized,
       activePlaylistId,
