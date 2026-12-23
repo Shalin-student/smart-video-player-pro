@@ -10,6 +10,7 @@ const STATE_KEY = 'app-state-v2';
 const META_KEY = 'restore-meta';
 const SAFETY_PREFIX = 'safety-copy:';
 const LIVE_KEY = 'live-progress';
+const REMOVED_MEDIA_KEY = 'removed-media';
 export const MAX_SAFETY_COPIES = 3;
 
 export type PersistedState = PlayerAppState & { restoreEpoch?: number; savedAt?: number };
@@ -116,6 +117,33 @@ export function saveLiveProgress(live: LiveProgress): Promise<SaveResult> {
   return guardedWrite(live.epoch, false, 'strict', (store) => {
     store.put(live, LIVE_KEY);
   });
+}
+
+/** IDs of removed lectures whose video copy must still be deleted. */
+export async function loadRemovedMediaIds(): Promise<string[]> {
+  try {
+    const db = await openStateDb();
+    const tx = db.transaction(STATE_STORE, 'readonly');
+    const req = tx.objectStore(STATE_STORE).get(REMOVED_MEDIA_KEY);
+    await settled(tx);
+    const ids: unknown = req.result;
+    return Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveRemovedMediaIds(ids: string[]): Promise<void> {
+  try {
+    const db = await openStateDb();
+    const tx = db.transaction(STATE_STORE, 'readwrite', { durability: 'strict' });
+    const done = settled(tx);
+    if (ids.length > 0) tx.objectStore(STATE_STORE).put(ids, REMOVED_MEDIA_KEY);
+    else tx.objectStore(STATE_STORE).delete(REMOVED_MEDIA_KEY);
+    await done;
+  } catch {
+    // storage is full or blocked: the list still works until the tab is closed
+  }
 }
 
 async function guardedWrite(
