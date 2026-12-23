@@ -9227,6 +9227,14 @@ button.sp-search-cmd-left:hover {
   }
 }
 
+/* S2 Safe folder reconnect */
+.s2-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-primary); }
+.s2-block h3 { margin: 0 0 6px; font-size: 13.5px; font-weight: 700; color: var(--text-bright); }
+.s2-block p { margin: 6px 0; color: var(--text-muted); }
+.s2-name-list { margin: 0 0 8px; padding-left: 18px; max-height: 130px; overflow-y: auto; overflow-wrap: anywhere; }
+.s2-missing-tag { font-size: 10px; font-weight: 800; color: var(--text-primary); }
+.sp-track-row.active .s2-missing-tag { color: inherit; }
+
 
 
 

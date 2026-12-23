@@ -60,7 +60,6 @@ import {
   FolderRead,
   getDirectoryHandles,
   readFolders,
-  rehydratePlaylistFromHandle,
   supportsFileSystemAccess,
 } from './lib/fsHandles';
 import {
@@ -102,6 +101,7 @@ import { PlaylistEditorModal } from './components/PlaylistEditorModal';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
 import { TabNotice, TabNoticeKind } from './components/TabNotice';
 import { BackupRestorePanel } from './components/BackupRestorePanel';
+import { ReconnectDialog, ReconnectResult } from './components/ReconnectDialog';
 
 export interface RestoreNoticeInfo {
   status: 'verified' | 'rolled-back' | 'unverified';
@@ -229,6 +229,9 @@ export function App() {
   const persistenceLockRef = useRef<boolean>(false);
   const emergencyBackupModeRef = useRef<boolean>(false);
   const toastedJournalEpochRef = useRef<number | null>(null);
+  const reconnectBusyRef = useRef(false);
+  const [reconnectBusy, setReconnectBusy] = useState(false);
+  const [reconnectResult, setReconnectResult] = useState<ReconnectResult | null>(null);
   const continueAfterStorageErrorRef = useRef<(() => void) | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -806,7 +809,7 @@ export function App() {
   // Global Ctrl+K Command Palette, Escape overlay dismissal, & Alt+1..5 view switch
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (backupDialogOpen || tabNotice !== null) return;
+      if (backupDialogOpen || reconnectResult !== null || tabNotice !== null) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowCommandPalette((v) => !v);
@@ -826,7 +829,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [showQuickMenu, navigateView, backupDialogOpen, tabNotice]);
+  }, [showQuickMenu, navigateView, backupDialogOpen, reconnectResult, tabNotice]);
 
   const activePlaylist = useMemo(
     () => state.playlists.find((p) => p.id === state.activePlaylistId) ?? state.playlists[0],
@@ -1044,22 +1047,154 @@ export function App() {
     [probeAndPatchDurations]
   );
 
-  const handleRegrantFolderAccess = useCallback(async () => {
-    if (!activePlaylist) return;
-    const restored = await rehydratePlaylistFromHandle(activePlaylist.id, activePlaylist.videos);
-    if (!restored || restored.length === 0) {
-      notify('Folder permission denied or folder handle unavailable — please re-import.', 'info');
-      return;
-    }
+  /** Connects files to lectures that are still missing. Never adds, removes or moves a lecture. */
+  const applyLinks = useCallback((playlistId: string, pairs: RelinkPair[], read?: FolderRead): number => {
+    const playlist = stateRef.current.playlists.find((p) => p.id === playlistId);
+    const missing = new Set(
+      (playlist?.videos ?? []).filter((v) => v.sourceType === 'local' && v.isEphemeral).map((v) => v.id)
+    );
+    const useful = pairs.filter((l) => missing.has(l.videoId));
+    if (useful.length === 0) return 0;
+    const byId = new Map(
+      useful.map((l) => {
+        const key = `${normalizeFolder(l.found.folder ?? '')}::${normalizeTitle(stripExtension(l.found.file.name))}`;
+        return [
+          l.videoId,
+          { url: URL.createObjectURL(l.found.file), size: l.found.file.size, subs: read?.subtitles.get(key) ?? [] },
+        ] as const;
+      })
+    );
     setState((prev) => ({
       ...prev,
       playlists: prev.playlists.map((pl) =>
-        pl.id === activePlaylist.id ? { ...pl, videos: restored } : pl
+        pl.id !== playlistId
+          ? pl
+          : {
+              ...pl,
+              videos: pl.videos.map((v) => {
+                const hit = byId.get(v.id);
+                if (!hit || !v.isEphemeral) return v;
+                const addSubs = v.subtitleTracks.length === 0 && hit.subs.length > 0;
+                return {
+                  ...v,
+                  src: hit.url,
+                  fileSize: hit.size,
+                  isEphemeral: false,
+                  hasVaultBlob: true,
+                  ...(addSubs
+                    ? { subtitleTracks: hit.subs, activeSubtitleId: v.activeSubtitleId ?? hit.subs[0].id }
+                    : {}),
+                };
+              }),
+            }
       ),
     }));
-    probeAndPatchDurations(restored);
-    notify(`Reconnected ${restored.length} local lesson(s)!`, 'success');
-  }, [activePlaylist, probeAndPatchDurations, notify]);
+    void saveCopies(useful);
+    probeAndPatchDurations(
+      (playlist?.videos ?? [])
+        .filter((v) => byId.has(v.id))
+        .map((v) => ({ ...v, src: byId.get(v.id)!.url }))
+    );
+    return useful.length;
+  }, [probeAndPatchDurations]);
+
+  const rememberFolder = useCallback((playlistId: string, handle: FileSystemDirectoryHandle) => {
+    void addDirectoryHandle(playlistId, handle);
+    setState((prev) => ({
+      ...prev,
+      playlists: prev.playlists.map((pl) =>
+        pl.id === playlistId && !pl.hasPersistentFolder ? { ...pl, hasPersistentFolder: true } : pl
+      ),
+    }));
+  }, []);
+
+  const reconnect = useCallback(
+    async (playlistId: string, mode: 'saved' | 'choose') => {
+      if (reconnectBusyRef.current) return;
+      reconnectBusyRef.current = true;
+      try {
+        const chosen = mode === 'choose' ? await chooseFolder() : null;
+        if (mode === 'choose' && !chosen) return;
+        setReconnectBusy(true);
+        const handles = chosen ? [chosen] : await getDirectoryHandles(playlistId);
+        const read = await readFolders(handles, true);
+        // Read the newest library now, not the one from before the scan
+        const playlist = stateRef.current.playlists.find((p) => p.id === playlistId);
+        if (!playlist || persistenceLockRef.current) return;
+        const plan = planFolderRelink(playlist.videos, read.files);
+        const connected = applyLinks(playlistId, plan.links, read);
+        if (chosen && connected > 0) rememberFolder(playlistId, chosen);
+        // A chosen folder without any known lecture is probably the wrong folder: do not offer its videos
+        const newFiles = mode === 'saved' || plan.recognized > 0 ? plan.newFiles : [];
+        if (connected > 0 && plan.notFound.length === 0 && newFiles.length === 0) {
+          setReconnectResult(null);
+          notify(
+            `Reconnected ${connected} lecture${connected === 1 ? '' : 's'}. Your order and progress did not change.`,
+            'success'
+          );
+          return;
+        }
+        setReconnectResult({
+          playlistId,
+          connected,
+          notFound: plan.notFound,
+          unclear: plan.unclear,
+          newFiles,
+          locked: read.locked,
+          gone: read.gone,
+          noFolder: handles.length === 0,
+          chosen,
+          read,
+        });
+      } finally {
+        reconnectBusyRef.current = false;
+        setReconnectBusy(false);
+      }
+    },
+    [applyLinks, notify, rememberFolder]
+  );
+
+  // Must be stable: the dialog moves the focus again when this function changes
+  const closeReconnect = useCallback(() => setReconnectResult(null), []);
+
+  const handleAddNewFiles = useCallback(
+    (playlistId: string, files: FoundFile[], read: FolderRead) => {
+      const now = new Date().toISOString();
+      const added = files.map((f) => {
+        const title = stripExtension(f.file.name);
+        const subs = read.subtitles.get(`${normalizeFolder(f.folder ?? '')}::${normalizeTitle(title)}`) ?? [];
+        const video: VideoItem = {
+          id: generateId('vid'),
+          title,
+          folder: f.folder ?? 'Local Imports',
+          sourceType: 'local',
+          src: URL.createObjectURL(f.file),
+          duration: 0,
+          lastPosition: 0,
+          completed: false,
+          watchTime: 0,
+          subtitleTracks: subs,
+          activeSubtitleId: subs[0]?.id,
+          chapters: [],
+          addedAt: now,
+          fileSize: f.file.size,
+          isEphemeral: false,
+          hasVaultBlob: true,
+        };
+        return { video, found: f };
+      });
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) =>
+          pl.id === playlistId ? { ...pl, videos: [...pl.videos, ...added.map((a) => a.video)] } : pl
+        ),
+      }));
+      void saveCopies(added.map((a) => ({ videoId: a.video.id, found: a.found })));
+      probeAndPatchDurations(added.map((a) => a.video));
+      notify(`Added ${added.length} new lecture${added.length === 1 ? '' : 's'} at the end.`, 'success');
+    },
+    [notify, probeAndPatchDurations]
+  );
 
   const handleToggleComplete = useCallback((videoId: string) => {
     const todayKey = toLocalDateKey();
@@ -1725,6 +1860,7 @@ export function App() {
       editingPlaylistId !== null ||
       showSignInScreen ||
       backupDialogOpen ||
+      reconnectResult !== null ||
       tabNotice !== null
   );
 
@@ -1881,7 +2017,9 @@ export function App() {
             onDeletePdfQueueItem={handleDeletePdfQueueItem}
             onExportCombinedPdf={handleExportCombinedPdf}
             onToggleComplete={handleToggleComplete}
-            onRegrantFolderAccess={handleRegrantFolderAccess}
+            onRegrantFolderAccess={() => reconnect(activePlaylist.id, 'saved')}
+            onChooseFolder={() => reconnect(activePlaylist.id, 'choose')}
+            reconnectBusy={reconnectBusy}
             onUnlockLocalFile={handleUnlockLocalFile}
             onExpandFromMini={() => navigateView('player')}
             onCloseMini={() => {
@@ -2265,6 +2403,23 @@ export function App() {
             </div>
           ))}
         </div>
+      )}
+
+      {reconnectResult && (
+        <ReconnectDialog
+          result={reconnectResult}
+          videos={state.playlists.find((p) => p.id === reconnectResult.playlistId)?.videos ?? []}
+          busy={reconnectBusy}
+          canChooseFolder={supportsFileSystemAccess()}
+          onAddNew={() => {
+            handleAddNewFiles(reconnectResult.playlistId, reconnectResult.newFiles, reconnectResult.read);
+            if (reconnectResult.chosen) rememberFolder(reconnectResult.playlistId, reconnectResult.chosen);
+            setReconnectResult({ ...reconnectResult, newFiles: [] });
+          }}
+          onUnlockNext={() => void reconnect(reconnectResult.playlistId, 'saved')}
+          onChooseFolder={() => void reconnect(reconnectResult.playlistId, 'choose')}
+          onClose={closeReconnect}
+        />
       )}
 
       <TabNotice

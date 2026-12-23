@@ -298,26 +298,6 @@ export async function pickPersistentLocalFolder(): Promise<{
   }
 }
 
-export async function rehydratePlaylistFromHandle(
-  playlistId: string,
-  existingVideos: VideoItem[]
-): Promise<VideoItem[] | null> {
-  const handle = (await getDirectoryHandles(playlistId))[0] ?? null;
-  if (!handle) return null;
-  try {
-    const current = (await handle.queryPermission?.({ mode: 'read' })) ?? 'prompt';
-    let granted = current === 'granted';
-    if (!granted && handle.requestPermission) {
-      const next = await handle.requestPermission({ mode: 'read' });
-      granted = next === 'granted';
-    }
-    if (!granted) return null;
-    return await scanDirectoryHandleToVideos(handle, existingVideos, true);
-  } catch {
-    return null;
-  }
-}
-
 export interface FolderRead {
   files: FoundFile[];
   /** key: normalized folder + '::' + normalized title */

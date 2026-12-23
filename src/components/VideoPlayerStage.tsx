@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Flame,
   FolderKey,
+  FolderOpen,
   GripHorizontal,
   Maximize,
   Maximize2,
@@ -47,6 +48,7 @@ import {
   updateMediaSessionPosition,
 } from '../lib/mediaSession';
 import { loadYouTubeIframeApi, YTPlayerInstance } from '../lib/youtubeBridge';
+import { supportsFileSystemAccess } from '../lib/fsHandles';
 import { formatTime } from '../utils/format';
 import { DigitalClock } from './DigitalClock';
 import { InspectorPanel, InspectorTab, StudyTimerState } from './InspectorPanel';
@@ -115,6 +117,8 @@ interface VideoPlayerStageProps {
   onExportCombinedPdf: (extraCaptures?: Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>[]) => void;
   onToggleComplete: (videoId: string) => void;
   onRegrantFolderAccess: () => void;
+  onChooseFolder: () => void;
+  reconnectBusy: boolean;
   onUnlockLocalFile?: (videoId: string) => void;
   onExpandFromMini: () => void;
   onCloseMini: () => void;
@@ -228,6 +232,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   onExportCombinedPdf,
   onToggleComplete,
   onRegrantFolderAccess,
+  onChooseFolder,
+  reconnectBusy,
   onUnlockLocalFile,
   onExpandFromMini,
   onCloseMini,
@@ -2107,28 +2113,37 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     ? 'Unlock Saved Local Folder (1 Click)'
                     : video.hasFileHandle
                     ? 'Unlock Saved Local Video (1 Click)'
-                    : 'Re-Link Legacy Local File'}
+                    : 'Connect This Video'}
                 </div>
                 <p style={{ color: '#a3a19b', fontSize: 13.5, lineHeight: 1.55, marginBottom: 16 }}>
                   {hasPersistentFolder
                     ? `Your folder is saved in this browser with progress (${formatTime(video.lastPosition)}) intact. Click once to resume — no need to search for your folder path.`
                     : video.hasFileHandle
                     ? `This video handle is saved locally with progress (${formatTime(video.lastPosition)}) intact. Click once to unlock and cache it permanently.`
-                    : `This video was added before the permanent Local Video Vault was enabled. Re-import it once and it will stay stored right inside your browser vault!`}
+                    : `Your progress (${formatTime(video.lastPosition)}) is safe. Choose the folder that has the videos of this playlist. Nothing will be removed.`}
                 </p>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                   {hasPersistentFolder && (
-                    <button className="btn-primary" onClick={onRegrantFolderAccess}>
-                      <FolderKey size={15} /> Unlock Saved Folder (1 Click)
+                    <button className="btn-primary" disabled={reconnectBusy} onClick={onRegrantFolderAccess}>
+                      <FolderKey size={15} /> {reconnectBusy ? 'Looking for your videos…' : 'Unlock Saved Folder (1 Click)'}
                     </button>
                   )}
-                  {!hasPersistentFolder && video.hasFileHandle && onUnlockLocalFile && (
-                    <button className="btn-primary" onClick={() => onUnlockLocalFile(video.id)}>
+                  {supportsFileSystemAccess() && (
+                    <button
+                      className={hasPersistentFolder || video.hasFileHandle ? 'btn-secondary' : 'btn-primary'}
+                      disabled={reconnectBusy}
+                      onClick={onChooseFolder}
+                    >
+                      <FolderOpen size={15} /> Choose Folder…
+                    </button>
+                  )}
+                  {video.hasFileHandle && onUnlockLocalFile && (
+                    <button className={hasPersistentFolder ? 'btn-secondary' : 'btn-primary'} onClick={() => onUnlockLocalFile(video.id)}>
                       <FolderKey size={15} /> Unlock Saved Video (1 Click)
                     </button>
                   )}
                   <button
-                    className={hasPersistentFolder || video.hasFileHandle ? 'btn-secondary' : 'btn-primary'}
+                    className="btn-secondary"
                     onClick={onOpenImportModal}
                   >
                     <Upload size={15} /> Import &amp; Save Permanently

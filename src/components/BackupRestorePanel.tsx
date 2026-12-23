@@ -81,7 +81,7 @@ function triggerJsonDownload(text: string, fileName: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function useDialogAccessibility(
+export function useDialogAccessibility(
   open: boolean,
   locked: boolean,
   onClose: () => void,
