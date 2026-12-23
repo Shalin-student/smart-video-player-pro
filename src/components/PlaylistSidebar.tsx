@@ -20,6 +20,7 @@ interface PlaylistSidebarProps {
   activePlaylist: Playlist;
   activeVideoId: string;
   collapsed: boolean;
+  mediaCheckDone: boolean;
   onGoHome: () => void;
   onToggleCollapse: () => void;
   onSelectPlaylist: (playlistId: string) => void;
@@ -36,6 +37,7 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
   activePlaylist,
   activeVideoId,
   collapsed,
+  mediaCheckDone,
   onGoHome,
   onToggleCollapse,
   onSelectPlaylist,
@@ -274,6 +276,9 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
                     {item.sourceType === 'youtube' && <Youtube size={11} />}
                     <span>{item.duration > 0 ? formatTime(item.duration) : 'Stream'}</span>
                     {item.completed && <span className="sp-done-tag">✓ COMPLETED</span>}
+                    {mediaCheckDone && item.sourceType === 'local' && item.isEphemeral && (
+                      <span className="s2-missing-tag">⚠ NOT CONNECTED</span>
+                    )}
                   </div>
                 </div>
 

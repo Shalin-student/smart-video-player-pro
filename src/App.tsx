@@ -1957,6 +1957,7 @@ export function App() {
                 activePlaylist={activePlaylist}
                 activeVideoId={activeVideo?.id ?? ''}
                 collapsed={!showLeftPanel}
+                mediaCheckDone={mediaCheckDone}
                 onGoHome={() => navigateView('home')}
                 onToggleCollapse={() => setShowLeftPanel((v) => !v)}
                 onSelectPlaylist={(plId) => {

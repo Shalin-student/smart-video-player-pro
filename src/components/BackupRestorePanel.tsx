@@ -442,9 +442,9 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = ({
               {missingLocalTotal} lecture{missingLocalTotal === 1 ? '' : 's'} need
               {missingLocalTotal === 1 ? 's' : ''} their video file.
             </strong>{' '}
-            Open the playlist, press <strong>+ ADD</strong>, choose{' '}
-            <strong>Pick Video Files</strong> and select the files. Your progress and order stay
-            the same.
+            Open the playlist, click a lecture marked <strong>NOT CONNECTED</strong>, then press{' '}
+            <strong>Choose Folder…</strong> You can also use <strong>+ ADD</strong> →{' '}
+            <strong>Pick Video Files</strong>. Your progress and order stay the same.
           </p>
           <details className="s1-details">
             <summary className="s1-details-summary s1-focusable">
