@@ -27,7 +27,7 @@ interface PlaylistSidebarProps {
   onSelectVideo: (videoId: string) => void;
   onReorderVideo: (fromVideoId: string, toVideoId: string) => void;
   onToggleComplete: (videoId: string) => void;
-  onDeleteVideo: (videoId: string) => void;
+  onDeleteVideo: (videoId: string, byKeyboard: boolean) => void;
   onOpenImportModal: () => void;
   onDropFiles: (files: FileList) => void;
 }
@@ -287,7 +287,11 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
                     className="sp-track-act-btn danger"
                     onClick={(e) => {
                       e.stopPropagation();
-                      onDeleteVideo(item.id);
+                      onDeleteVideo(item.id, e.detail === 0);
+                    }}
+                    onKeyDown={(e) => {
+                      // Otherwise the row opens the lecture instead
+                      if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
                     }}
                     title="Remove video"
                     aria-label={`Remove ${meta.cleanTitle}`}

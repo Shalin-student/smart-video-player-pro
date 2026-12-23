@@ -118,6 +118,15 @@ import { CustomizeModal } from './components/CustomizeModal';
 import { PlaylistEditorModal } from './components/PlaylistEditorModal';
 import { LocalLoginScreen } from './components/LocalLoginScreen';
 import { TabNotice, TabNoticeKind } from './components/TabNotice';
+import { UndoBar, UndoItem } from './components/UndoBar';
+import {
+  cleanRemovedMedia,
+  lectureIds,
+  markMediaRemoved,
+  removeLecture,
+  restoreLecture,
+  unmarkMediaRemoved,
+} from './lib/removedLectures';
 import { BackupRestorePanel } from './components/BackupRestorePanel';
 import { ReconnectDialog, ReconnectResult } from './components/ReconnectDialog';
 
@@ -239,6 +248,9 @@ export function App() {
   const [miniActive, setMiniActive] = useState(false);
   const [confettiKey, setConfettiKey] = useState<number | null>(null);
   const [toasts, setToasts] = useState<{ id: number; text: string; tone: 'default' | 'success' | 'info' }[]>([]);
+  const [removedLectures, setRemovedLectures] = useState<UndoItem[]>([]);
+  const removedLecturesRef = useRef(removedLectures);
+  removedLecturesRef.current = removedLectures;
   const [isHydrated, setIsHydrated] = useState(false);
   const [mediaCheckDone, setMediaCheckDone] = useState(false);
   const [restoreNotice, setRestoreNotice] = useState<RestoreNoticeInfo | null>(null);
@@ -1542,35 +1554,63 @@ export function App() {
     notify('Updated course cover art on My Playlists Hub!', 'success');
   }, [activePlaylist, notify]);
 
-  const handleDeleteVideo = useCallback((videoId: string) => {
-    // Revoke local blob URL & remove from Permanent Media Vault to free disk space
-    const target = stateRef.current.playlists
-      .flatMap((pl) => pl.videos)
-      .find((v) => v.id === videoId);
-    if (target?.src.startsWith('blob:')) {
-      URL.revokeObjectURL(target.src);
+  // Removing a lecture. It leaves the library at once, but its video copy stays until the undo time is over.
+  const handleDeleteVideo = useCallback((videoId: string, byKeyboard: boolean) => {
+    const result = removeLecture(stateRef.current, videoId);
+    if (!result) return;
+    if (result.removed.openedInstead !== null) {
+      setAbRange({ a: null, b: null });
+      pendingSeekRef.current = null;
     }
-    deleteVideoAssets([videoId]).catch(() => {});
-    setState((prev) => {
-      const playlists = prev.playlists.map((pl) =>
-        pl.id === prev.activePlaylistId
-          ? { ...pl, videos: pl.videos.filter((v) => v.id !== videoId) }
-          : pl
-      );
-      const currentPl = playlists.find((p) => p.id === prev.activePlaylistId);
-      const nextVideoId =
-        prev.activeVideoId === videoId ? currentPl?.videos[0]?.id ?? '' : prev.activeVideoId;
-      return {
-        ...prev,
-        playlists,
-        activeVideoId: nextVideoId,
-        bookmarks: prev.bookmarks.filter((b) => b.videoId !== videoId),
-        pdfQueue: prev.pdfQueue.filter((q) => q.videoId !== videoId),
-        flashcards: prev.flashcards.filter((c) => c.videoId !== videoId),
-        studyPlan: prev.studyPlan.filter((s) => s.videoId !== videoId),
-      };
-    });
+    void markMediaRemoved(videoId);
+    setRemovedLectures((prev) => [...prev, { ...result.removed, byKeyboard }]);
+    setState((prev) => removeLecture(prev, videoId)?.state ?? prev);
   }, []);
+
+  // The last removed lecture comes back first. Without its playlist, a lecture cannot come back.
+  const undoItems = useMemo(
+    () => removedLectures.filter((r) => state.playlists.some((pl) => pl.id === r.playlistId)),
+    [removedLectures, state.playlists]
+  );
+  const undoItem = undoItems[undoItems.length - 1];
+
+  const handleUndoRemove = useCallback(
+    (item: UndoItem) => {
+      if (persistenceLockRef.current) return;
+      void unmarkMediaRemoved(item.video.id);
+      if (stateRef.current.activeVideoId === item.openedInstead) {
+        setAbRange({ a: null, b: null });
+        pendingSeekRef.current = null;
+      }
+      setRemovedLectures((prev) => prev.filter((r) => r !== item));
+      setState((prev) => restoreLecture(prev, item));
+      notify(`"${item.video.title}" is back.`, 'success');
+    },
+    [notify]
+  );
+
+  const handleUndoTimeOver = useCallback(() => {
+    removedLecturesRef.current.forEach((r) => {
+      if (r.video.src.startsWith('blob:')) URL.revokeObjectURL(r.video.src);
+    });
+    setRemovedLectures([]);
+    // During a restore or after a storage error, the next start decides
+    if (backupDialogOpen || persistenceLockRef.current || emergencyBackupModeRef.current) return;
+    void cleanRemovedMedia(stateRef.current, lectureIds(savedCopyRef.current.state));
+  }, [backupDialogOpen]);
+
+  // The app was closed during the undo time: delete the video copies now
+  useEffect(() => {
+    if (!mediaCheckDone || backupDialogOpen || emergencyBackupModeRef.current) return;
+    const id = window.setTimeout(() => {
+      if (!maySave()) return;
+      void cleanRemovedMedia(
+        stateRef.current,
+        removedLecturesRef.current.map((r) => r.video.id)
+      );
+    }, 3000);
+    return () => window.clearTimeout(id);
+  }, [mediaCheckDone, backupDialogOpen, maySave]);
 
   const handleAddBookmark = useCallback(
     (data: { timestamp: number; title: string; note: string; tag: BookmarkTag; thumbnail?: string }) => {
@@ -2511,17 +2551,23 @@ export function App() {
         </div>
       )}
 
-      {/* Live Toast Notifications */}
-      {toasts.length > 0 && (
-        <div className="toast-stack" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={`toast-item ${t.tone}`}>
-              <Sparkles size={14} />
-              <span>{t.text}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      {/* Live Toast Notifications. The box is always there, so that screen readers announce new messages. */}
+      <div className="toast-stack" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast-item ${t.tone}`}>
+            <Sparkles size={14} />
+            <span>{t.text}</span>
+          </div>
+        ))}
+        {undoItem && (
+          <UndoBar
+            item={undoItem}
+            more={undoItems.length - 1}
+            onUndo={() => handleUndoRemove(undoItem)}
+            onTimeOver={handleUndoTimeOver}
+          />
+        )}
+      </div>
 
       {reconnectResult && (
         <ReconnectDialog

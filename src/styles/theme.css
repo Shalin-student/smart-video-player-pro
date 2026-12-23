@@ -9235,6 +9235,22 @@ button.sp-search-cmd-left:hover {
 .s2-missing-tag { font-size: 10px; font-weight: 800; color: var(--text-primary); }
 .sp-track-row.active .s2-missing-tag { color: inherit; }
 
+/* S5 Undo for removed lectures */
+.s5-undo-bar { max-width: 340px; }
+.s5-undo-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s5-undo-more { flex-shrink: 0; font-weight: 600; }
+.s5-undo-btn { flex-shrink: 0; margin-left: auto; padding: 5px 12px; border: 2px solid currentColor; border-radius: 7px; background: transparent; color: inherit; font-size: 12.5px; font-weight: 800; }
+.s5-undo-btn:hover { text-decoration: underline; }
+.s5-undo-btn:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+
+/* The bin appears only for the row under the mouse or with the keyboard focus. Always visible with touch. */
+@media (hover: hover) and (not (any-pointer: coarse)) {
+  .sp-track-act-btn.danger { opacity: 0; }
+  .sp-track-row:hover .sp-track-act-btn.danger,
+  .sp-track-row:focus-visible .sp-track-act-btn.danger,
+  .sp-track-act-btn.danger:focus-visible { opacity: 1; }
+}
+
 
 
 
