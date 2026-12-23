@@ -54,10 +54,23 @@ import { isAnotherTabOpen, onReplacedElsewhere, startTabPresence } from './lib/t
 import { bumpHeatmapBucket } from './lib/lectureIntelligence';
 import { reorderArray } from './lib/miniPlayer';
 import {
+  addDirectoryHandle,
+  chooseFolder,
   deleteDirectoryHandle,
+  FolderRead,
+  getDirectoryHandles,
+  readFolders,
   rehydratePlaylistFromHandle,
-  rehydratePlaylistSilentlyFromHandle,
+  supportsFileSystemAccess,
 } from './lib/fsHandles';
+import {
+  FoundFile,
+  normalizeFolder,
+  normalizeTitle,
+  planFolderRelink,
+  planPickedRelink,
+  RelinkPair,
+} from './lib/relink';
 import {
   deleteVideoAssets,
   rehydrateLocalVideoSilently,
@@ -146,6 +159,13 @@ function markToastedJournalEpoch(epoch: number): void {
     localStorage.setItem(TOASTED_JOURNAL_KEY, String(epoch));
   } catch {
     // ignore storage restrictions
+  }
+}
+
+/** Saves copies one after another. Stops when the browser storage is full. */
+async function saveCopies(pairs: RelinkPair[]): Promise<void> {
+  for (const { videoId, found } of pairs) {
+    if (!(await saveVideoBlob(videoId, found.file, found.file.name))) break;
   }
 }
 
@@ -255,13 +275,15 @@ export function App() {
             (v) => v.sourceType === 'local' && v.isEphemeral && !restoredUrlMap.has(v.id)
           );
           if (stillMissing && pl.hasPersistentFolder) {
-            const folderRestored = await rehydratePlaylistSilentlyFromHandle(pl.id, pl.videos);
+            const read = await readFolders(await getDirectoryHandles(pl.id), false);
             if (!active) return;
-            if (folderRestored) {
-              folderRestored.forEach((rv) => {
-                if (!rv.isEphemeral && rv.src) restoredUrlMap.set(rv.id, rv.src);
-              });
-            }
+            const plan = planFolderRelink(
+              pl.videos.map((v) => (restoredUrlMap.has(v.id) ? { ...v, isEphemeral: false } : v)),
+              read.files
+            );
+            // Only files of known lectures are used. New files are ignored at start-up.
+            plan.links.forEach((l) => restoredUrlMap.set(l.videoId, URL.createObjectURL(l.found.file)));
+            void saveCopies(plan.links);
           }
         }
 

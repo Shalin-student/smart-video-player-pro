@@ -9,6 +9,7 @@ import {
 } from '../utils/format';
 import { saveVideoBlob } from './mediaVault';
 import { parseSubtitleText } from '../utils/subtitles';
+import { FoundFile, normalizeFolder, normalizeTitle } from './relink';
 
 const DB_NAME = 'smart-video-player-pro-fs';
 const STORE_NAME = 'directoryHandles';
@@ -64,18 +65,37 @@ export async function saveDirectoryHandle(playlistId: string, handle: FileSystem
   }
 }
 
-export async function getDirectoryHandle(playlistId: string): Promise<DirectoryHandleWithPermission | null> {
+// The first folder keeps the old key (playlistId), so an older app version still finds it.
+// More folders use `${playlistId}::folder:<n>`.
+const extraKeys = (playlistId: string) =>
+  IDBKeyRange.bound(`${playlistId}::folder:`, `${playlistId}::folder:\uffff`);
+const MAX_FOLDERS_PER_PLAYLIST = 10;
+
+export async function getDirectoryHandles(playlistId: string): Promise<DirectoryHandleWithPermission[]> {
   try {
     const db = await openHandlesDb();
-    return await new Promise<DirectoryHandleWithPermission | null>((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(playlistId);
-      req.onsuccess = () => resolve((req.result as DirectoryHandleWithPermission) ?? null);
-      req.onerror = () => reject(req.error);
+    return await new Promise<DirectoryHandleWithPermission[]>((resolve, reject) => {
+      const store = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME);
+      const first = store.get(playlistId);
+      const more = store.getAll(extraKeys(playlistId));
+      more.onsuccess = () =>
+        resolve([first.result, ...more.result].filter(Boolean) as DirectoryHandleWithPermission[]);
+      more.onerror = () => reject(more.error);
     });
   } catch {
-    return null;
+    return [];
   }
+}
+
+/** Remember one more folder. The same folder is never stored twice. */
+export async function addDirectoryHandle(playlistId: string, handle: FileSystemDirectoryHandle): Promise<void> {
+  const existing = await getDirectoryHandles(playlistId);
+  for (const h of existing) {
+    if (await h.isSameEntry(handle).catch(() => false)) return;
+  }
+  if (existing.length === 0) return saveDirectoryHandle(playlistId, handle);
+  if (existing.length >= MAX_FOLDERS_PER_PLAYLIST) return;
+  return saveDirectoryHandle(`${playlistId}::folder:${Date.now()}`, handle);
 }
 
 export async function deleteDirectoryHandle(playlistId: string): Promise<void> {
@@ -84,6 +104,7 @@ export async function deleteDirectoryHandle(playlistId: string): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).delete(playlistId);
+      tx.objectStore(STORE_NAME).delete(extraKeys(playlistId));
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -137,8 +158,11 @@ async function walkDirectory(
   for await (const [name, handle] of dirHandle.entries()) {
     const rel = prefix ? `${prefix}/${name}` : name;
     if (handle.kind === 'directory') {
-      const nested = await walkDirectory(handle as DirectoryHandleWithPermission, rel);
-      results.push(...nested);
+      try {
+        results.push(...(await walkDirectory(handle as DirectoryHandleWithPermission, rel)));
+      } catch {
+        // One unreadable subfolder must not stop the rest
+      }
     } else if (handle.kind === 'file') {
       // Skip non-video/non-subtitle files before calling getFile() for fast directory scans
       if (!/\.(mp4|webm|ogv|ogg|mkv|mov|m4v|avi|3gp|srt|vtt)$/i.test(name)) continue;
@@ -274,26 +298,11 @@ export async function pickPersistentLocalFolder(): Promise<{
   }
 }
 
-export async function rehydratePlaylistSilentlyFromHandle(
-  playlistId: string,
-  existingVideos: VideoItem[]
-): Promise<VideoItem[] | null> {
-  const handle = await getDirectoryHandle(playlistId);
-  if (!handle) return null;
-  try {
-    const current = (await handle.queryPermission?.({ mode: 'read' })) ?? 'prompt';
-    if (current !== 'granted') return null;
-    return await scanDirectoryHandleToVideos(handle, existingVideos, true);
-  } catch {
-    return null;
-  }
-}
-
 export async function rehydratePlaylistFromHandle(
   playlistId: string,
   existingVideos: VideoItem[]
 ): Promise<VideoItem[] | null> {
-  const handle = await getDirectoryHandle(playlistId);
+  const handle = (await getDirectoryHandles(playlistId))[0] ?? null;
   if (!handle) return null;
   try {
     const current = (await handle.queryPermission?.({ mode: 'read' })) ?? 'prompt';
@@ -304,6 +313,63 @@ export async function rehydratePlaylistFromHandle(
     }
     if (!granted) return null;
     return await scanDirectoryHandleToVideos(handle, existingVideos, true);
+  } catch {
+    return null;
+  }
+}
+
+export interface FolderRead {
+  files: FoundFile[];
+  /** key: normalized folder + '::' + normalized title */
+  subtitles: Map<string, SubtitleTrack[]>;
+  /** Saved folders that still need one click for permission */
+  locked: number;
+  /** Saved folders that were moved, renamed or deleted, or that could not be read */
+  gone: string[];
+}
+
+/** Reads folders. It creates no URLs, saves no videos and changes no playlist. */
+export async function readFolders(handles: DirectoryHandleWithPermission[], ask: boolean): Promise<FolderRead> {
+  const out: FolderRead = { files: [], subtitles: new Map(), locked: 0, gone: [] };
+  let mayAsk = ask;
+  for (const handle of handles) {
+    try {
+      let permission = (await handle.queryPermission?.({ mode: 'read' })) ?? 'granted';
+      if (permission !== 'granted' && mayAsk) {
+        mayAsk = false; // Chrome allows one question per click
+        permission = (await handle.requestPermission?.({ mode: 'read' })) ?? 'denied';
+      }
+      if (permission !== 'granted') {
+        out.locked += 1;
+        continue;
+      }
+      for (const entry of await walkDirectory(handle)) {
+        if (isVideoFile(entry.file)) out.files.push({ file: entry.file, folder: entry.folder });
+        else if (isSubtitleFile(entry.file)) {
+          try {
+            const cues = parseSubtitleText(await entry.file.text());
+            if (cues.length === 0) continue;
+            const key = `${normalizeFolder(entry.folder)}::${normalizeTitle(stripExtension(entry.file.name))}`;
+            const track = { id: generateId('sub'), label: entry.file.name, lang: 'local', cues };
+            out.subtitles.set(key, [...(out.subtitles.get(key) ?? []), track]);
+          } catch {
+            // Skip invalid subtitle
+          }
+        }
+      }
+    } catch {
+      out.gone.push(handle.name);
+    }
+  }
+  return out;
+}
+
+/** Opens the folder window. Returns null when the student closes it. */
+export async function chooseFolder(): Promise<DirectoryHandleWithPermission | null> {
+  try {
+    return await (
+      window as unknown as { showDirectoryPicker: () => Promise<DirectoryHandleWithPermission> }
+    ).showDirectoryPicker();
   } catch {
     return null;
   }

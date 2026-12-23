@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, FolderOpen, Globe, Link2, ShieldCheck, Upload, X, Youtube } from 'lucide-react';
 import { Playlist, VideoItem } from '../types/player';
 import { normalizeExternalMediaUrl } from '../utils/format';
-import { pickPersistentLocalFolder, saveDirectoryHandle, supportsFileSystemAccess } from '../lib/fsHandles';
+import { addDirectoryHandle, pickPersistentLocalFolder, supportsFileSystemAccess } from '../lib/fsHandles';
 import { pickPersistentLocalFiles, supportsFilePicker } from '../lib/mediaVault';
 import { ProSelect } from './ProSelect';
 
@@ -167,7 +167,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         targetPlaylistId,
         newPlaylistName.trim() || undefined,
         (finalPlaylistId) => {
-          saveDirectoryHandle(finalPlaylistId, result.handle).catch(() => {});
+          addDirectoryHandle(finalPlaylistId, result.handle).catch(() => {});
         }
       );
       onClose();
