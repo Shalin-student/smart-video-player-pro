@@ -3,7 +3,7 @@ import { LOCAL_EPOCH_KEY } from './storage';
 const CHANNEL_NAME = 'smart-video-player-pro:tabs';
 
 interface TabMessage {
-  type: 'ping' | 'pong';
+  type: 'ping' | 'pong' | 'release' | 'released';
   senderId: string;
   replyTo?: string;
 }
@@ -11,6 +11,66 @@ interface TabMessage {
 const TAB_ID = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 let sharedChannel: BroadcastChannel | null = null;
+let isActiveTab: () => boolean = () => false;
+let release: (() => Promise<void>) | null = null;
+
+const ACTIVE_TAB_KEY = 'smart-video-player-pro:active-tab';
+
+/** Only one tab may save. The newest claim wins. */
+export function claimThisTab(): void {
+  try {
+    localStorage.setItem(ACTIVE_TAB_KEY, TAB_ID);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+export function ownsLibrary(): boolean {
+  try {
+    const owner = localStorage.getItem(ACTIVE_TAB_KEY);
+    return owner === null || owner === TAB_ID;
+  } catch {
+    return true;
+  }
+}
+
+/** `active`: this tab may save. `onRelease`: save everything, then stop, because another tab takes over. */
+export function registerTab(active: () => boolean, onRelease: () => Promise<void>): () => void {
+  isActiveTab = active;
+  release = onRelease;
+  return () => {
+    isActiveTab = () => false;
+    release = null;
+  };
+}
+
+/** Calls back when another tab became the active one. */
+export function onTakenOver(callback: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === ACTIVE_TAB_KEY && e.newValue && e.newValue !== TAB_ID) callback();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
+/** Asks the active tab to save and stop. Waits for its answer, but never longer than `timeoutMs`. */
+export function askOtherTabToRelease(timeoutMs = 4000): Promise<void> {
+  const ch = ensureChannel();
+  if (!ch) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      window.clearTimeout(timer);
+      ch.removeEventListener('message', onMessage);
+      resolve();
+    };
+    const onMessage = (event: MessageEvent<TabMessage>) => {
+      if (event.data?.type === 'released' && event.data.replyTo === TAB_ID) finish();
+    };
+    const timer = window.setTimeout(finish, timeoutMs);
+    ch.addEventListener('message', onMessage);
+    ch.postMessage({ type: 'release', senderId: TAB_ID } satisfies TabMessage);
+  });
+}
 
 function ensureChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null;
@@ -20,7 +80,13 @@ function ensureChannel(): BroadcastChannel | null {
     ch.addEventListener('message', (event: MessageEvent<TabMessage>) => {
       const msg = event.data;
       if (!msg || typeof msg !== 'object') return;
-      if (msg.type === 'ping' && msg.senderId !== TAB_ID) {
+      if (msg.type === 'release' && msg.senderId !== TAB_ID && release && isActiveTab()) {
+        const answer = () =>
+          ch.postMessage({ type: 'released', senderId: TAB_ID, replyTo: msg.senderId } satisfies TabMessage);
+        release().then(answer, answer);
+      }
+      // A waiting or stopped tab cannot save, so it does not count as open.
+      if (msg.type === 'ping' && msg.senderId !== TAB_ID && isActiveTab()) {
         try {
           ch.postMessage({ type: 'pong', senderId: TAB_ID, replyTo: msg.senderId } satisfies TabMessage);
         } catch {

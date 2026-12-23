@@ -33,6 +33,7 @@ import {
   loadAppState,
   readLocalEpoch,
   readMirrorEpoch,
+  readMirrorSavedAt,
   sanitizeAppState,
   saveAppState,
   writeLocalEpoch,
@@ -46,11 +47,28 @@ import {
   readStartupStorageInOrder,
   replaceStateAtomically,
   resolveStartupDecision,
+  saveLiveProgress,
   saveStateToIndexedDb,
   setJournalStatus,
 } from './lib/idbStore';
 import { fingerprint, toBackupData } from './lib/backup';
-import { isAnotherTabOpen, onReplacedElsewhere, startTabPresence } from './lib/tabSync';
+import {
+  askOtherTabToRelease,
+  claimThisTab,
+  isAnotherTabOpen,
+  onReplacedElsewhere,
+  onTakenOver,
+  ownsLibrary,
+  registerTab,
+  startTabPresence,
+} from './lib/tabSync';
+import {
+  buildLiveProgress,
+  IDLE_CLOCK,
+  nextSave,
+  onlyPlaybackChanged,
+  SaveClock,
+} from './lib/liveProgress';
 import { bumpHeatmapBucket } from './lib/lectureIntelligence';
 import { reorderArray } from './lib/miniPlayer';
 import {
@@ -230,6 +248,11 @@ export function App() {
   const persistenceLockRef = useRef<boolean>(false);
   const emergencyBackupModeRef = useRef<boolean>(false);
   const toastedJournalEpochRef = useRef<number | null>(null);
+  const [mirrorSavedAt] = useState(readMirrorSavedAt); // read together with the small copy
+  /** The full copy that is on the disk now. The progress note belongs to it. */
+  const savedCopyRef = useRef<{ state: PlayerAppState | null; savedAt: number }>({ state: null, savedAt: 0 });
+  const tabReadyRef = useRef(false);
+  const [takingOver, setTakingOver] = useState(false);
   const reconnectBusyRef = useRef(false);
   const [reconnectBusy, setReconnectBusy] = useState(false);
   const [reconnectResult, setReconnectResult] = useState<ReconnectResult | null>(null);
@@ -385,11 +408,13 @@ export function App() {
       const decision = resolveStartupDecision({
         localEpoch,
         mirrorEpoch,
+        mirrorSavedAt,
         mirrorState: stateRef.current,
         loaded,
         route: parseHashRoute(),
       });
       sessionEpochRef.current = decision.sessionEpoch;
+      savedCopyRef.current = { state: decision.targetState, savedAt: decision.savedAt };
 
       // Step 5: verification after reload (before setIsHydrated(true))
       if (loaded.status === 'ok' && decision.needsVerification && loaded.meta?.journal) {
@@ -471,7 +496,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [notify]);
+  }, [notify, mirrorSavedAt]);
 
   // Tab presence & cross-tab replacement listener (Section 6.7)
   useEffect(() => {
@@ -605,61 +630,137 @@ export function App() {
     }
   }, [state.activePlaylistId, state.activeVideoId]);
 
-  // Debounced persistence (avoids 3,600x/hr full-library serialization while flushing immediately on tab hide/close)
+  // Saving. A real change saves the whole library after a short quiet time, even while a video plays.
+  // Playback alone saves only a very small progress note every few seconds.
   const saveTimerRef = useRef<number | null>(null);
-  const flushPersistence = useCallback((unloading = false) => {
-    if (!isHydrated || persistenceLockRef.current) return;
-    const epoch = sessionEpochRef.current;
-    const latest = stateRef.current;
-    const mirrorSaved = saveAppState(latest, epoch);
-    if (!mirrorSaved && readLocalEpoch() > epoch) {
-      if (!persistenceLockRef.current && sessionEpochRef.current === epoch) {
-        persistenceLockRef.current = true;
-        playerControllerRef.current?.pause();
-        setTabNotice('stale');
+  const saveClockRef = useRef<SaveClock>(IDLE_CLOCK);
+  const lastSeenStateRef = useRef<PlayerAppState | null>(null);
+
+  const stopThisTab = useCallback((kind: TabNoticeKind) => {
+    if (persistenceLockRef.current) return;
+    persistenceLockRef.current = true;
+    playerControllerRef.current?.pause();
+    setTabNotice(kind);
+  }, []);
+
+  const maySave = useCallback((): boolean => {
+    if (!isHydrated || persistenceLockRef.current || !tabReadyRef.current) return false;
+    if (ownsLibrary()) return true;
+    stopThisTab('moved');
+    return false;
+  }, [isHydrated, stopThisTab]);
+
+  const flushPersistence = useCallback(
+    async (unloading = false): Promise<void> => {
+      if (!maySave()) return;
+      const epoch = sessionEpochRef.current;
+      const latest = stateRef.current;
+      const before = savedCopyRef.current;
+      const savedAt = Math.max(Date.now(), before.savedAt + 1);
+      const mirrorSaved = saveAppState(latest, epoch, savedAt);
+      if (!mirrorSaved && readLocalEpoch() > epoch) {
+        stopThisTab('stale');
+        return;
       }
-      return;
-    }
-    saveStateToIndexedDb(latest, epoch, { unloading })
-      .then((res) => {
-        if (res === 'stale' && !persistenceLockRef.current && sessionEpochRef.current === epoch) {
-          persistenceLockRef.current = true;
-          playerControllerRef.current?.pause();
-          setTabNotice('stale');
-        }
-      })
-      .catch(() => {});
-  }, [isHydrated]);
+      saveClockRef.current = { ...IDLE_CLOCK, lastLiveAt: Date.now() };
+      savedCopyRef.current = { state: latest, savedAt };
+      const res = await saveStateToIndexedDb(latest, epoch, { unloading, savedAt });
+      if (res === 'stale' && sessionEpochRef.current === epoch) stopThisTab('stale');
+      // Neither copy was saved: the next progress note still belongs to the earlier copy
+      if (res === 'failed' && !mirrorSaved && savedCopyRef.current.savedAt === savedAt) {
+        savedCopyRef.current = before;
+      }
+    },
+    [maySave, stopThisTab]
+  );
+
+  const savePlaybackNote = useCallback(async (): Promise<void> => {
+    const { state: saved, savedAt } = savedCopyRef.current;
+    if (!saved || savedAt === 0 || !maySave()) return;
+    const epoch = sessionEpochRef.current;
+    const res = await saveLiveProgress(buildLiveProgress(saved, stateRef.current, savedAt, epoch));
+    if (res === 'stale' && sessionEpochRef.current === epoch) stopThisTab('stale');
+  }, [maySave, stopThisTab]);
 
   useEffect(() => {
     if (!isHydrated || persistenceLockRef.current) return;
-    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = window.setTimeout(() => {
-      saveTimerRef.current = null;
-      flushPersistence(false);
-    }, 1500);
+    const prev = lastSeenStateRef.current;
+    lastSeenStateRef.current = state;
+    const now = Date.now();
+    const next = nextSave(
+      saveClockRef.current,
+      prev !== null && onlyPlaybackChanged(prev, state) ? 'playback' : 'change',
+      now
+    );
+    saveClockRef.current = next.clock;
+    saveTimerRef.current = window.setTimeout(
+      () => {
+        saveTimerRef.current = null;
+        void flushPersistence(false);
+      },
+      Math.max(0, next.clock.fullAt - now)
+    );
+    if (next.saveLive) void savePlaybackNote();
     return () => {
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
         saveTimerRef.current = null;
       }
     };
-  }, [state, isHydrated, flushPersistence]);
+  }, [state, isHydrated, flushPersistence, savePlaybackNote]);
 
   useEffect(() => {
-    const onVisibilityOrUnload = () => {
-      if (document.visibilityState === 'hidden') {
-        flushPersistence(true);
-      }
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') void flushPersistence(true);
     };
-    const onBeforeUnload = () => flushPersistence(true);
-    document.addEventListener('visibilitychange', onVisibilityOrUnload);
+    const onBeforeUnload = () => void flushPersistence(true);
+    document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibilityOrUnload);
+      document.removeEventListener('visibilitychange', onHidden);
       window.removeEventListener('beforeunload', onBeforeUnload);
     };
   }, [flushPersistence]);
+
+  // Only one tab is active. A second tab waits until the student chooses it.
+  useEffect(() => {
+    let alive = true;
+    const stopListening = onTakenOver(() => {
+      if (tabReadyRef.current) stopThisTab('moved');
+    });
+    const unregister = registerTab(
+      () => tabReadyRef.current && !persistenceLockRef.current,
+      async () => {
+        playerControllerRef.current?.pause();
+        await new Promise((r) => window.setTimeout(r, 60)); // let the pause reach the state
+        await flushPersistence(false);
+        stopThisTab('moved');
+      }
+    );
+    if (!tabReadyRef.current) {
+      void isAnotherTabOpen().then((other) => {
+        if (!alive || tabReadyRef.current) return;
+        if (other) {
+          stopThisTab('other-tab');
+          return;
+        }
+        claimThisTab();
+        tabReadyRef.current = true;
+      });
+    }
+    return () => {
+      alive = false;
+      stopListening();
+      unregister();
+    };
+  }, [flushPersistence, stopThisTab]);
+
+  const handleUseThisTab = useCallback(async () => {
+    setTakingOver(true);
+    if (await isAnotherTabOpen()) await askOtherTabToRelease();
+    claimThisTab();
+    window.location.reload(); // start again with what the other tab saved
+  }, []);
 
   // Atomic library replacement for Restore and Undo (Sections 6.5 & 6.8)
   const commitReplacement = useCallback(
@@ -1907,6 +2008,8 @@ export function App() {
         <TabNotice
           kind={tabNotice}
           onReload={() => window.location.reload()}
+          onUseThisTab={handleUseThisTab}
+          busy={takingOver}
           onContinueAnyway={
             tabNotice === 'storage-error' ? () => continueAfterStorageErrorRef.current?.() : undefined
           }
@@ -2440,6 +2543,8 @@ export function App() {
       <TabNotice
         kind={tabNotice}
         onReload={() => window.location.reload()}
+        onUseThisTab={handleUseThisTab}
+        busy={takingOver}
         onContinueAnyway={
           tabNotice === 'storage-error' ? () => continueAfterStorageErrorRef.current?.() : undefined
         }

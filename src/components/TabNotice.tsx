@@ -2,15 +2,43 @@ import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 
-export type TabNoticeKind = 'stale' | 'storage-error';
+export type TabNoticeKind = 'stale' | 'storage-error' | 'other-tab' | 'moved';
 
 interface TabNoticeProps {
   kind: TabNoticeKind | null;
   onReload: () => void;
   onContinueAnyway?: () => void;
+  /** Only for 'other-tab' and 'moved' */
+  onUseThisTab: () => void;
+  busy: boolean;
 }
 
-export const TabNotice: React.FC<TabNoticeProps> = ({ kind, onReload, onContinueAnyway }) => {
+const TEXT: Record<TabNoticeKind, { title: string; body: string }> = {
+  stale: {
+    title: 'This tab is out of date',
+    body: 'This tab is out of date. Your library was changed in another tab. Reload to continue. Nothing from this tab will be saved.',
+  },
+  'storage-error': {
+    title: 'Could not open your full library',
+    body: 'Your full library could not be opened. Reload before you study. Saving is paused to protect your data.',
+  },
+  'other-tab': {
+    title: 'The app is already open in another tab',
+    body: 'Only one tab can save your progress. Continue in the other tab, or use this one. The other tab will save first and then stop.',
+  },
+  moved: {
+    title: 'You are using the app in another tab',
+    body: 'This tab has stopped, so the two tabs cannot overwrite each other. You can close it, or continue here.',
+  },
+};
+
+export const TabNotice: React.FC<TabNoticeProps> = ({
+  kind,
+  onReload,
+  onContinueAnyway,
+  onUseThisTab,
+  busy,
+}) => {
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const primaryBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -53,7 +81,7 @@ export const TabNotice: React.FC<TabNoticeProps> = ({ kind, onReload, onContinue
 
   if (!kind || typeof document === 'undefined') return null;
 
-  const isStale = kind === 'stale';
+  const useHere = kind === 'other-tab' || kind === 'moved';
   const titleId = 's1-tab-notice-title';
   const descId = 's1-tab-notice-desc';
 
@@ -71,24 +99,18 @@ export const TabNotice: React.FC<TabNoticeProps> = ({ kind, onReload, onContinue
           <div className="s1-modal-title-row">
             <AlertTriangle size={20} className="s1-icon-warning" aria-hidden="true" />
             <h2 id={titleId} className="s1-modal-title">
-              {isStale ? 'This tab is out of date' : 'Could not open your full library'}
+              {TEXT[kind].title}
             </h2>
           </div>
         </div>
 
         <p id={descId} className="s1-modal-body-text" role="alert">
-          {isStale
-            ? 'This tab is out of date. Your library was changed in another tab. Reload to continue. Nothing from this tab will be saved.'
-            : 'Your full library could not be opened. Reload before you study. Saving is paused to protect your data.'}
+          {TEXT[kind].body}
         </p>
 
         <div className="s1-modal-actions">
-          {!isStale && onContinueAnyway && (
-            <button
-              type="button"
-              className="btn-secondary s1-focusable"
-              onClick={onContinueAnyway}
-            >
+          {kind === 'storage-error' && onContinueAnyway && (
+            <button type="button" className="btn-secondary s1-focusable" onClick={onContinueAnyway}>
               Continue Anyway
             </button>
           )}
@@ -96,9 +118,11 @@ export const TabNotice: React.FC<TabNoticeProps> = ({ kind, onReload, onContinue
             ref={primaryBtnRef}
             type="button"
             className="btn-primary s1-focusable"
-            onClick={onReload}
+            disabled={busy}
+            onClick={useHere ? onUseThisTab : onReload}
           >
-            <RefreshCw size={15} aria-hidden="true" /> Reload This Tab
+            <RefreshCw size={15} aria-hidden="true" />{' '}
+            {useHere ? (busy ? 'One moment…' : 'Use This Tab') : 'Reload This Tab'}
           </button>
         </div>
       </div>
