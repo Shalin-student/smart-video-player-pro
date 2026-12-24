@@ -559,11 +559,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ))}
               </div>
 
-              {/* Silence Skipper & Mono */}
+              {/* Smart Adaptive Pace & Mono */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7, paddingTop: 8, borderTop: '1px solid var(--border-subtle)' }}>
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, cursor: 'pointer' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                    <Zap size={13} color="var(--teal)" /> Smart Silence Skipper
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+                      <Zap size={13} color="var(--teal)" /> Smart Adaptive
+                    </span>
+                    <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      Adjust to speech pace (1.0× dense ↔ 1.4× casual)
+                    </span>
                   </span>
                   <input
                     type="checkbox"
@@ -571,33 +576,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onChange={(e) =>
                       onUpdateSettings((prev) => ({
                         ...prev,
-                        audioEq: { ...prev.audioEq, silenceSkip: e.target.checked },
+                        audioEq: { ...prev.audioEq, enabled: true, silenceSkip: e.target.checked },
                       }))
                     }
                   />
                 </label>
-                {settings.audioEq.silenceSkip && (
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span>Skip Speed</span>
-                      <span>{settings.audioEq.silenceSpeed}x</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={1.5}
-                      max={3.5}
-                      step={0.25}
-                      value={settings.audioEq.silenceSpeed}
-                      onChange={(e) =>
-                        onUpdateSettings((prev) => ({
-                          ...prev,
-                          audioEq: { ...prev.audioEq, silenceSpeed: parseFloat(e.target.value) },
-                        }))
-                      }
-                      style={{ width: '100%', accentColor: 'var(--teal)' }}
-                    />
-                  </div>
-                )}
 
                 <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 12, cursor: 'pointer' }}>
                   <span>Mono Mix (fix 1-ear lectures)</span>

@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AdaptivePaceTracker,
+  analyzeCueDensity,
+  snapYouTubePlaybackRate,
+} from '../lib/adaptivePace';
+
+describe('snapYouTubePlaybackRate', () => {
+  it('snaps arbitrary rates like 1.4x and 2.05x to valid YouTube discrete rates', () => {
+    expect(snapYouTubePlaybackRate(1.4)).toBe(1.5);
+    expect(snapYouTubePlaybackRate(1.1)).toBe(1);
+    expect(snapYouTubePlaybackRate(2.05)).toBe(2);
+    expect(snapYouTubePlaybackRate(0.1)).toBe(0.25);
+    expect(snapYouTubePlaybackRate(1.3, [0.5, 1, 1.5, 2])).toBe(1.5);
+  });
+});
+
+describe('analyzeCueDensity', () => {
+  it('detects fast / technical cues vs casual slow cues', () => {
+    const dense = analyzeCueDensity({
+      id: '1',
+      start: 0,
+      end: 3,
+      text: 'Apply trigonometry theorem sin^2(theta) + cos^2(theta) = 1 for hypotenuse calculation',
+    });
+    const casual = analyzeCueDensity({
+      id: '2',
+      start: 5,
+      end: 10,
+      text: 'Okay friends now let us look [music]',
+    });
+    expect(dense.wps).toBeGreaterThan(2.5);
+    expect(dense.technicalDensity).toBeGreaterThan(0.25);
+    expect(casual.wps).toBeLessThan(1.5);
+    expect(casual.technicalDensity).toBe(0);
+  });
+});
+
+describe('AdaptivePaceTracker', () => {
+  it('slows down to 1.0x during dense/fast speech and speeds up to 1.4x during casual speech without flickering', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(1.0);
+
+    // Casual / relaxed speech over 3 seconds -> smoothly reaches 1.4x
+    let snap = tracker.update(1000, { rms: 0.01, speechEnergy: 0.01, spectralFlux: 0.02, isMusicLike: false }, null);
+    for (let t = 1250; t <= 5500; t += 250) {
+      snap = tracker.update(t, { rms: 0.015, speechEnergy: 0.02, spectralFlux: 0.03, isMusicLike: false }, null);
+    }
+    expect(snap.zone).toBe('relaxed');
+    expect(snap.targetRate).toBe(1.4);
+
+    // Single brief 250ms spike does NOT immediately flicker out of relaxed because of dwell hysteresis
+    const briefSpike = tracker.update(
+      5750,
+      { rms: 0.2, speechEnergy: 0.3, spectralFlux: 0.25, isMusicLike: false },
+      { id: 'c1', start: 0, end: 2, text: 'trigonometry quadratic equation 42x + 19 = 0 theorem' }
+    );
+    expect(briefSpike.zone).toBe('relaxed');
+
+    // Sustained dense technical explanation -> switches smoothly down to 1.0x
+    let denseSnap = briefSpike;
+    for (let t = 6000; t <= 10500; t += 250) {
+      denseSnap = tracker.update(
+        t,
+        { rms: 0.22, speechEnergy: 0.28, spectralFlux: 0.24, isMusicLike: false },
+        { id: 'c2', start: 6, end: 9, text: 'Apply trigonometry quadratic equation theorem hypotenuse sin^2 + cos^2 = 1' }
+      );
+    }
+    expect(denseSnap.zone).toBe('dense');
+    expect(denseSnap.targetRate).toBe(1.0);
+  });
+});

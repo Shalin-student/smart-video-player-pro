@@ -314,7 +314,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </button>
             </div>
 
-            {/* Big Centered Chrome-Style Search Bar with Global Search (Ctrl+K) on RIGHT-MOST side */}
+            {/* Big Centered Chrome-Style Search Bar with Symbol-Only Global Search Button */}
             <div className="sp-hero-search-center">
               <div className="sp-chrome-search-wrap">
                 <Search size={16} className="sp-chrome-search-icon" />
@@ -339,11 +339,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   type="button"
                   className="sp-search-cmd-right"
                   onClick={() => onOpenCommandPalette?.()}
-                  title="Global Search (Ctrl+K)"
-                  aria-label="Global Search Ctrl+K"
+                  title="Quick Search"
+                  aria-label="Open Quick Search"
                 >
-                  <Command size={14} strokeWidth={2.5} />
-                  <span>Ctrl+K</span>
+                  <Command size={15} strokeWidth={2.5} aria-hidden="true" />
                 </button>
               </div>
 

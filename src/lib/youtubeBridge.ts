@@ -6,6 +6,8 @@ export interface YTPlayerInstance {
   pauseVideo: () => void;
   seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
   setPlaybackRate: (rate: number) => void;
+  getPlaybackRate?: () => number;
+  getAvailablePlaybackRates?: () => number[];
   setVolume: (vol0to100: number) => void;
   mute: () => void;
   unMute: () => void;
@@ -15,6 +17,9 @@ export interface YTPlayerInstance {
   getVideoLoadedFraction?: () => number;
   getVideoData?: () => { video_id?: string; title?: string; author?: string };
   getIframe?: () => HTMLIFrameElement;
+  loadModule?: (moduleName: string) => void;
+  unloadModule?: (moduleName: string) => void;
+  setOption?: (moduleName: string, option: string, value: unknown) => void;
   destroy: () => void;
 }
 

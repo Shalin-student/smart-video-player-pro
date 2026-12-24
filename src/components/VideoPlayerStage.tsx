@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bookmark as BookmarkIcon,
   Camera,
+  Captions,
   CheckCircle2,
   Flame,
   FolderKey,
@@ -10,13 +11,16 @@ import {
   Maximize,
   Maximize2,
   Menu,
+  Mic,
+  MicOff,
   Minimize2,
-  PanelLeftOpen,
   Pause,
   PictureInPicture2,
   Play,
   Repeat,
   Repeat1,
+  RotateCcw,
+  RotateCw,
   Settings,
   SkipBack,
   SkipForward,
@@ -38,9 +42,12 @@ import {
   PdfQueueItem,
   PlayerSettings,
   Playlist,
+  SubtitleTrack,
   VideoItem,
 } from '../types/player';
 import { VideoAudioEngine } from '../lib/audioEngine';
+import { AdaptivePaceTracker, AdaptivePaceZone, snapYouTubePlaybackRate } from '../lib/adaptivePace';
+import { LookupLang } from '../lib/conceptLookup';
 import { extractAudioWaveformPeaks } from '../lib/waveform';
 import {
   bindMediaSessionHandlers,
@@ -49,7 +56,9 @@ import {
 } from '../lib/mediaSession';
 import { loadYouTubeIframeApi, YTPlayerInstance } from '../lib/youtubeBridge';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
-import { formatTime } from '../utils/format';
+import { formatTime, generateId } from '../utils/format';
+import { findActiveCue, parseSubtitleText } from '../utils/subtitles';
+import { CaptionOverlay } from './CaptionOverlay';
 import { DigitalClock } from './DigitalClock';
 import { InspectorPanel, InspectorTab, StudyTimerState } from './InspectorPanel';
 import {
@@ -127,6 +136,8 @@ interface VideoPlayerStageProps {
   onOpenShortcuts: () => void;
   onOpenQuickMenu?: () => void;
   onUpdateVideoTitle?: (videoId: string, title: string) => void;
+  onAddSubtitleTrack?: (videoId: string, track: SubtitleTrack) => void;
+  onSelectSubtitleTrack?: (videoId: string, trackId: string | undefined) => void;
   onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
   playlistStats?: { index: number; total: number; completed: number; pct: number };
   onTimeUpdateExternal: (time: number, duration: number, playing: boolean) => void;
@@ -214,7 +225,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   controllerRef,
   onUpdateSettings,
   onToggleTheater,
-  onToggleLeftPanel,
+  onToggleLeftPanel: _onToggleLeftPanel,
   onBumpHeatmap,
   onToggleMiniSize,
   onActivateMiniFallback,
@@ -242,6 +253,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   onOpenShortcuts,
   onOpenQuickMenu,
   onUpdateVideoTitle,
+  onAddSubtitleTrack,
+  onSelectSubtitleTrack,
   onNotify,
   onTimeUpdateExternal,
   onPauseStudioChange,
@@ -278,6 +291,21 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const [isPseudoFullscreen, setIsPseudoFullscreen] = useState(false);
   const isFullscreen = isNativeFullscreen || isPseudoFullscreen;
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
+  const [showCcMenu, setShowCcMenu] = useState(false);
+  const [ccEnabled, setCcEnabled] = useState<boolean>(() => Boolean(video?.subtitleTracks?.length));
+  const [soundCuesEnabled, setSoundCuesEnabled] = useState(true);
+  const [liveSoundCue, setLiveSoundCue] = useState<string | null>(null);
+  const [liveSpeechActive, setLiveSpeechActive] = useState(false);
+  const [liveSpeechText, setLiveSpeechText] = useState<string | null>(null);
+  const [speechLang, setSpeechLang] = useState<'en-IN' | 'hi-IN' | 'gu-IN' | 'en-US'>('en-IN');
+  const [lookupLang, setLookupLang] = useState<LookupLang>('en');
+  const [embeddedCueText, setEmbeddedCueText] = useState<string | null>(null);
+  const ccPopoverRef = useRef<HTMLDivElement | null>(null);
+  const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const speechRecRef = useRef<{ stop: () => void } | null>(null);
+  const wasPlayingBeforeLookupRef = useRef(false);
+  const [theaterAnimActive, setTheaterAnimActive] = useState(false);
+  const [pipAnimActive, setPipAnimActive] = useState(false);
   const [showStatsHud, setShowStatsHud] = useState(false);
   const [osdText, setOsdText] = useState<string | null>(null);
   // Fullscreen Left Studio Tools drawer (mirrors Right Editing Rail!)
@@ -309,7 +337,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if (autoAdvanceTimerRef.current) window.clearTimeout(autoAdvanceTimerRef.current);
     };
   }, []);
-  const [isSilenceAccelerating, setIsSilenceAccelerating] = useState(false);
+  const [adaptiveState, setAdaptiveState] = useState<{
+    active: boolean;
+    rate: number;
+    zone: AdaptivePaceZone;
+    label: string;
+  }>({ active: false, rate: 1, zone: 'normal', label: 'Steady · 1.2×' });
+  const adaptiveTrackerRef = useRef<AdaptivePaceTracker>(new AdaptivePaceTracker());
+  const activeCueRef = useRef<{ id: string; start: number; end: number; text: string } | null>(null);
   const [isHold2x, setIsHold2x] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [hoverInfo, setHoverInfo] = useState<{ x: number; time: number; chapter?: string } | null>(null);
@@ -349,7 +384,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const osdTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const lastWatchTickRef = useRef<number>(Date.now());
-  const silenceAccumRef = useRef<number>(0);
+  const musicHoldCountRef = useRef<number>(0);
   const spaceHoldTimerRef = useRef<number | null>(null);
   const spaceHeldActiveRef = useRef<boolean>(false);
 
@@ -458,7 +493,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             }
             const dur = ev.target.getDuration();
             if (dur > 0) setDuration(dur);
-            ev.target.setPlaybackRate(latestSettingsRef.current.playbackRate);
+            const ytRate = snapYouTubePlaybackRate(
+              latestSettingsRef.current.playbackRate,
+              ev.target.getAvailablePlaybackRates?.()
+            );
+            ev.target.setPlaybackRate(ytRate);
             ev.target.setVolume(Math.round(latestSettingsRef.current.volume * 100));
             if (latestSettingsRef.current.muted) ev.target.mute();
             else ev.target.unMute();
@@ -488,6 +527,17 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           },
           onStateChange: (ev) => {
             if (ev.data === YT.PlayerState.PLAYING) {
+              // Re-apply snapped playback rate when YouTube transitions to PLAYING (YT resets rate on some loads)
+              try {
+                const desired = latestSettingsRef.current.audioEq.silenceSkip
+                  ? adaptiveTrackerRef.current.update(Date.now(), null, activeCueRef.current).targetRate
+                  : latestSettingsRef.current.playbackRate;
+                ev.target.setPlaybackRate(
+                  snapYouTubePlaybackRate(desired, ev.target.getAvailablePlaybackRates?.())
+                );
+              } catch {
+                // ignore
+              }
               setIsPlaying(true);
               setHasStartedPlayback(true);
               setMediaErrorMsg(null);
@@ -616,19 +666,41 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     [captureFrameDataUrl, currentTime, triggerOsd, video]
   );
 
+  // Helper to apply playback rate reliably (sets defaultPlaybackRate + preservesPitch + YouTube rate snap)
+  const applyPlaybackRate = useCallback((rate: number) => {
+    const clamped = Math.max(0.25, Math.min(4, Math.round(rate * 20) / 20));
+    const el = videoRef.current;
+    if (el) {
+      el.defaultPlaybackRate = clamped;
+      el.playbackRate = clamped;
+      if ('preservesPitch' in el) {
+        (el as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
+      }
+    }
+    if (ytPlayerRef.current) {
+      try {
+        const ytRate = snapYouTubePlaybackRate(clamped, ytPlayerRef.current.getAvailablePlaybackRates?.());
+        ytPlayerRef.current.setPlaybackRate(ytRate);
+      } catch {
+        // ignore if YT iframe not ready yet
+      }
+    }
+  }, []);
+
   // Sync audio engine & playback settings whenever they change (HTML5 + YouTube!)
   useEffect(() => {
     const el = videoRef.current;
     if (el) {
       el.volume = settings.volume;
       el.muted = settings.muted;
-      if (!isSilenceAccelerating && !isHold2x) {
-        el.playbackRate = settings.playbackRate;
+      if (!settings.audioEq.silenceSkip && !isHold2x) {
+        applyPlaybackRate(settings.playbackRate);
       }
-      // Ensure Web Audio engine attaches immediately when Silence Skip, Volume Boost, EQ, or Mono is enabled
+      // Attach Web Audio engine when Smart Adaptive, Volume Boost, EQ, Mono, or live CC sound cues are active
       if (
         !corsBypass &&
         (settings.audioEq.silenceSkip ||
+          (ccEnabled && soundCuesEnabled) ||
           settings.audioEq.volumeBoost !== 100 ||
           settings.audioEq.mono ||
           settings.audioEq.bands.some((b) => b !== 0))
@@ -643,7 +715,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
     if (ytPlayerRef.current) {
       try {
-        ytPlayerRef.current.setPlaybackRate(Math.min(2, settings.playbackRate));
+        if (!settings.audioEq.silenceSkip && !isHold2x) {
+          const ytRate = snapYouTubePlaybackRate(
+            settings.playbackRate,
+            ytPlayerRef.current.getAvailablePlaybackRates?.()
+          );
+          ytPlayerRef.current.setPlaybackRate(ytRate);
+        }
         ytPlayerRef.current.setVolume(Math.round(settings.volume * 100));
         if (settings.muted) ytPlayerRef.current.mute();
         else ytPlayerRef.current.unMute();
@@ -651,7 +729,18 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         // ignore if YT iframe not ready yet
       }
     }
-  }, [settings.volume, settings.muted, settings.playbackRate, settings.audioEq, isSilenceAccelerating, isHold2x, corsBypass, getAudioEngine]);
+  }, [
+    settings.volume,
+    settings.muted,
+    settings.playbackRate,
+    settings.audioEq,
+    ccEnabled,
+    soundCuesEnabled,
+    isHold2x,
+    corsBypass,
+    getAudioEngine,
+    applyPlaybackRate,
+  ]);
 
   // Reset & resume on video change (+ clean up any running clip recorder)
   useEffect(() => {
@@ -678,7 +767,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     setLeftStudioOpen(false);
     const el = videoRef.current;
     setIsPlaying(false);
-    setIsSilenceAccelerating(false);
+    adaptiveTrackerRef.current.reset(settings.playbackRate);
+    setAdaptiveState({ active: false, rate: settings.playbackRate, zone: 'normal', label: 'Steady · 1.2×' });
+    setLiveSoundCue(null);
+    setEmbeddedCueText(null);
+    if (video?.subtitleTracks?.length) {
+      setCcEnabled(true);
+    }
     introSkippedVideoRef.current = null;
     outroSkippedVideoRef.current = null;
     setCurrentTime(video?.lastPosition ?? 0);
@@ -727,18 +822,227 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     return () => window.removeEventListener('keydown', onEsc);
   }, [isPseudoFullscreen]);
 
-  // Ambient glow sampler + Silence Skipper + Live Stats HUD loop (works on BOTH Local AND YouTube!)
+  // Compute active subtitle cue from attached .srt/.vtt tracks
+  const activeSubtitleTrack = useMemo(() => {
+    if (!video || video.subtitleTracks.length === 0) return null;
+    return (
+      video.subtitleTracks.find((t) => t.id === video.activeSubtitleId) ??
+      video.subtitleTracks[0]
+    );
+  }, [video]);
+
+  const activeCue = useMemo(() => {
+    if (!activeSubtitleTrack) return null;
+    return findActiveCue(activeSubtitleTrack.cues, currentTime, settings.subtitleStyle.timeOffset);
+  }, [activeSubtitleTrack, currentTime, settings.subtitleStyle.timeOffset]);
+  activeCueRef.current = activeCue;
+
+  // Embedded HTML5 <track> captions support
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el || !ccEnabled) {
+      setEmbeddedCueText(null);
+      return;
+    }
+    const tracks = el.textTracks;
+    if (!tracks || tracks.length === 0) return;
+    const track = tracks[0];
+    track.mode = 'hidden';
+    const onCueChange = () => {
+      const cues = track.activeCues;
+      if (cues && cues.length > 0) {
+        const texts = Array.from(cues)
+          .map((c) => (c as VTTCue).text || '')
+          .filter(Boolean);
+        setEmbeddedCueText(texts.join('\n') || null);
+      } else {
+        setEmbeddedCueText(null);
+      }
+    };
+    track.addEventListener('cuechange', onCueChange);
+    onCueChange();
+    return () => track.removeEventListener('cuechange', onCueChange);
+  }, [ccEnabled, video?.id]);
+
+  // Sync YouTube built-in CC module when user toggles CC on YouTube videos
+  useEffect(() => {
+    if (video?.sourceType !== 'youtube' || !ytPlayerRef.current) return;
+    try {
+      if (ccEnabled) {
+        ytPlayerRef.current.loadModule?.('captions');
+        ytPlayerRef.current.setOption?.('captions', 'reload', true);
+      } else {
+        ytPlayerRef.current.unloadModule?.('captions');
+      }
+    } catch {
+      // ignore if YouTube iframe doesn't expose captions module
+    }
+  }, [ccEnabled, video?.sourceType, video?.id]);
+
+  // Optional browser live speech-to-text CC (same-language spoken captions when no .srt is attached)
+  const speechRecognitionCtor = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        continuous: boolean;
+        interimResults: boolean;
+        lang: string;
+        onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        continuous: boolean;
+        interimResults: boolean;
+        lang: string;
+        onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+  }, []);
+
+  useEffect(() => {
+    if (!ccEnabled || !liveSpeechActive || !speechRecognitionCtor) {
+      speechRecRef.current?.stop();
+      speechRecRef.current = null;
+      if (!liveSpeechActive) setLiveSpeechText(null);
+      return;
+    }
+    let stopped = false;
+    const rec = new speechRecognitionCtor();
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.lang = speechLang;
+    rec.onresult = (ev) => {
+      const idx = ev.results.length - 1;
+      const transcript = ev.results[idx]?.[0]?.transcript?.trim();
+      if (transcript) setLiveSpeechText(transcript);
+    };
+    rec.onerror = () => {
+      if (!stopped) setLiveSpeechActive(false);
+    };
+    rec.onend = () => {
+      if (!stopped) {
+        try {
+          rec.start();
+        } catch {
+          setLiveSpeechActive(false);
+        }
+      }
+    };
+    try {
+      rec.start();
+      speechRecRef.current = rec;
+    } catch {
+      setLiveSpeechActive(false);
+    }
+    return () => {
+      stopped = true;
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+      speechRecRef.current = null;
+    };
+  }, [ccEnabled, liveSpeechActive, speechLang, speechRecognitionCtor]);
+
+  // Ambient glow (4-quadrant vivid glow on Local + YouTube!) + Smart Adaptive Speech Pace + Live Sound Cues + Stats HUD
   useEffect(() => {
     if (!video) return;
     const sampleCanvas = document.createElement('canvas');
-    sampleCanvas.width = 6;
-    sampleCanvas.height = 4;
+    sampleCanvas.width = 8;
+    sampleCanvas.height = 6;
     const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
 
+    const boostRgb = (r: number, g: number, b: number): [number, number, number] => {
+      const avg = (r + g + b) / 3;
+      const sat = 1.65;
+      const lift = avg < 55 ? 45 : 14;
+      return [
+        Math.max(0, Math.min(255, Math.round(avg + (r - avg) * sat + lift))),
+        Math.max(0, Math.min(255, Math.round(avg + (g - avg) * sat + lift))),
+        Math.max(0, Math.min(255, Math.round(avg + (b - avg) * sat + lift))),
+      ];
+    };
+
+    const paintAmbientFromCanvas = () => {
+      if (!sampleCtx || !glowRef.current) return;
+      const data = sampleCtx.getImageData(0, 0, 8, 6).data;
+      const sampleQuad = (x0: number, x1: number, y0: number, y1: number) => {
+        let r = 0,
+          g = 0,
+          b = 0,
+          n = 0;
+        for (let y = y0; y < y1; y++) {
+          for (let x = x0; x < x1; x++) {
+            const idx = (y * 8 + x) * 4;
+            r += data[idx];
+            g += data[idx + 1];
+            b += data[idx + 2];
+            n++;
+          }
+        }
+        return boostRgb(r / Math.max(1, n), g / Math.max(1, n), b / Math.max(1, n));
+      };
+      const [r1, g1, b1] = sampleQuad(0, 4, 0, 3);
+      const [r2, g2, b2] = sampleQuad(4, 8, 0, 3);
+      const [r3, g3, b3] = sampleQuad(0, 4, 3, 6);
+      const [r4, g4, b4] = sampleQuad(4, 8, 3, 6);
+      glowRef.current.style.background = [
+        `radial-gradient(circle at 18% 22%, rgba(${r1},${g1},${b1},0.88), transparent 58%)`,
+        `radial-gradient(circle at 82% 22%, rgba(${r2},${g2},${b2},0.85), transparent 58%)`,
+        `radial-gradient(circle at 22% 80%, rgba(${r3},${g3},${b3},0.82), transparent 60%)`,
+        `radial-gradient(circle at 80% 80%, rgba(${r4},${g4},${b4},0.82), transparent 60%)`,
+      ].join(', ');
+    };
+
+    // For YouTube videos, paint a rich ambient glow from the CORS-enabled thumbnail
+    if (video.sourceType === 'youtube' && settings.ambientGlow && video.youtubeId && sampleCtx) {
+      const thumbImg = new Image();
+      thumbImg.crossOrigin = 'anonymous';
+      thumbImg.src = `https://i.ytimg.com/vi/${video.youtubeId}/hqdefault.jpg`;
+      thumbImg.onload = () => {
+        try {
+          sampleCtx.drawImage(thumbImg, 0, 0, 8, 6);
+          paintAmbientFromCanvas();
+        } catch {
+          // ignore
+        }
+      };
+    }
+
     const tick = () => {
+      const now = Date.now();
+      const abActive = abRange.a !== null && abRange.b !== null && abRange.b > abRange.a;
+
       if (video.sourceType === 'youtube') {
+        const yt = ytPlayerRef.current;
+        const ytPlaying = yt?.getPlayerState?.() === 1;
+        if (yt && ytPlaying && !isHold2x && !abActive && settings.audioEq.silenceSkip) {
+          const snap = adaptiveTrackerRef.current.update(now, null, activeCueRef.current);
+          const ytRate = snapYouTubePlaybackRate(snap.targetRate, yt.getAvailablePlaybackRates?.());
+          try {
+            if (yt.getPlaybackRate?.() !== ytRate) yt.setPlaybackRate(ytRate);
+          } catch {
+            // ignore
+          }
+          setAdaptiveState((prev) =>
+            prev.active && prev.rate === ytRate && prev.zone === snap.zone
+              ? prev
+              : { active: true, rate: ytRate, zone: snap.zone, label: snap.label }
+          );
+        } else {
+          setAdaptiveState((prev) => (prev.active ? { ...prev, active: false } : prev));
+        }
+
         if (showStatsHud) {
-          const yt = ytPlayerRef.current;
           const loadedFrac = yt?.getVideoLoadedFraction?.() ?? 0;
           setStatsSnap({
             res: 'YouTube HD',
@@ -755,63 +1059,72 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       const el = videoRef.current;
       if (!el) return;
 
-      // Ambient Glow — mutate DOM ref directly (zero React re-renders!)
+      // Ambient Glow — vivid 4-quadrant DOM ref mutation (zero React re-renders!)
       if (settings.ambientGlow && glowRef.current && sampleCtx && el.videoWidth > 0 && !corsBypass) {
         try {
-          sampleCtx.drawImage(el, 0, 0, 6, 4);
-          const data = sampleCtx.getImageData(0, 0, 6, 4).data;
-          let r = 0,
-            g = 0,
-            b = 0;
-          const pixels = data.length / 4;
-          for (let i = 0; i < data.length; i += 4) {
-            r += data[i];
-            g += data[i + 1];
-            b += data[i + 2];
-          }
-          r = Math.round(r / pixels);
-          g = Math.round(g / pixels);
-          b = Math.round(b / pixels);
-          glowRef.current.style.background = `radial-gradient(ellipse at 50% 45%, rgba(${r},${g},${b},0.72), rgba(${Math.min(255, r + 25)},${Math.min(255, g + 25)},${Math.min(255, b + 35)},0.34) 56%, transparent 78%)`;
+          sampleCtx.drawImage(el, 0, 0, 8, 6);
+          paintAmbientFromCanvas();
         } catch {
           // Cross-origin frame
         }
       }
 
-      // Silence Skipper (Real Web Audio RMS Detection — auto-attaches audio engine!)
-      const abActive = abRange.a !== null && abRange.b !== null && abRange.b > abRange.a;
+      // Compute real-time speech metrics whenever Smart Adaptive OR CC live sound cues are ON
+      let metrics: { rms: number; speechEnergy: number; spectralFlux: number; isMusicLike: boolean } | null = null;
+      if (!el.paused && !corsBypass && (settings.audioEq.silenceSkip || (ccEnabled && soundCuesEnabled))) {
+        const engine = getAudioEngine();
+        if (engine.attach(el)) {
+          engine.resume();
+          metrics = engine.getSpeechMetrics();
+        }
+      }
+
+      // Live audio sound cue detector for Closed Captions (e.g. [music])
+      if (ccEnabled && soundCuesEnabled && !el.paused && metrics) {
+        if (metrics.isMusicLike) {
+          musicHoldCountRef.current += 1;
+          if (musicHoldCountRef.current >= 3) {
+            setLiveSoundCue((prev) => (prev === '[music]' ? prev : '[music]'));
+          }
+        } else {
+          musicHoldCountRef.current = 0;
+          setLiveSoundCue((prev) => (prev !== null ? null : prev));
+        }
+      } else {
+        musicHoldCountRef.current = 0;
+        setLiveSoundCue((prev) => (prev !== null ? null : prev));
+      }
+
+      // Smart Adaptive Pace Engine (Adjust to speech pace: 1.0x fast/dense <-> 1.4x casual/relaxed, zero flicker!)
       if (
         !el.paused &&
-        !corsBypass &&
         !isHold2x &&
         !abActive &&
         !isRecordingClip &&
         settings.audioEq.silenceSkip
       ) {
-        const engine = getAudioEngine();
-        engine.attach(el);
-        engine.resume();
-        const rms = engine.getRmsLevel();
-        if (rms < settings.audioEq.silenceThreshold) {
-          silenceAccumRef.current += 1;
-          if (silenceAccumRef.current >= 2) {
-            if (!isSilenceAccelerating) {
-              setIsSilenceAccelerating(true);
-            }
-            el.playbackRate = settings.audioEq.silenceSpeed;
+        const snap = adaptiveTrackerRef.current.update(now, metrics, activeCueRef.current);
+        if (Math.abs(el.playbackRate - snap.targetRate) >= 0.02) {
+          el.defaultPlaybackRate = snap.targetRate;
+          el.playbackRate = snap.targetRate;
+          if ('preservesPitch' in el) {
+            (el as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
           }
-        } else {
-          silenceAccumRef.current = 0;
-          if (isSilenceAccelerating) {
-            setIsSilenceAccelerating(false);
+        }
+        setAdaptiveState((prev) =>
+          prev.active && prev.rate === snap.targetRate && prev.zone === snap.zone
+            ? prev
+            : { active: true, rate: snap.targetRate, zone: snap.zone, label: snap.label }
+        );
+      } else {
+        setAdaptiveState((prev) => {
+          if (!prev.active) return prev;
+          if (!isHold2x && !isRecordingClip) {
+            el.defaultPlaybackRate = settings.playbackRate;
             el.playbackRate = settings.playbackRate;
           }
-        }
-      } else if (isSilenceAccelerating) {
-        setIsSilenceAccelerating(false);
-        if (!isHold2x && !isRecordingClip) {
-          el.playbackRate = settings.playbackRate;
-        }
+          return { ...prev, active: false };
+        });
       }
 
       // Live Stats HUD
@@ -824,14 +1137,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           dropped: q?.droppedVideoFrames ?? 0,
           total: q?.totalVideoFrames ?? 0,
           fps: 30,
-          rms: Number((audioEngineRef.current?.getRmsLevel() ?? 0).toFixed(4)),
+          rms: Number((metrics?.rms ?? audioEngineRef.current?.getRmsLevel() ?? 0).toFixed(4)),
           bufPct: dur > 0 ? Math.min(100, Math.round((bufEnd / dur) * 100)) : 0,
         });
       }
     };
 
     tick();
-    const interval = window.setInterval(tick, 220);
+    const interval = window.setInterval(tick, 260);
 
     return () => window.clearInterval(interval);
   }, [
@@ -840,14 +1153,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     getAudioEngine,
     settings.ambientGlow,
     settings.audioEq.silenceSkip,
-    settings.audioEq.silenceThreshold,
-    settings.audioEq.silenceSpeed,
     settings.playbackRate,
+    ccEnabled,
+    soundCuesEnabled,
     abRange.a,
     abRange.b,
     isHold2x,
     isRecordingClip,
-    isSilenceAccelerating,
     showStatsHud,
   ]);
 
@@ -1213,6 +1525,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     if (isPseudoFullscreen) {
       setIsPseudoFullscreen(false);
     }
+    setTheaterAnimActive(true);
+    window.setTimeout(() => setTheaterAnimActive(false), 460);
     onToggleTheater();
     triggerOsd(theaterMode ? 'Default View' : 'Theater Mode');
   }, [onToggleTheater, theaterMode, isPseudoFullscreen, triggerOsd]);
@@ -1230,6 +1544,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   }, [loopMode, onCycleLoopMode, triggerOsd]);
 
   const togglePiP = useCallback(async () => {
+    setPipAnimActive(true);
+    window.setTimeout(() => setPipAnimActive(false), 480);
     const el = videoRef.current;
     if (!el || video?.sourceType === 'youtube') {
       if (onActivateMiniFallback) {
@@ -1270,32 +1586,70 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const changeSpeed = useCallback(
     (nextRate: number) => {
       const clamped = Math.max(0.25, Math.min(4, Math.round(nextRate * 20) / 20));
-      // Explicit speed selection always cancels temporary hold-2x override
+      // Explicit speed selection always cancels temporary hold-2x & Smart Adaptive override
       if (spaceHeldActiveRef.current) {
         spaceHeldActiveRef.current = false;
         setIsHold2x(false);
       }
-      // Apply synchronously to active HTML5 / YouTube player right away!
-      if (videoRef.current) {
-        videoRef.current.playbackRate = clamped;
-      }
+      adaptiveTrackerRef.current.reset(clamped);
+      setAdaptiveState((prev) => (prev.active ? { ...prev, active: false, rate: clamped } : prev));
+      applyPlaybackRate(clamped);
+      onUpdateSettings((prev) => ({
+        ...prev,
+        playbackRate: clamped,
+        audioEq: prev.audioEq.silenceSkip
+          ? { ...prev.audioEq, silenceSkip: false }
+          : prev.audioEq,
+      }));
       if (ytPlayerRef.current) {
-        try {
-          const ytClamped = Math.min(2, clamped);
-          ytPlayerRef.current.setPlaybackRate(ytClamped);
-          if (clamped > 2) {
-            triggerOsd(`YouTube max speed is 2x`);
-          }
-        } catch {
-          // ignore
+        const ytRate = snapYouTubePlaybackRate(clamped, ytPlayerRef.current.getAvailablePlaybackRates?.());
+        if (clamped > 2) {
+          triggerOsd(`YouTube max speed is 2x`);
+        } else if (Math.abs(ytRate - clamped) > 0.01) {
+          triggerOsd(`Speed ${ytRate}x (YouTube step)`);
+        } else {
+          triggerOsd(`Speed ${clamped.toFixed(2).replace(/\.00$/, '')}x`);
         }
-      }
-      onUpdateSettings((prev) => ({ ...prev, playbackRate: clamped }));
-      if (!(ytPlayerRef.current && clamped > 2)) {
+      } else {
         triggerOsd(`Speed ${clamped.toFixed(2).replace(/\.00$/, '')}x`);
       }
     },
-    [onUpdateSettings, triggerOsd]
+    [applyPlaybackRate, onUpdateSettings, triggerOsd]
+  );
+
+  const toggleClosedCaptions = useCallback(() => {
+    setCcEnabled((prev) => {
+      const next = !prev;
+      triggerOsd(next ? 'Closed Captions (CC) ON' : 'Closed Captions (CC) OFF');
+      return next;
+    });
+  }, [triggerOsd]);
+
+  const handleImportSubtitleFile = useCallback(
+    async (file: File | null | undefined) => {
+      if (!file || !video || !onAddSubtitleTrack) return;
+      try {
+        const raw = await file.text();
+        const cues = parseSubtitleText(raw);
+        if (cues.length === 0) {
+          onNotify('No valid captions found in that subtitle file', 'info');
+          return;
+        }
+        const track: SubtitleTrack = {
+          id: generateId('sub'),
+          label: file.name.replace(/\.(srt|vtt)$/i, ''),
+          lang: 'same',
+          cues,
+        };
+        onAddSubtitleTrack(video.id, track);
+        setCcEnabled(true);
+        setShowCcMenu(false);
+        triggerOsd(`Loaded ${cues.length} captions`);
+      } catch {
+        onNotify('Could not read subtitle file', 'info');
+      }
+    },
+    [video, onAddSubtitleTrack, onNotify, triggerOsd]
   );
 
   const changeVolume = useCallback(
@@ -1512,6 +1866,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           e.preventDefault();
           togglePiP();
           break;
+        case 'c':
+        case 'C':
+          e.preventDefault();
+          toggleClosedCaptions();
+          break;
         case 'b':
         case 'B':
           e.preventDefault();
@@ -1587,9 +1946,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if (spaceHeldActiveRef.current) {
         spaceHeldActiveRef.current = false;
         setIsHold2x(false);
-        if (videoRef.current) {
-          videoRef.current.playbackRate = settings.playbackRate;
-        }
+        applyPlaybackRate(
+          settings.audioEq.silenceSkip
+            ? adaptiveTrackerRef.current.getCurrentRate()
+            : settings.playbackRate
+        );
       } else {
         togglePlay();
       }
@@ -1603,9 +1964,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if (spaceHeldActiveRef.current) {
         spaceHeldActiveRef.current = false;
         setIsHold2x(false);
-        if (videoRef.current) {
-          videoRef.current.playbackRate = settings.playbackRate;
-        }
+        applyPlaybackRate(
+          settings.audioEq.silenceSkip
+            ? adaptiveTrackerRef.current.getCurrentRate()
+            : settings.playbackRate
+        );
       }
     };
 
@@ -1631,12 +1994,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     changeVolume,
     settings.volume,
     settings.playbackRate,
+    settings.audioEq.silenceSkip,
+    applyPlaybackRate,
     toggleMute,
     stepFrame,
     changeSpeed,
     toggleFullscreen,
     handleToggleTheater,
     togglePiP,
+    toggleClosedCaptions,
     video,
     openQuickBookmarkNote,
     onToggleComplete,
@@ -1659,7 +2025,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     setDuration(el.duration || video.duration);
     el.volume = settings.volume;
     el.muted = settings.muted;
-    el.playbackRate = settings.playbackRate;
+    applyPlaybackRate(settings.audioEq.silenceSkip ? adaptiveState.rate : settings.playbackRate);
     if (pendingSeekRef && pendingSeekRef.current !== null) {
       const target = Math.max(0, Math.min(el.duration || pendingSeekRef.current, pendingSeekRef.current));
       el.currentTime = target;
@@ -1759,16 +2125,22 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }, 1900);
   };
 
-  // Close Speed popover on outside click or Escape
+  // Close Speed & CC popovers on outside click or Escape
   useEffect(() => {
-    if (!showSpeedMenu) return;
+    if (!showSpeedMenu && !showCcMenu) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (speedPopoverRef.current && !speedPopoverRef.current.contains(e.target as Node)) {
+      if (showSpeedMenu && speedPopoverRef.current && !speedPopoverRef.current.contains(e.target as Node)) {
         setShowSpeedMenu(false);
+      }
+      if (showCcMenu && ccPopoverRef.current && !ccPopoverRef.current.contains(e.target as Node)) {
+        setShowCcMenu(false);
       }
     };
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShowSpeedMenu(false);
+      if (e.key === 'Escape') {
+        setShowSpeedMenu(false);
+        setShowCcMenu(false);
+      }
     };
     window.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('keydown', onEsc);
@@ -1776,7 +2148,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       window.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onEsc);
     };
-  }, [showSpeedMenu]);
+  }, [showSpeedMenu, showCcMenu]);
 
   // Click left 20% while playing = -10s back; click right 20% while playing = +10s forward; center = Play/Pause!
   const handleVideoSingleClick = useCallback(
@@ -2000,16 +2372,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       {!miniMode && video && (
         <div className="sp-stage-topbar">
           <div className="sp-stage-topbar-left">
-            {theaterMode && !showPauseStudio && (
-              <button
-                className="cgpt-sidebar-btn open-mode"
-                onClick={onToggleLeftPanel}
-                aria-label="Open playlist sidebar"
-              >
-                <PanelLeftOpen size={18} strokeWidth={2.1} />
-                <span className="cgpt-tooltip">Open sidebar</span>
-              </button>
-            )}
             <span className="sp-streak-hero-btn sp-player-streak-match" title="Current Study Streak">
               <span className="sp-streak-flame-wrap">
                 <Flame size={15} fill="currentColor" className="sp-live-flame" />
@@ -2041,24 +2403,31 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       {/* Fullscreen Pause Studio Shell (Video stays 100% unstretched; Right Rail slides smoothly from hidden right edge!) */}
       <div
         ref={stageRef}
-        className={`stage-pause-shell ${isFullscreen ? 'is-fullscreen' : ''}`}
+        className={`stage-pause-shell ${isFullscreen ? 'is-fullscreen' : ''} ${
+          theaterAnimActive ? 'is-theater-anim' : ''
+        } ${pipAnimActive ? 'is-pip-anim' : ''}`}
       >
         {/* Stage + Ambient Glow (DOM ref mutated directly — zero re-renders!) */}
-        <div className="stage-outer">
-        {settings.ambientGlow && !miniMode && (
+        <div className={`stage-outer ${settings.ambientGlow && !miniMode && !isFullscreen ? 'has-ambient' : ''}`}>
+        {settings.ambientGlow && !miniMode && !isFullscreen && (
           <div
             ref={glowRef}
             className="ambient-glow"
-            style={{ background: 'radial-gradient(circle, rgba(99,102,241,0.34), transparent 70%)' }}
+            style={{
+              background:
+                'radial-gradient(circle at 20% 25%, rgba(99,102,241,0.78), transparent 60%), radial-gradient(circle at 80% 75%, rgba(56,189,248,0.68), transparent 60%)',
+            }}
           />
         )}
         <div
           className={`stage-wrap ${isFullscreen ? 'is-fullscreen' : ''} ${
+            settings.ambientGlow && !miniMode && !isFullscreen ? 'ambient-on' : ''
+          } ${
             isFullscreen && isPlaying && !controlsVisible && !showPauseStudio ? 'yt-hide-cursor' : ''
           }`}
           onMouseMove={bumpControls}
           onMouseLeave={() => {
-            if (isPlaying && !showSpeedMenu) setControlsVisible(false);
+            if (isPlaying && !showSpeedMenu && !showCcMenu) setControlsVisible(false);
           }}
           onDragOver={(e) => {
             e.preventDefault();
@@ -2271,12 +2640,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   onPlay={() => {
                     const el = videoRef.current;
                     if (el) {
-                      if (!isHold2x && !isSilenceAccelerating) {
-                        el.playbackRate = settings.playbackRate;
+                      if (!isHold2x && !settings.audioEq.silenceSkip) {
+                        applyPlaybackRate(settings.playbackRate);
                       }
                       if (
                         !corsBypass &&
                         (settings.audioEq.silenceSkip ||
+                          (ccEnabled && soundCuesEnabled) ||
                           settings.audioEq.volumeBoost !== 100 ||
                           settings.audioEq.mono ||
                           settings.audioEq.bands.some((b) => b !== 0))
@@ -2291,6 +2661,16 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     setHasStartedPlayback(true);
                     lastWatchTickRef.current = Date.now();
                     bumpControls();
+                  }}
+                  onPlaying={() => {
+                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                      applyPlaybackRate(settings.playbackRate);
+                    }
+                  }}
+                  onCanPlay={() => {
+                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                      applyPlaybackRate(settings.playbackRate);
+                    }
                   }}
                   onPause={() => {
                     setIsPlaying(false);
@@ -2320,10 +2700,86 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           {video && !miniMode && controlsVisible && !video.isEphemeral && (
             <div className="sp-video-top-overlay">
               <span className="sp-video-top-title">{video.title}</span>
-              {settings.audioEq.silenceSkip && video.sourceType !== 'youtube' && (
-                <span className="sp-video-top-mode">Silence Skip</span>
+              {settings.audioEq.silenceSkip && (
+                <span className="sp-video-top-mode">Smart Adaptive</span>
               )}
             </div>
+          )}
+
+          {/* Hidden subtitle file picker for 1-click CC .SRT / .VTT loading */}
+          <input
+            ref={subtitleFileInputRef}
+            type="file"
+            accept=".srt,.vtt,text/vtt"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              void handleImportSubtitleFile(f);
+            }}
+          />
+
+          {/* Interactive Closed Captions (CC) + Sound Cues + Instant Word Definition & Concept Lookup */}
+          {ccEnabled && video && !miniMode && !video.isEphemeral && !showPauseStudio && (
+            <CaptionOverlay
+              text={activeCue?.text ?? embeddedCueText ?? (liveSpeechActive ? liveSpeechText : null)}
+              soundCue={
+                soundCuesEnabled &&
+                liveSoundCue &&
+                !(activeCue?.text && /\[[^\]]+\]/.test(activeCue.text))
+                  ? liveSoundCue
+                  : null
+              }
+              emptyHint={
+                video.sourceType !== 'youtube' &&
+                !activeSubtitleTrack &&
+                !embeddedCueText &&
+                !liveSpeechText
+              }
+              styleConfig={settings.subtitleStyle}
+              lookupLang={lookupLang}
+              onChangeLookupLang={setLookupLang}
+              onPauseForLookup={() => {
+                wasPlayingBeforeLookupRef.current = isPlayingRef.current;
+                if (isPlayingRef.current) {
+                  videoRef.current?.pause();
+                  ytPlayerRef.current?.pauseVideo();
+                }
+              }}
+              onResumeAfterLookup={() => {
+                if (wasPlayingBeforeLookupRef.current) {
+                  wasPlayingBeforeLookupRef.current = false;
+                  videoRef.current?.play().catch(() => {});
+                  ytPlayerRef.current?.playVideo();
+                }
+              }}
+              onSaveTermToBookmark={(term, definition) => {
+                onSaveBookmarkNote({
+                  timestamp: currentTime,
+                  title: `Concept: ${term}`,
+                  note: definition,
+                  tag: 'important',
+                  thumbnail: captureFrameDataUrl(360),
+                });
+                onNotify(`Saved "${term}" to Bookmarks`, 'success');
+              }}
+              onImportSubtitleClick={
+                onAddSubtitleTrack ? () => subtitleFileInputRef.current?.click() : undefined
+              }
+              onToggleLiveSpeech={
+                speechRecognitionCtor
+                  ? () => {
+                      setLiveSpeechActive((v) => {
+                        const next = !v;
+                        triggerOsd(next ? `Live Speech CC ON (${speechLang})` : 'Live Speech CC OFF');
+                        return next;
+                      });
+                    }
+                  : undefined
+              }
+              liveSpeechActive={liveSpeechActive}
+              liveSpeechSupported={Boolean(speechRecognitionCtor)}
+            />
           )}
 
           {/* Center Transparent Paint Layer (Fullscreen-only Pause Studio!) */}
@@ -2339,7 +2795,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               <aside className="pause-left-rail" role="toolbar" aria-orientation="vertical" aria-label="Fullscreen Studio Tools">
                 <button
                   type="button"
-                  className={`pause-rail-btn ${leftStudioOpen && leftStudioTab === 'bookmarks' ? 'active' : ''}`}
+                  className={`pause-rail-btn pause-left-tip ${leftStudioOpen && leftStudioTab === 'bookmarks' ? 'active' : ''}`}
+                  data-tip="Notes & PDF"
                   style={{ position: 'relative' }}
                   onClick={() => {
                     if (leftStudioOpen && leftStudioTab === 'bookmarks') {
@@ -2352,14 +2809,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   title="Studio Notes & PDF Export"
                   aria-label="Studio Notes and PDF Export"
                 >
-                  <BookmarkIcon size={15} />
+                  <BookmarkIcon size={16} />
                   {activeVideoTotalNotes > 0 && (
                     <span className="pause-rail-badge">{activeVideoTotalNotes}</span>
                   )}
                 </button>
                 <button
                   type="button"
-                  className={`pause-rail-btn ${leftStudioOpen && leftStudioTab === 'fx' ? 'active' : ''}`}
+                  className={`pause-rail-btn pause-left-tip ${leftStudioOpen && leftStudioTab === 'fx' ? 'active' : ''}`}
+                  data-tip="Audio EQ & FX"
                   onClick={() => {
                     if (leftStudioOpen && leftStudioTab === 'fx') {
                       setLeftStudioOpen(false);
@@ -2371,11 +2829,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   title="Audio EQ & Video FX"
                   aria-label="Audio EQ and Video FX"
                 >
-                  <Sliders size={15} />
+                  <Sliders size={16} />
                 </button>
                 <button
                   type="button"
-                  className={`pause-rail-btn ${leftStudioOpen && leftStudioTab === 'timer' ? 'active' : ''}`}
+                  className={`pause-rail-btn pause-left-tip ${leftStudioOpen && leftStudioTab === 'timer' ? 'active' : ''}`}
+                  data-tip="Study Timer"
                   onClick={() => {
                     if (leftStudioOpen && leftStudioTab === 'timer') {
                       setLeftStudioOpen(false);
@@ -2387,7 +2846,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   title="Study Focus / Sleep Timer"
                   aria-label="Study Focus and Sleep Timer"
                 >
-                  <Timer size={15} />
+                  <Timer size={16} />
                 </button>
               </aside>
 
@@ -2570,10 +3029,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             </div>
           )}
 
-          {/* Silence Skip Active Pill */}
-          {isSilenceAccelerating && !miniMode && (
-            <div className="silence-pill">
-              <Zap size={13} /> Skipping Silence · {settings.audioEq.silenceSpeed}x
+          {/* Stable Smart Adaptive Pace Pill (never flickers; smooth transition while Smart Adaptive is ON) */}
+          {settings.audioEq.silenceSkip && adaptiveState.active && isPlaying && !miniMode && (
+            <div className={`adaptive-pace-pill zone-${adaptiveState.zone}`}>
+              <Zap size={12} /> Smart Adaptive · {adaptiveState.label}
             </div>
           )}
 
@@ -2604,7 +3063,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               <div className="stats-hud-row">
                 <span className="stats-hud-key">Speed / Boost</span>
                 <span>
-                  {isSilenceAccelerating ? settings.audioEq.silenceSpeed : settings.playbackRate}x · {settings.audioEq.volumeBoost}%
+                  {settings.audioEq.silenceSkip && adaptiveState.active
+                    ? `${adaptiveState.rate}x (Adaptive)`
+                    : `${settings.playbackRate}x`}{' '}
+                  · {settings.audioEq.volumeBoost}%
                 </span>
               </div>
               <div className="stats-hud-row">
@@ -2774,6 +3236,30 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     {isPlaying ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
                   </button>
                   <button
+                    className="ctrl-btn yt-icon-btn yt-seek10-btn"
+                    onClick={() => {
+                      seekRelative(-10);
+                      triggerStamp('« 10s', 'left');
+                    }}
+                    title="Rewind 10 seconds (J)"
+                    aria-label="Rewind 10 seconds"
+                  >
+                    <RotateCcw size={17} strokeWidth={2.2} />
+                    <span className="yt-seek10-num">10</span>
+                  </button>
+                  <button
+                    className="ctrl-btn yt-icon-btn yt-seek10-btn"
+                    onClick={() => {
+                      seekRelative(10);
+                      triggerStamp('10s »', 'right');
+                    }}
+                    title="Forward 10 seconds (L)"
+                    aria-label="Forward 10 seconds"
+                  >
+                    <RotateCw size={17} strokeWidth={2.2} />
+                    <span className="yt-seek10-num">10</span>
+                  </button>
+                  <button
                     className="ctrl-btn yt-icon-btn"
                     onClick={onPrevVideo}
                     title="Previous Video (P)"
@@ -2831,8 +3317,182 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   </span>
                 </div>
 
-                {/* Right cluster: Search & CC removed; every control verified & fully functional! */}
+                {/* Right cluster: Closed Captions (CC) + Bookmarks + Snapshot + Loop + Settings + PiP + Theater + Fullscreen */}
                 <div className="controls-group yt-controls-right yt-icon-nest">
+                  {/* Closed Captions (CC) Toggle + Options Popover */}
+                  <div className="popover-anchor" ref={ccPopoverRef} onClick={(e) => e.stopPropagation()}>
+                    <button
+                      className={`ctrl-btn yt-icon-btn yt-cc-btn ${ccEnabled ? 'yt-active-red is-cc-on' : ''}`}
+                      onClick={() => {
+                        if (!ccEnabled) {
+                          setCcEnabled(true);
+                          triggerOsd('Closed Captions (CC) ON');
+                          if (!activeSubtitleTrack && video?.sourceType !== 'youtube') {
+                            setShowCcMenu(true);
+                          }
+                        } else {
+                          setShowCcMenu((s) => !s);
+                        }
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        toggleClosedCaptions();
+                        setShowCcMenu(false);
+                      }}
+                      title="Closed Captions & Concept Lookup (C)"
+                      aria-label="Closed Captions"
+                      aria-pressed={ccEnabled}
+                    >
+                      <Captions size={19} />
+                    </button>
+
+                    {showCcMenu && (
+                      <div className="speed-popover yt-cc-popover">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                          <span style={{ fontSize: 12, fontWeight: 800, color: '#ffffff' }}>Closed Captions (CC)</span>
+                          <button
+                            type="button"
+                            className={`yt-switch ${ccEnabled ? 'on' : ''}`}
+                            style={{ border: 'none', cursor: 'pointer' }}
+                            onClick={() => {
+                              toggleClosedCaptions();
+                            }}
+                            aria-label="Toggle Closed Captions"
+                          >
+                            <span className="yt-switch-knob" />
+                          </button>
+                        </div>
+
+                        <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 8, lineHeight: 1.4 }}>
+                          Same-language captions with sound cues (like <em>[music]</em>). Click or highlight any word in captions for instant definitions &amp; translation.
+                        </div>
+
+                        {video && video.subtitleTracks.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
+                            <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: '#94a3b8' }}>
+                              Caption Tracks
+                            </span>
+                            {video.subtitleTracks.map((tr) => (
+                              <button
+                                key={tr.id}
+                                type="button"
+                                className="yt-setting-toggle-row"
+                                style={{
+                                  padding: '5px 8px',
+                                  borderRadius: 7,
+                                  background:
+                                    activeSubtitleTrack?.id === tr.id
+                                      ? 'rgba(255, 0, 51, 0.18)'
+                                      : 'rgba(255,255,255,0.05)',
+                                }}
+                                onClick={() => {
+                                  onSelectSubtitleTrack?.(video.id, tr.id);
+                                  setCcEnabled(true);
+                                  setShowCcMenu(false);
+                                }}
+                              >
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {tr.label} ({tr.cues.length})
+                                </span>
+                                {activeSubtitleTrack?.id === tr.id && (
+                                  <span style={{ fontSize: 10, color: '#ff4d6d', fontWeight: 800 }}>ACTIVE</span>
+                                )}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="yt-setting-toggle-list">
+                          <button
+                            type="button"
+                            className="yt-setting-toggle-row"
+                            onClick={() => {
+                              setSoundCuesEnabled((v) => !v);
+                              triggerOsd(!soundCuesEnabled ? 'Sound Cues [music] ON' : 'Sound Cues OFF');
+                            }}
+                          >
+                            <span>Sound Cues ([music], etc.)</span>
+                            <span className={`yt-switch ${soundCuesEnabled ? 'on' : ''}`}>
+                              <span className="yt-switch-knob" />
+                            </span>
+                          </button>
+
+                          {speechRecognitionCtor && video?.sourceType !== 'youtube' && (
+                            <button
+                              type="button"
+                              className="yt-setting-toggle-row"
+                              onClick={() => {
+                                setCcEnabled(true);
+                                setLiveSpeechActive((v) => {
+                                  const next = !v;
+                                  triggerOsd(next ? `Live Speech CC ON (${speechLang})` : 'Live Speech CC OFF');
+                                  return next;
+                                });
+                              }}
+                            >
+                              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                {liveSpeechActive ? <Mic size={13} color="#4ade80" /> : <MicOff size={13} />}
+                                Live Speech CC
+                              </span>
+                              <span className={`yt-switch ${liveSpeechActive ? 'on' : ''}`}>
+                                <span className="yt-switch-knob" />
+                              </span>
+                            </button>
+                          )}
+
+                          {speechRecognitionCtor && liveSpeechActive && (
+                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', padding: '2px 0' }}>
+                              {(
+                                [
+                                  ['en-IN', 'English (IN)'],
+                                  ['hi-IN', 'हिन्दी'],
+                                  ['gu-IN', 'ગુજરાતી'],
+                                  ['en-US', 'English (US)'],
+                                ] as const
+                              ).map(([code, lbl]) => (
+                                <button
+                                  key={code}
+                                  type="button"
+                                  onClick={() => setSpeechLang(code)}
+                                  style={{
+                                    padding: '3px 7px',
+                                    borderRadius: 6,
+                                    border: '1px solid rgba(255,255,255,0.16)',
+                                    background: speechLang === code ? '#ff0033' : 'rgba(255,255,255,0.06)',
+                                    color: '#fff',
+                                    fontSize: 10.5,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {onAddSubtitleTrack && (
+                            <button
+                              type="button"
+                              className="yt-setting-toggle-row"
+                              style={{
+                                marginTop: 4,
+                                padding: '6px 8px',
+                                borderRadius: 7,
+                                background: 'rgba(99,102,241,0.18)',
+                                justifyContent: 'center',
+                                fontWeight: 700,
+                              }}
+                              onClick={() => subtitleFileInputRef.current?.click()}
+                            >
+                              <Upload size={13} /> Load .SRT / .VTT File
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <button
                     className="ctrl-btn yt-icon-btn"
                     onClick={openQuickBookmarkNote}
@@ -2869,9 +3529,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                       aria-label="Playback settings"
                     >
                       <Settings size={18} className={showSpeedMenu ? 'yt-gear-open' : ''} />
-                      {settings.playbackRate !== 1 && (
+                      {(settings.audioEq.silenceSkip && adaptiveState.active) ? (
+                        <span className="yt-speed-badge">{adaptiveState.rate}x</span>
+                      ) : settings.playbackRate !== 1 ? (
                         <span className="yt-speed-badge">{settings.playbackRate}x</span>
-                      )}
+                      ) : null}
                     </button>
                     {showSpeedMenu && (
                       <div className="speed-popover yt-settings-popover">
@@ -2944,22 +3606,32 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                             type="button"
                             className="yt-setting-toggle-row"
                             onClick={() => {
-                              if (video?.sourceType === 'youtube') {
-                                triggerOsd('Silence Skip works on local videos');
-                                return;
-                              }
                               const next = !settings.audioEq.silenceSkip;
+                              adaptiveTrackerRef.current.reset(settings.playbackRate);
+                              if (!next) {
+                                setAdaptiveState((prev) => ({ ...prev, active: false }));
+                                applyPlaybackRate(settings.playbackRate);
+                              }
                               onUpdateSettings((prev) => ({
                                 ...prev,
                                 audioEq: { ...prev.audioEq, enabled: true, silenceSkip: next },
                               }));
-                              triggerOsd(next ? `Smart Silence Skip ON (${settings.audioEq.silenceSpeed}x)` : 'Smart Silence Skip OFF');
+                              triggerOsd(
+                                next
+                                  ? 'Smart Adaptive ON (1.0× dense ↔ 1.4× casual)'
+                                  : 'Smart Adaptive OFF'
+                              );
                             }}
                           >
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <Zap size={13} color="#4ade80" /> Smart Silence Skip
+                            <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
+                              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <Zap size={13} color="#4ade80" /> Smart Adaptive
+                              </span>
+                              <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 500 }}>
+                                Adjust to speech pace (1.0× – 1.4×)
+                              </span>
                             </span>
-                            <span className={`yt-switch ${settings.audioEq.silenceSkip && video?.sourceType !== 'youtube' ? 'on' : ''}`}>
+                            <span className={`yt-switch ${settings.audioEq.silenceSkip ? 'on' : ''}`}>
                               <span className="yt-switch-knob" />
                             </span>
                           </button>
@@ -3014,7 +3686,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   </div>
 
                   <button
-                    className="ctrl-btn yt-icon-btn"
+                    className={`ctrl-btn yt-icon-btn yt-transform-btn ${pipAnimActive ? 'is-pulsing' : ''}`}
                     onClick={togglePiP}
                     title="Miniplayer / Picture-in-Picture (I)"
                     aria-label="Picture in Picture"
@@ -3023,7 +3695,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   </button>
 
                   <button
-                    className={`ctrl-btn yt-icon-btn ${theaterMode && !isFullscreen ? 'yt-active-red' : ''}`}
+                    className={`ctrl-btn yt-icon-btn yt-transform-btn ${theaterMode && !isFullscreen ? 'yt-active-red' : ''} ${theaterAnimActive ? 'is-pulsing' : ''}`}
                     onClick={handleToggleTheater}
                     title={theaterMode ? 'Default View (T)' : 'Theater Mode (T)'}
                     aria-label="Theater mode"

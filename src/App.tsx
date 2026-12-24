@@ -2094,16 +2094,23 @@ export function App() {
           }
           role={view === 'player' ? 'main' : undefined}
         >
-          {view === 'player' && !theaterMode && (
-            <div className={`sp-sidebar-slide-wrap ${showLeftPanel ? 'is-open' : 'is-collapsed'}`}>
+          {view === 'player' && (
+            <div className={`sp-sidebar-slide-wrap ${showLeftPanel && !theaterMode ? 'is-open' : 'is-collapsed'}`}>
               <PlaylistSidebar
                 playlists={state.playlists}
                 activePlaylist={activePlaylist}
                 activeVideoId={activeVideo?.id ?? ''}
-                collapsed={!showLeftPanel}
+                collapsed={theaterMode || !showLeftPanel}
                 mediaCheckDone={mediaCheckDone}
                 onGoHome={() => navigateView('home')}
-                onToggleCollapse={() => setShowLeftPanel((v) => !v)}
+                onToggleCollapse={() => {
+                  if (theaterMode) {
+                    setTheaterMode(false);
+                    setShowLeftPanel(true);
+                  } else {
+                    setShowLeftPanel((v) => !v);
+                  }
+                }}
                 onSelectPlaylist={(plId) => {
                   const pl = state.playlists.find((p) => p.id === plId);
                   if (pl && pl.videos[0]) selectVideo(pl.id, pl.lastVideoId || pl.videos[0].id);
@@ -2194,6 +2201,34 @@ export function App() {
                 playlists: prev.playlists.map((pl) => ({
                   ...pl,
                   videos: pl.videos.map((v) => (v.id === videoId ? { ...v, title: nextTitle } : v)),
+                })),
+              }));
+            }}
+            onAddSubtitleTrack={(videoId, track) => {
+              setState((prev) => ({
+                ...prev,
+                playlists: prev.playlists.map((pl) => ({
+                  ...pl,
+                  videos: pl.videos.map((v) =>
+                    v.id === videoId
+                      ? {
+                          ...v,
+                          subtitleTracks: [...v.subtitleTracks, track],
+                          activeSubtitleId: track.id,
+                        }
+                      : v
+                  ),
+                })),
+              }));
+            }}
+            onSelectSubtitleTrack={(videoId, trackId) => {
+              setState((prev) => ({
+                ...prev,
+                playlists: prev.playlists.map((pl) => ({
+                  ...pl,
+                  videos: pl.videos.map((v) =>
+                    v.id === videoId ? { ...v, activeSubtitleId: trackId } : v
+                  ),
                 })),
               }));
             }}

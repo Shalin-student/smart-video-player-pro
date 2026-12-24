@@ -1120,48 +1120,56 @@ export const PauseRightToolRail: React.FC<{ session: PauseStudySession; open: bo
         </div>
       )}
 
-      <aside className="pause-right-rail" role="toolbar" aria-orientation="vertical" aria-label="Vertical Pause Editing Tools">
+      <aside
+        className="pause-right-rail pause-right-rail-pro"
+        role="toolbar"
+        aria-orientation="vertical"
+        aria-label="Vertical Pause Editing Tools"
+      >
         <button
           type="button"
-          className="pause-rail-resume"
+          className="pause-rail-resume-pro"
           onClick={session.requestResume}
           title="Resume Video (Space / Backspace)"
           aria-label="Resume Video"
         >
-          <Play size={15} fill="currentColor" />
+          <Play size={14} fill="currentColor" />
+          <span>Play</span>
         </button>
 
+        <div className="pause-rail-section-label">Draw</div>
+        {/* Pro 2-Column Paint Tool Grid — easy to click, zero bottom clipping! */}
+        <div className="pause-rail-grid-2">
+          {(
+            [
+              ['pen', Pencil, 'Pen'],
+              ['highlighter', Highlighter, 'Highlighter'],
+              ['text', Type, 'Add Text'],
+              ['arrow', ArrowUpRight, 'Arrow'],
+              ['rect', Square, 'Rectangle'],
+              ['circle', Circle, 'Circle'],
+              ['line', Minus, 'Line'],
+              ['eraser', Eraser, 'Eraser'],
+            ] as const
+          ).map(([id, Icon, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`pause-rail-btn pause-right-tip ${session.tool === id ? 'active' : ''}`}
+              data-tip={label}
+              onClick={() => session.setTool(id)}
+              title={label}
+              aria-label={label}
+            >
+              <Icon size={16} />
+            </button>
+          ))}
+        </div>
+
         <div className="pause-rail-divider" />
 
-        {/* Vertical Paint Tool Stack */}
-        {(
-          [
-            ['pen', Pencil, 'Pen'],
-            ['highlighter', Highlighter, 'Highlighter'],
-            ['text', Type, 'Type Text on Frame'],
-            ['arrow', ArrowUpRight, 'Arrow'],
-            ['rect', Square, 'Rectangle'],
-            ['circle', Circle, 'Circle'],
-            ['line', Minus, 'Line'],
-            ['eraser', Eraser, 'Eraser'],
-          ] as const
-        ).map(([id, Icon, label]) => (
-          <button
-            key={id}
-            type="button"
-            className={`pause-rail-btn ${session.tool === id ? 'active' : ''}`}
-            onClick={() => session.setTool(id)}
-            title={label}
-            aria-label={label}
-          >
-            <Icon size={15} />
-          </button>
-        ))}
-
-        <div className="pause-rail-divider" />
-
-        {/* Compact 2-Column Color Swatches */}
-        <div className="pause-rail-colors">
+        {/* 3x2 Color Swatch Palette + Interactive Brush Size Pill */}
+        <div className="pause-rail-colors-3">
           {COLORS.map((hex) => (
             <button
               key={hex}
@@ -1172,135 +1180,156 @@ export const PauseRightToolRail: React.FC<{ session: PauseStudySession; open: bo
                 session.setColor(hex);
                 if (session.tool === 'eraser' || session.tool === 'crop') session.setTool('pen');
               }}
+              title={`Color ${hex}`}
               aria-label={`Color ${hex}`}
             />
           ))}
         </div>
 
-        {/* Compact Brush Size Cycle Button */}
         <button
           type="button"
-          className="pause-rail-btn"
+          className="pause-rail-size-pill pause-right-tip"
+          data-tip="Cycle Brush Size"
           onClick={() => session.setBrushSize((s) => (s >= 12 ? 2 : s + 3))}
           title={`Brush Size: ${session.brushSize}px (click to cycle)`}
-          style={{ fontSize: 10, fontFamily: 'monospace', fontWeight: 800 }}
         >
-          {session.brushSize}px
+          <span
+            className="pause-size-dot"
+            style={{
+              width: Math.min(12, Math.max(4, session.brushSize)),
+              height: Math.min(12, Math.max(4, session.brushSize)),
+              background: session.color,
+            }}
+          />
+          <span>{session.brushSize}px</span>
         </button>
 
         <div className="pause-rail-divider" />
 
-        <button
-          type="button"
-          className="pause-rail-btn"
-          disabled={session.actions.length === 0}
-          onClick={() => {
-            session.setActions((prev) => {
-              if (prev.length === 0) return prev;
-              session.setRedoStack((r) => [prev[prev.length - 1], ...r]);
-              return prev.slice(0, -1);
-            });
-          }}
-          title="Undo"
-          aria-label="Undo"
-        >
-          <Undo2 size={14} />
-        </button>
-        <button
-          type="button"
-          className="pause-rail-btn"
-          disabled={session.redoStack.length === 0}
-          onClick={() => {
-            session.setRedoStack((prev) => {
-              if (prev.length === 0) return prev;
-              session.setActions((a) => [...a, prev[0]]);
-              return prev.slice(1);
-            });
-          }}
-          title="Redo"
-          aria-label="Redo"
-        >
-          <Redo2 size={14} />
-        </button>
-        <button
-          type="button"
-          className="pause-rail-btn"
-          disabled={session.actions.length === 0}
-          onClick={() => {
-            session.setActions([]);
-            session.setRedoStack([]);
-          }}
-          title="Clear Paint"
-          aria-label="Clear Paint"
-        >
-          <Trash2 size={14} />
-        </button>
+        {/* 3-Column History Controls */}
+        <div className="pause-rail-grid-3">
+          <button
+            type="button"
+            className="pause-rail-btn pause-rail-btn-sm pause-right-tip"
+            data-tip="Undo"
+            disabled={session.actions.length === 0}
+            onClick={() => {
+              session.setActions((prev) => {
+                if (prev.length === 0) return prev;
+                session.setRedoStack((r) => [prev[prev.length - 1], ...r]);
+                return prev.slice(0, -1);
+              });
+            }}
+            title="Undo"
+            aria-label="Undo"
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="pause-rail-btn pause-rail-btn-sm pause-right-tip"
+            data-tip="Redo"
+            disabled={session.redoStack.length === 0}
+            onClick={() => {
+              session.setRedoStack((prev) => {
+                if (prev.length === 0) return prev;
+                session.setActions((a) => [...a, prev[0]]);
+                return prev.slice(1);
+              });
+            }}
+            title="Redo"
+            aria-label="Redo"
+          >
+            <Redo2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="pause-rail-btn pause-rail-btn-sm pause-right-tip"
+            data-tip="Clear All"
+            disabled={session.actions.length === 0}
+            onClick={() => {
+              session.setActions([]);
+              session.setRedoStack([]);
+            }}
+            title="Clear Paint"
+            aria-label="Clear Paint"
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
 
         <div className="pause-rail-divider" />
 
-        {/* Full Shot, Area Crop, Write Note, Calculator & Save PDF */}
-        <button
-          type="button"
-          className="pause-rail-btn"
-          onClick={session.handleFullScreenshot}
-          title="Full Screenshot (Video + Paint)"
-          aria-label="Full Screenshot"
-        >
-          <Camera size={15} />
-        </button>
-        <button
-          type="button"
-          className={`pause-rail-btn ${session.tool === 'crop' ? 'accent' : ''}`}
-          onClick={() => {
-            session.setTool((t) => (t === 'crop' ? 'pen' : 'crop'));
-            session.onNotify('Drag a box over any area to screenshot it!');
-          }}
-          title="Area Crop Screenshot"
-          aria-label="Area Crop Screenshot"
-        >
-          <Crop size={15} />
-        </button>
-        <button
-          type="button"
-          className={`pause-rail-btn ${session.showNoteBox ? 'accent' : ''}`}
-          onClick={() => session.setShowNoteBox((s) => !s)}
-          title="Toggle Write Note Box"
-          aria-label="Toggle Write Note Box"
-        >
-          <StickyNote size={15} />
-        </button>
-        <button
-          type="button"
-          className={`pause-rail-btn ${session.showCalculator ? 'accent' : ''}`}
-          onClick={() => session.setShowCalculator((s) => !s)}
-          title="Toggle Pause-Screen Calculator"
-          aria-label="Toggle Calculator"
-        >
-          <Calculator size={15} />
-        </button>
+        <div className="pause-rail-section-label">Studio</div>
+        {/* 2-Column Capture, Crop, Write Note & Calculator */}
+        <div className="pause-rail-grid-2">
+          <button
+            type="button"
+            className="pause-rail-btn pause-right-tip"
+            data-tip="Full Snapshot"
+            onClick={session.handleFullScreenshot}
+            title="Full Screenshot (Video + Paint)"
+            aria-label="Full Screenshot"
+          >
+            <Camera size={16} />
+          </button>
+          <button
+            type="button"
+            className={`pause-rail-btn pause-right-tip ${session.tool === 'crop' ? 'accent' : ''}`}
+            data-tip="Area Crop"
+            onClick={() => {
+              session.setTool((t) => (t === 'crop' ? 'pen' : 'crop'));
+              session.onNotify('Drag a box over any area to screenshot it!');
+            }}
+            title="Area Crop Screenshot"
+            aria-label="Area Crop Screenshot"
+          >
+            <Crop size={16} />
+          </button>
+          <button
+            type="button"
+            className={`pause-rail-btn pause-right-tip ${session.showNoteBox ? 'accent' : ''}`}
+            data-tip="Write Note"
+            onClick={() => session.setShowNoteBox((s) => !s)}
+            title="Toggle Write Note Box"
+            aria-label="Toggle Write Note Box"
+          >
+            <StickyNote size={16} />
+          </button>
+          <button
+            type="button"
+            className={`pause-rail-btn pause-right-tip ${session.showCalculator ? 'accent' : ''}`}
+            data-tip="Calculator"
+            onClick={() => session.setShowCalculator((s) => !s)}
+            title="Toggle Pause-Screen Calculator"
+            aria-label="Toggle Calculator"
+          >
+            <Calculator size={16} />
+          </button>
+        </div>
 
         {session.hasUnsavedWork() && (
           <button
             type="button"
-            className="pause-rail-save"
+            className="pause-rail-save-pro"
             onClick={session.handleSaveToQueueAndResume}
             title="Save screenshot & notes to PDF Queue and Resume"
             aria-label="Save to PDF Queue"
           >
-            <Check size={15} strokeWidth={2.8} />
+            <Check size={14} strokeWidth={2.8} />
+            <span>Save</span>
           </button>
         )}
         {session.queuedCount > 0 && (
           <button
             type="button"
-            className="pause-rail-btn accent"
-            style={{ position: 'relative' }}
+            className="pause-rail-export-pro"
             onClick={session.handleExportCombinedNow}
             title={`Download 1 Combined PDF (${session.queuedCount} queued page${session.queuedCount === 1 ? '' : 's'})`}
             aria-label={`Export 1 Combined PDF (${session.queuedCount} pages)`}
           >
-            <FileDown size={15} />
-            <span className="pause-rail-badge">{session.queuedCount}</span>
+            <FileDown size={14} />
+            <span>PDF ({session.queuedCount})</span>
           </button>
         )}
       </aside>

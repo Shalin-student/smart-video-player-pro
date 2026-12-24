@@ -19,7 +19,8 @@ export class VideoAudioEngine {
   private analyser: AnalyserNode | null = null;
   private connectedEl: HTMLVideoElement | null = null;
   private timeData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(2048 * 4));
-  private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(64));
+  private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
+  private prevFreqData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
 
   public attach(video: HTMLVideoElement): boolean {
     if (this.connectedEl === video && this.ctx) {
@@ -57,9 +58,10 @@ export class VideoAudioEngine {
         this.gainNode.gain.value = 1;
 
         this.analyser = this.ctx.createAnalyser();
-        this.analyser.fftSize = 128;
-        this.analyser.smoothingTimeConstant = 0.78;
+        this.analyser.fftSize = 2048;
+        this.analyser.smoothingTimeConstant = 0.72;
         this.freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+        this.prevFreqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
         this.timeData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
 
         let node: AudioNode = this.source;
@@ -104,6 +106,54 @@ export class VideoAudioEngine {
       sum += this.timeData[i] * this.timeData[i];
     }
     return Math.sqrt(sum / this.timeData.length);
+  }
+
+  /**
+   * Computes real-time speech-band energy (300Hz–3400Hz), syllable spectral flux,
+   * and a music-vs-speech heuristic for Smart Adaptive Pace and live [music] CC sound cues.
+   */
+  public getSpeechMetrics(): {
+    rms: number;
+    speechEnergy: number;
+    spectralFlux: number;
+    isMusicLike: boolean;
+  } {
+    if (!this.analyser || !this.ctx) {
+      return { rms: 0, speechEnergy: 0, spectralFlux: 0, isMusicLike: false };
+    }
+    const rms = this.getRmsLevel();
+    this.analyser.getByteFrequencyData(this.freqData);
+
+    const sampleRate = this.ctx.sampleRate || 44100;
+    const binHz = sampleRate / this.analyser.fftSize;
+    const lowBin = Math.max(1, Math.floor(300 / binHz));
+    const highBin = Math.min(this.freqData.length - 1, Math.ceil(3400 / binHz));
+    const bassEnd = Math.max(1, Math.floor(240 / binHz));
+
+    let speechSum = 0;
+    let fluxSum = 0;
+    let bassSum = 0;
+    for (let i = 1; i < bassEnd; i++) {
+      bassSum += this.freqData[i] / 255;
+    }
+    for (let i = lowBin; i <= highBin; i++) {
+      const cur = this.freqData[i] / 255;
+      const prev = this.prevFreqData[i] / 255;
+      speechSum += cur;
+      const diff = cur - prev;
+      if (diff > 0) fluxSum += diff;
+    }
+    this.prevFreqData.set(this.freqData);
+
+    const speechCount = Math.max(1, highBin - lowBin + 1);
+    const speechEnergy = speechSum / speechCount;
+    const spectralFlux = fluxSum / speechCount;
+    const bassEnergy = bassSum / Math.max(1, bassEnd - 1);
+
+    // Music tends to have steady low-end bass + sustained harmonic energy with lower transient speech flux
+    const isMusicLike = rms > 0.03 && bassEnergy > 0.28 && spectralFlux < 0.065;
+
+    return { rms, speechEnergy, spectralFlux, isMusicLike };
   }
 
   public getSpectrumBars(count = 16): number[] {
