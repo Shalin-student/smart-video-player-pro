@@ -46,7 +46,7 @@ const COMPARISON_ROWS = [
   ['Navigation & Mini-Player', 'Stuck on / route; playback dies when visiting Analytics', 'URL Hash Deep-Linking + Floating Persistent Mini-Player across all views'],
   ['Subtitle Auto-Matching', 'Must manually load .srt/.vtt inside player', 'Auto-pairs matching .srt/.vtt files + Floating In-Video Search + Full Transcript'],
   ['Audio Engine', 'Basic HTML5 volume slider', 'Web Audio 5-Band EQ, 300% Volume Boost, Mono fix & Live Spectrum'],
-  ['Adaptive Speed & Ergonomics', 'Smart Adaptive toggle + Hold Space 2x', 'Hold Space 2x + Real Web Audio RMS Silence Skipper + 0.25x–4.0x fine slider'],
+  ['Adaptive Speed & Ergonomics', 'Smart Adaptive toggle + Hold Space 2x', 'Hold Space 2x + Smart Adaptive Speech Pace (1.0×–2.0×) + 0.25×–4.0× fine slider'],
   ['Timeline & Looping', 'Basic scrub bar, no A-B repeat', 'Live frame hover thumbnails + A-B loop + bookmark/chapter pins'],
   ['Video Filters & Transform', 'Not available', 'Brightness, Contrast, Saturation, Night Study, Whiteboard+, Zoom, Rotate, Mirror'],
   ['Bookmarks & Notes', 'Text bookmarks only (0:00 bug)', 'Auto frame thumbnails, bookmark-to-bookmark loop, Markdown export & PNG Snapshot'],

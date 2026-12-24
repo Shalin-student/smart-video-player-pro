@@ -1,10 +1,23 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, BookmarkPlus, Globe, Loader2, Sparkles, Volume2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  BookmarkPlus,
+  Check,
+  Copy,
+  Globe,
+  Loader2,
+  Search,
+  Sparkles,
+  Volume2,
+  X,
+} from 'lucide-react';
 import {
   ConceptEntry,
   LookupLang,
   lookupConcept,
   normalizeLookupTerm,
+  searchGlossary,
+  speakConceptTerm,
   tokenizeCaptionLine,
 } from '../lib/conceptLookup';
 import { SubtitleStyle } from '../types/player';
@@ -16,6 +29,9 @@ interface CaptionOverlayProps {
   soundCue?: string | null;
   /** True when user turned CC on, no .srt exists, and live speech is idle */
   emptyHint?: boolean;
+  /** Optional external term triggered from CC popover Quick Lookup search */
+  externalLookupTerm?: string | null;
+  onExternalLookupConsumed?: () => void;
   styleConfig: SubtitleStyle;
   lookupLang: LookupLang;
   onChangeLookupLang: (lang: LookupLang) => void;
@@ -26,12 +42,15 @@ interface CaptionOverlayProps {
   onToggleLiveSpeech?: () => void;
   liveSpeechActive?: boolean;
   liveSpeechSupported?: boolean;
+  isYouTube?: boolean;
 }
 
 export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
   text,
   soundCue,
   emptyHint,
+  externalLookupTerm,
+  onExternalLookupConsumed,
   styleConfig,
   lookupLang,
   onChangeLookupLang,
@@ -42,13 +61,20 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
   onToggleLiveSpeech,
   liveSpeechActive,
   liveSpeechSupported,
+  isYouTube = false,
 }) => {
   const [activeTerm, setActiveTerm] = useState<string | null>(null);
   const [entry, setEntry] = useState<ConceptEntry | null>(null);
   const [loading, setLoading] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [copiedNotice, setCopiedNotice] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState('');
   const pausedByLookupRef = useRef(false);
   const popupRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  const suggestions = useMemo(() => searchGlossary(searchText, 6), [searchText]);
 
   const openLookup = useCallback(
     async (rawTerm: string, langOverride?: LookupLang) => {
@@ -59,8 +85,11 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
         pausedByLookupRef.current = true;
         onPauseForLookup();
       }
+      setSearchOpen(false);
+      setSearchText('');
       setActiveTerm(clean);
       setSavedNotice(false);
+      setCopiedNotice(false);
       setLoading(true);
       const res = await lookupConcept(clean, targetLang);
       setEntry(res);
@@ -69,12 +98,21 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
     [lookupLang, onPauseForLookup]
   );
 
+  // Trigger lookup from external CC Quick Search bar (works on YouTube & local without .SRT too!)
+  useEffect(() => {
+    if (!externalLookupTerm) return;
+    void openLookup(externalLookupTerm);
+    onExternalLookupConsumed?.();
+  }, [externalLookupTerm, openLookup, onExternalLookupConsumed]);
+
   const closeLookup = useCallback(
     (resume = true) => {
       setActiveTerm(null);
       setEntry(null);
       setLoading(false);
       setSavedNotice(false);
+      setCopiedNotice(false);
+      setSearchOpen(false);
       if (resume && pausedByLookupRef.current) {
         pausedByLookupRef.current = false;
         onResumeAfterLookup();
@@ -102,7 +140,7 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
 
   // Escape closes the definition popup cleanly
   useEffect(() => {
-    if (!activeTerm) return;
+    if (!activeTerm && !searchOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -112,7 +150,13 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [activeTerm, closeLookup]);
+  }, [activeTerm, searchOpen, closeLookup]);
+
+  useEffect(() => {
+    if (searchOpen) {
+      window.setTimeout(() => searchInputRef.current?.focus(), 30);
+    }
+  }, [searchOpen]);
 
   // Support highlighting a multi-word technical phrase inside captions
   const handleCaptionMouseUp = () => {
@@ -123,6 +167,23 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
     }
   };
 
+  const handleCopyEntry = async () => {
+    if (!entry) return;
+    const pieces = [
+      `${entry.term} (${entry.partOfSpeech}): ${entry.definition}`,
+      entry.example ? `Formula / Example: ${entry.example}` : '',
+      lookupLang === 'hi' && entry.hindi ? `हिन्दी: ${entry.hindi}` : '',
+      lookupLang === 'gu' && entry.gujarati ? `ગુજરાતી: ${entry.gujarati}` : '',
+    ].filter(Boolean);
+    try {
+      await navigator.clipboard.writeText(pieces.join('\n'));
+      setCopiedNotice(true);
+      window.setTimeout(() => setCopiedNotice(false), 1800);
+    } catch {
+      // ignore clipboard restrictions
+    }
+  };
+
   const lines = text ? text.split('\n').filter((l) => l.trim().length > 0) : [];
   const hasVisibleCaption = lines.length > 0 || Boolean(soundCue);
 
@@ -130,9 +191,61 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
     <div
       className="cc-stage-anchor"
       style={{ bottom: `${Math.max(76, styleConfig.bottomOffset + 22)}px` }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
+      {/* Inline Quick Concept Search Bar (works on YouTube & Local videos even without .SRT!) */}
+      {searchOpen && !activeTerm && (
+        <div className="cc-lookup-card cc-quick-search-card" role="dialog" aria-label="Quick Concept Lookup">
+          <div className="cc-lookup-head" style={{ marginBottom: 6 }}>
+            <span className="cc-lookup-badge">
+              <Search size={11} /> Quick Concept Lookup (100+ Offline Terms + Web)
+            </span>
+            <button
+              type="button"
+              className="cc-lookup-close"
+              onClick={() => closeLookup(true)}
+              aria-label="Close concept search"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (searchText.trim().length >= 2) void openLookup(searchText);
+            }}
+            style={{ display: 'flex', gap: 6, marginBottom: 8 }}
+          >
+            <input
+              ref={searchInputRef}
+              className="cc-search-input"
+              placeholder="Type any word or concept (e.g. trigonometry, syllogism, article)..."
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+            />
+            <button type="submit" className="cc-lookup-action primary">
+              Lookup
+            </button>
+          </form>
+          <div className="cc-suggestion-chips">
+            {suggestions.map((s) => (
+              <button
+                key={s.term}
+                type="button"
+                className="cc-suggest-chip"
+                onClick={() => void openLookup(s.term)}
+              >
+                <span>{s.term}</span>
+                <small>{s.pos}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Instant Definition & Concept Lookup Card */}
       {activeTerm && (
         <div
@@ -150,15 +263,39 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
               {entry?.phonetic && <span className="cc-lookup-phonetic">{entry.phonetic}</span>}
               {entry?.partOfSpeech && <span className="cc-lookup-pos">{entry.partOfSpeech}</span>}
             </div>
-            <button
-              type="button"
-              className="cc-lookup-close"
-              onClick={() => closeLookup(true)}
-              title="Close & Resume (Esc)"
-              aria-label="Close definition popup"
-            >
-              <X size={14} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <button
+                type="button"
+                className="cc-lookup-close"
+                onClick={() => speakConceptTerm(entry?.term || activeTerm, 'en')}
+                title="Listen pronunciation"
+                aria-label="Pronounce term"
+              >
+                <Volume2 size={13} />
+              </button>
+              <button
+                type="button"
+                className="cc-lookup-close"
+                onClick={() => {
+                  setActiveTerm(null);
+                  setEntry(null);
+                  setSearchOpen(true);
+                }}
+                title="Search another term"
+                aria-label="Search another concept"
+              >
+                <Search size={13} />
+              </button>
+              <button
+                type="button"
+                className="cc-lookup-close"
+                onClick={() => closeLookup(true)}
+                title="Close & Resume (Esc)"
+                aria-label="Close definition popup"
+              >
+                <X size={14} />
+              </button>
+            </div>
           </div>
 
           <div className="cc-lookup-langs" role="tablist" aria-label="Translation language">
@@ -190,17 +327,32 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
             ) : entry ? (
               <>
                 <p className="cc-lookup-def">{entry.definition}</p>
-                {entry.example && <div className="cc-lookup-example">Example / Formula: {entry.example}</div>}
+                {entry.example && <div className="cc-lookup-example">Formula / Example: {entry.example}</div>}
                 {lookupLang === 'hi' && (
                   <div className="cc-lookup-translation">
                     <strong>हिन्दी:</strong>{' '}
-                    {loading && !entry.hindi ? 'Translating…' : entry.hindi || 'Translation unavailable offline.'}
+                    {loading && !entry.hindi ? 'अनुवाद लोड हो रहा है…' : entry.hindi || 'ऑफ़लाइन अनुवाद उपलब्ध नहीं है।'}
                   </div>
                 )}
                 {lookupLang === 'gu' && (
                   <div className="cc-lookup-translation">
                     <strong>ગુજરાતી:</strong>{' '}
                     {loading && !entry.gujarati ? 'અનુવાદ લોડ થાય છે…' : entry.gujarati || 'ઓફલાઇન અનુવાદ ઉપલબ્ધ નથી.'}
+                  </div>
+                )}
+                {entry.related && entry.related.length > 0 && (
+                  <div className="cc-related-row">
+                    <span>Related:</span>
+                    {entry.related.map((rel) => (
+                      <button
+                        key={rel}
+                        type="button"
+                        className="cc-related-chip"
+                        onClick={() => void openLookup(rel)}
+                      >
+                        {rel}
+                      </button>
+                    ))}
                   </div>
                 )}
               </>
@@ -218,7 +370,18 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
                     ? 'Concept Summary'
                     : 'Quick Lookup'}
             </span>
-            <div style={{ display: 'flex', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 5 }}>
+              {entry && (
+                <button
+                  type="button"
+                  className="cc-lookup-action"
+                  onClick={() => void handleCopyEntry()}
+                  title="Copy definition"
+                >
+                  {copiedNotice ? <Check size={12} /> : <Copy size={12} />}
+                  {copiedNotice ? 'Copied' : 'Copy'}
+                </button>
+              )}
               {entry && (
                 <button
                   type="button"
@@ -303,19 +466,33 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
         </div>
       ) : emptyHint ? (
         <div className="cc-empty-hint-pill">
-          <span>CC Active · Click words for instant lookup</span>
-          {onImportSubtitleClick && (
+          <span>{isYouTube ? 'CC On · YouTube Captions' : 'CC On · Click any word to lookup'}</span>
+          <button
+            type="button"
+            className="cc-hint-btn"
+            onClick={() => {
+              if (!pausedByLookupRef.current) {
+                pausedByLookupRef.current = true;
+                onPauseForLookup();
+              }
+              setSearchOpen(true);
+            }}
+          >
+            <Search size={11} style={{ verticalAlign: 'middle', marginRight: 3 }} />
+            Lookup Concept
+          </button>
+          {!isYouTube && onImportSubtitleClick && (
             <button type="button" className="cc-hint-btn" onClick={onImportSubtitleClick}>
               Load .SRT / .VTT
             </button>
           )}
-          {liveSpeechSupported && onToggleLiveSpeech && (
+          {!isYouTube && liveSpeechSupported && onToggleLiveSpeech && (
             <button
               type="button"
               className={`cc-hint-btn ${liveSpeechActive ? 'active' : ''}`}
               onClick={onToggleLiveSpeech}
             >
-              {liveSpeechActive ? '● Live Speech ON' : 'Live Speech CC'}
+              {liveSpeechActive ? '● Listening…' : 'Live Speech CC'}
             </button>
           )}
         </div>

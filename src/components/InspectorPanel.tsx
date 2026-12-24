@@ -567,7 +567,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <Zap size={13} color="var(--teal)" /> Smart Adaptive
                     </span>
                     <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                      Adjust to speech pace (1.0× dense ↔ 1.4× casual)
+                      Adjust to speech pace (1.0× dense ↔ 2.0× casual)
                     </span>
                   </span>
                   <input

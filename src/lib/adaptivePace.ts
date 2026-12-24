@@ -22,12 +22,18 @@ export interface AdaptivePaceSnapshot {
 
 /**
  * YouTube IFrame API only honors discrete playback rates returned by `getAvailablePlaybackRates()`.
- * Snapping ensures speeds like 1.4x or 2.05x never get silently ignored by YouTube.
+ * IMPORTANT: Before playback buffers (or on live-archive VODs), YouTube often returns `[1]`
+ * temporarily. We only trust `availableRates` when it has >= 2 distinct rates; otherwise we
+ * fall back to YouTube's standard discrete speed ladder so speeds like 1.5x or 2x never get trapped at 1x.
  */
 export function snapYouTubePlaybackRate(rate: number, availableRates?: number[]): number {
+  const validAvailable =
+    availableRates && availableRates.length >= 2
+      ? availableRates.filter((r) => Number.isFinite(r) && r > 0)
+      : [];
   const allowed =
-    availableRates && availableRates.length > 0
-      ? availableRates
+    validAvailable.length >= 2
+      ? validAvailable
       : [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
   const clamped = Math.max(allowed[0], Math.min(allowed[allowed.length - 1], rate));
   let best = allowed[0];
@@ -63,10 +69,11 @@ export function analyzeCueDensity(cue: SubtitleCue | null): { wps: number; techn
  *
  * Behavior:
  * - Fast or dense technical explanation -> slows down smoothly to 1.0x
- * - Standard steady teaching pace -> 1.2x
- * - Relaxed conversation, slow delivery, or short pauses -> speeds up smoothly to 1.4x
+ * - Standard steady teaching pace -> 1.4x
+ * - Relaxed conversation, slow delivery, or short pauses -> speeds up smoothly up to 2.0x
  *
- * Uses a rolling 2.5s window + 1.6s minimum dwell time so speed and UI NEVER flicker every second.
+ * Uses a rolling 2.6s window + 700ms confirmation debounce + 1.6s minimum dwell time
+ * so speed and UI NEVER flicker every second.
  */
 export class AdaptivePaceTracker {
   private windowSamples: { t: number; onset: boolean; speech: number; flux: number }[] = [];
@@ -173,22 +180,23 @@ export class AdaptivePaceTracker {
     }
 
     const targetRate =
-      this.currentZone === 'dense' ? 1.0 : this.currentZone === 'normal' ? 1.2 : 1.4;
+      this.currentZone === 'dense' ? 1.0 : this.currentZone === 'normal' ? 1.4 : 2.0;
 
-    // Smooth step towards target rate (0.05x per call) so pitch & audio feel natural
+    // Smooth step towards target rate (faster safe deceleration -0.15x on dense topics, smooth +0.10x ramp up to 2.0x)
     const diff = targetRate - this.currentRate;
-    if (Math.abs(diff) <= 0.05) {
+    const step = diff < 0 ? 0.15 : 0.1;
+    if (Math.abs(diff) <= step) {
       this.currentRate = targetRate;
     } else {
-      this.currentRate = Math.round((this.currentRate + Math.sign(diff) * 0.05) * 20) / 20;
+      this.currentRate = Math.round((this.currentRate + Math.sign(diff) * step) * 20) / 20;
     }
 
     const label =
       this.currentZone === 'dense'
         ? 'Dense / Fast · 1.0×'
         : this.currentZone === 'normal'
-          ? 'Steady · 1.2×'
-          : 'Casual · 1.4×';
+          ? 'Steady · 1.4×'
+          : 'Casual · 2.0×';
 
     return {
       targetRate: this.currentRate,

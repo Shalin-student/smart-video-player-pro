@@ -34,6 +34,7 @@ interface YTGlobal {
       events?: {
         onReady?: (e: { target: YTPlayerInstance }) => void;
         onStateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
+        onPlaybackRateChange?: (e: { data: number; target: YTPlayerInstance }) => void;
         onError?: (e: { data: number; target: YTPlayerInstance }) => void;
       };
     }
@@ -56,7 +57,10 @@ export function loadYouTubeIframeApi(): Promise<YTGlobal | null> {
   if (apiPromise) return apiPromise;
 
   apiPromise = new Promise<YTGlobal | null>((resolve) => {
-    const timeout = window.setTimeout(() => resolve(null), 6500);
+    const timeout = window.setTimeout(() => {
+      apiPromise = null;
+      resolve(null);
+    }, 6500);
     const prevReady = win.onYouTubeIframeAPIReady;
     win.onYouTubeIframeAPIReady = () => {
       window.clearTimeout(timeout);
@@ -71,6 +75,7 @@ export function loadYouTubeIframeApi(): Promise<YTGlobal | null> {
       script.async = true;
       script.onerror = () => {
         window.clearTimeout(timeout);
+        apiPromise = null;
         resolve(null);
       };
       document.head.appendChild(script);

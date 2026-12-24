@@ -21,6 +21,7 @@ import {
   Repeat1,
   RotateCcw,
   RotateCw,
+  Search,
   Settings,
   SkipBack,
   SkipForward,
@@ -263,6 +264,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ytHostRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+  const ytReadyRef = useRef<boolean>(false);
+  const ytFallbackIframeRef = useRef<HTMLIFrameElement | null>(null);
+  const desiredRateRef = useRef<number>(settings.playbackRate);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -297,8 +301,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const [liveSoundCue, setLiveSoundCue] = useState<string | null>(null);
   const [liveSpeechActive, setLiveSpeechActive] = useState(false);
   const [liveSpeechText, setLiveSpeechText] = useState<string | null>(null);
+  const [liveSpeechError, setLiveSpeechError] = useState<string | null>(null);
   const [speechLang, setSpeechLang] = useState<'en-IN' | 'hi-IN' | 'gu-IN' | 'en-US'>('en-IN');
   const [lookupLang, setLookupLang] = useState<LookupLang>('en');
+  const [quickLookupInput, setQuickLookupInput] = useState('');
+  const [externalLookupTerm, setExternalLookupTerm] = useState<string | null>(null);
   const [embeddedCueText, setEmbeddedCueText] = useState<string | null>(null);
   const ccPopoverRef = useRef<HTMLDivElement | null>(null);
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -342,7 +349,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     rate: number;
     zone: AdaptivePaceZone;
     label: string;
-  }>({ active: false, rate: 1, zone: 'normal', label: 'Steady · 1.2×' });
+  }>({ active: false, rate: 1, zone: 'normal', label: 'Steady · 1.4×' });
   const adaptiveTrackerRef = useRef<AdaptivePaceTracker>(new AdaptivePaceTracker());
   const activeCueRef = useRef<{ id: string; start: number; end: number; text: string } | null>(null);
   const [isHold2x, setIsHold2x] = useState(false);
@@ -398,11 +405,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     setControlsVisible(true);
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     hideTimerRef.current = window.setTimeout(() => {
-      if (isPlayingRef.current && !showSpeedMenu && !quickNoteOverlay) {
+      if (isPlayingRef.current && !showSpeedMenu && !showCcMenu && !quickNoteOverlay) {
         setControlsVisible(false);
       }
-    }, 2200);
-  }, [showSpeedMenu, quickNoteOverlay]);
+    }, 2400);
+  }, [showSpeedMenu, showCcMenu, quickNoteOverlay]);
 
   useEffect(() => {
     if (isPlaying) {
@@ -438,6 +445,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
   // Mount real YouTube IFrame Player API when playing YouTube sources (falls back cleanly if offline)
   useEffect(() => {
+    ytReadyRef.current = false;
     if (!video || video.sourceType !== 'youtube' || !video.youtubeId) {
       ytPlayerRef.current?.destroy();
       ytPlayerRef.current = null;
@@ -479,6 +487,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           onReady: (ev) => {
             if (disposed) return;
             ytPlayerRef.current = ev.target;
+            ytReadyRef.current = true;
             const iframe = ev.target.getIframe?.();
             if (iframe) {
               iframe.style.width = '100%';
@@ -494,7 +503,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             const dur = ev.target.getDuration();
             if (dur > 0) setDuration(dur);
             const ytRate = snapYouTubePlaybackRate(
-              latestSettingsRef.current.playbackRate,
+              desiredRateRef.current,
               ev.target.getAvailablePlaybackRates?.()
             );
             ev.target.setPlaybackRate(ytRate);
@@ -507,12 +516,27 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             }
             let tickCount = 0;
             pollId = window.setInterval(() => {
-              if (!ytPlayerRef.current) return;
+              if (!ytPlayerRef.current || !ytReadyRef.current) return;
               tickCount += 1;
               const t = ytPlayerRef.current.getCurrentTime() || 0;
               const d = ytPlayerRef.current.getDuration() || video.duration || 0;
               const playing = ytPlayerRef.current.getPlayerState() === YT.PlayerState.PLAYING;
               const loadedFrac = ytPlayerRef.current.getVideoLoadedFraction?.() ?? 0;
+              // Guard against YouTube silently resetting playbackRate back to 1x after start/seek/quality switch
+              if (playing && !latestSettingsRef.current.audioEq.silenceSkip) {
+                try {
+                  const wantYt = snapYouTubePlaybackRate(
+                    desiredRateRef.current,
+                    ytPlayerRef.current.getAvailablePlaybackRates?.()
+                  );
+                  const actualYt = ytPlayerRef.current.getPlaybackRate?.();
+                  if (typeof actualYt === 'number' && Math.abs(actualYt - wantYt) > 0.01) {
+                    ytPlayerRef.current.setPlaybackRate(wantYt);
+                  }
+                } catch {
+                  // ignore transient iframe errors
+                }
+              }
               setCurrentTime(t);
               if (d > 0) {
                 setDuration(d);
@@ -521,7 +545,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               setIsPlaying(playing);
               latestOnTimeExtRef.current(t, d, playing);
               if (playing && tickCount % 4 === 0) {
-                latestOnProgressRef.current(video.id, t, d, 1, latestSettingsRef.current.playbackRate);
+                latestOnProgressRef.current(video.id, t, d, 1, desiredRateRef.current);
               }
             }, 250);
           },
@@ -531,7 +555,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               try {
                 const desired = latestSettingsRef.current.audioEq.silenceSkip
                   ? adaptiveTrackerRef.current.update(Date.now(), null, activeCueRef.current).targetRate
-                  : latestSettingsRef.current.playbackRate;
+                  : desiredRateRef.current;
                 ev.target.setPlaybackRate(
                   snapYouTubePlaybackRate(desired, ev.target.getAvailablePlaybackRates?.())
                 );
@@ -568,6 +592,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
     return () => {
       disposed = true;
+      ytReadyRef.current = false;
       if (pollId) window.clearInterval(pollId);
       try {
         ytPlayerRef.current?.destroy();
@@ -666,9 +691,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     [captureFrameDataUrl, currentTime, triggerOsd, video]
   );
 
-  // Helper to apply playback rate reliably (sets defaultPlaybackRate + preservesPitch + YouTube rate snap)
+  // Helper to apply playback rate reliably (sets desiredRateRef + defaultPlaybackRate + preservesPitch + YouTube rate snap/fallback)
   const applyPlaybackRate = useCallback((rate: number) => {
     const clamped = Math.max(0.25, Math.min(4, Math.round(rate * 20) / 20));
+    desiredRateRef.current = clamped;
     const el = videoRef.current;
     if (el) {
       el.defaultPlaybackRate = clamped;
@@ -677,12 +703,22 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         (el as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
       }
     }
-    if (ytPlayerRef.current) {
+    if (ytPlayerRef.current && ytReadyRef.current) {
       try {
         const ytRate = snapYouTubePlaybackRate(clamped, ytPlayerRef.current.getAvailablePlaybackRates?.());
         ytPlayerRef.current.setPlaybackRate(ytRate);
       } catch {
         // ignore if YT iframe not ready yet
+      }
+    } else if (ytFallbackIframeRef.current?.contentWindow) {
+      try {
+        const ytRate = snapYouTubePlaybackRate(clamped);
+        ytFallbackIframeRef.current.contentWindow.postMessage(
+          JSON.stringify({ event: 'command', func: 'setPlaybackRate', args: [ytRate] }),
+          '*'
+        );
+      } catch {
+        // ignore
       }
     }
   }, []);
@@ -713,9 +749,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         audioEngineRef.current?.applySettings(settings.audioEq);
       }
     }
-    if (ytPlayerRef.current) {
+    if (ytPlayerRef.current && ytReadyRef.current) {
       try {
         if (!settings.audioEq.silenceSkip && !isHold2x) {
+          desiredRateRef.current = settings.playbackRate;
           const ytRate = snapYouTubePlaybackRate(
             settings.playbackRate,
             ytPlayerRef.current.getAvailablePlaybackRates?.()
@@ -768,7 +805,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     const el = videoRef.current;
     setIsPlaying(false);
     adaptiveTrackerRef.current.reset(settings.playbackRate);
-    setAdaptiveState({ active: false, rate: settings.playbackRate, zone: 'normal', label: 'Steady · 1.2×' });
+    desiredRateRef.current = settings.playbackRate;
+    setAdaptiveState({ active: false, rate: settings.playbackRate, zone: 'normal', label: 'Steady · 1.4×' });
     setLiveSoundCue(null);
     setEmbeddedCueText(null);
     if (video?.subtitleTracks?.length) {
@@ -925,7 +963,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if (transcript) setLiveSpeechText(transcript);
     };
     rec.onerror = () => {
-      if (!stopped) setLiveSpeechActive(false);
+      if (!stopped) {
+        setLiveSpeechActive(false);
+        setLiveSpeechError('Live Speech CC needs microphone access (or use Load .SRT / .VTT).');
+      }
     };
     rec.onend = () => {
       if (!stopped) {
@@ -937,10 +978,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       }
     };
     try {
+      setLiveSpeechError(null);
       rec.start();
       speechRecRef.current = rec;
     } catch {
       setLiveSpeechActive(false);
+      setLiveSpeechError('Could not start Live Speech recognition in this browser.');
     }
     return () => {
       stopped = true;
@@ -1095,7 +1138,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         setLiveSoundCue((prev) => (prev !== null ? null : prev));
       }
 
-      // Smart Adaptive Pace Engine (Adjust to speech pace: 1.0x fast/dense <-> 1.4x casual/relaxed, zero flicker!)
+      // Smart Adaptive Pace Engine (Adjust to speech pace: 1.0x fast/dense <-> 2.0x casual/relaxed, zero flicker!)
       if (
         !el.paused &&
         !isHold2x &&
@@ -1104,6 +1147,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         settings.audioEq.silenceSkip
       ) {
         const snap = adaptiveTrackerRef.current.update(now, metrics, activeCueRef.current);
+        desiredRateRef.current = snap.targetRate;
         if (Math.abs(el.playbackRate - snap.targetRate) >= 0.02) {
           el.defaultPlaybackRate = snap.targetRate;
           el.playbackRate = snap.targetRate;
@@ -1585,36 +1629,43 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
   const changeSpeed = useCallback(
     (nextRate: number) => {
-      const clamped = Math.max(0.25, Math.min(4, Math.round(nextRate * 20) / 20));
+      const isYt = video?.sourceType === 'youtube';
+      const rawClamped = Math.max(0.25, Math.min(4, Math.round(nextRate * 20) / 20));
+      const effectiveRate = isYt
+        ? snapYouTubePlaybackRate(
+            Math.min(2, rawClamped),
+            ytPlayerRef.current?.getAvailablePlaybackRates?.()
+          )
+        : rawClamped;
+
       // Explicit speed selection always cancels temporary hold-2x & Smart Adaptive override
       if (spaceHeldActiveRef.current) {
         spaceHeldActiveRef.current = false;
         setIsHold2x(false);
       }
-      adaptiveTrackerRef.current.reset(clamped);
-      setAdaptiveState((prev) => (prev.active ? { ...prev, active: false, rate: clamped } : prev));
-      applyPlaybackRate(clamped);
+      adaptiveTrackerRef.current.reset(effectiveRate);
+      setAdaptiveState((prev) => (prev.active ? { ...prev, active: false, rate: effectiveRate } : prev));
+      applyPlaybackRate(effectiveRate);
       onUpdateSettings((prev) => ({
         ...prev,
-        playbackRate: clamped,
+        playbackRate: effectiveRate,
         audioEq: prev.audioEq.silenceSkip
           ? { ...prev.audioEq, silenceSkip: false }
           : prev.audioEq,
       }));
-      if (ytPlayerRef.current) {
-        const ytRate = snapYouTubePlaybackRate(clamped, ytPlayerRef.current.getAvailablePlaybackRates?.());
-        if (clamped > 2) {
-          triggerOsd(`YouTube max speed is 2x`);
-        } else if (Math.abs(ytRate - clamped) > 0.01) {
-          triggerOsd(`Speed ${ytRate}x (YouTube step)`);
+      if (isYt) {
+        if (rawClamped > 2) {
+          triggerOsd('YouTube caps speed at 2× (use local video for up to 4×)');
+        } else if (Math.abs(effectiveRate - rawClamped) > 0.01) {
+          triggerOsd(`Speed ${effectiveRate}× (YouTube step)`);
         } else {
-          triggerOsd(`Speed ${clamped.toFixed(2).replace(/\.00$/, '')}x`);
+          triggerOsd(`Speed ${effectiveRate}×`);
         }
       } else {
-        triggerOsd(`Speed ${clamped.toFixed(2).replace(/\.00$/, '')}x`);
+        triggerOsd(`Speed ${effectiveRate.toFixed(2).replace(/\.00$/, '')}×`);
       }
     },
-    [applyPlaybackRate, onUpdateSettings, triggerOsd]
+    [video?.sourceType, applyPlaybackRate, onUpdateSettings, triggerOsd]
   );
 
   const toggleClosedCaptions = useCallback(() => {
@@ -2572,6 +2623,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                 )}
                 {ytApiFallback ? (
                   <iframe
+                    ref={ytFallbackIframeRef}
                     className="youtube-iframe"
                     src={`https://www.youtube-nocookie.com/embed/${video.youtubeId}?controls=0&rel=0&modestbranding=1&disablekb=1&fs=0&iv_load_policy=3&playsinline=1&enablejsapi=1`}
                     title={video.title}
@@ -2664,12 +2716,28 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   }}
                   onPlaying={() => {
                     if (!isHold2x && !settings.audioEq.silenceSkip) {
-                      applyPlaybackRate(settings.playbackRate);
+                      applyPlaybackRate(desiredRateRef.current);
                     }
                   }}
                   onCanPlay={() => {
                     if (!isHold2x && !settings.audioEq.silenceSkip) {
-                      applyPlaybackRate(settings.playbackRate);
+                      applyPlaybackRate(desiredRateRef.current);
+                    }
+                  }}
+                  onSeeked={() => {
+                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                      applyPlaybackRate(desiredRateRef.current);
+                    }
+                  }}
+                  onRateChange={() => {
+                    const el = videoRef.current;
+                    if (!el || isHold2x || isRecordingClip) return;
+                    const want = settings.audioEq.silenceSkip
+                      ? adaptiveTrackerRef.current.getCurrentRate()
+                      : desiredRateRef.current;
+                    if (Math.abs(el.playbackRate - want) > 0.02) {
+                      el.defaultPlaybackRate = want;
+                      el.playbackRate = want;
                     }
                   }}
                   onPause={() => {
@@ -2720,10 +2788,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           />
 
           {/* Interactive Closed Captions (CC) + Sound Cues + Instant Word Definition & Concept Lookup */}
-          {ccEnabled && video && !miniMode && !video.isEphemeral && !showPauseStudio && (
+          {(ccEnabled || externalLookupTerm) && video && !miniMode && !video.isEphemeral && !showPauseStudio && (
             <CaptionOverlay
-              text={activeCue?.text ?? embeddedCueText ?? (liveSpeechActive ? liveSpeechText : null)}
+              text={ccEnabled ? (activeCue?.text ?? embeddedCueText ?? (liveSpeechActive ? liveSpeechText : null)) : null}
               soundCue={
+                ccEnabled &&
                 soundCuesEnabled &&
                 liveSoundCue &&
                 !(activeCue?.text && /\[[^\]]+\]/.test(activeCue.text))
@@ -2731,11 +2800,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   : null
               }
               emptyHint={
-                video.sourceType !== 'youtube' &&
+                ccEnabled &&
                 !activeSubtitleTrack &&
                 !embeddedCueText &&
                 !liveSpeechText
               }
+              isYouTube={video.sourceType === 'youtube'}
+              externalLookupTerm={externalLookupTerm}
+              onExternalLookupConsumed={() => setExternalLookupTerm(null)}
               styleConfig={settings.subtitleStyle}
               lookupLang={lookupLang}
               onChangeLookupLang={setLookupLang}
@@ -3089,7 +3161,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           {/* Unified Studio Controls Overlay (Auto-hides cleanly in Fullscreen like YouTube!) */}
           {video && !video.isEphemeral && !miniMode && (
             <div
-              className={`controls-overlay ${controlsVisible || !isPlaying ? '' : 'hidden'}`}
+              className={`controls-overlay ${controlsVisible || !isPlaying || showSpeedMenu || showCcMenu ? '' : 'hidden'} ${showSpeedMenu || showCcMenu ? 'has-open-popover' : ''}`}
               onClick={(e) => {
                 // Blur clicked control buttons so pressing physical Space always toggles Play/Pause instead of re-clicking Fullscreen!
                 const btn = (e.target as HTMLElement).closest('button');
@@ -3364,8 +3436,145 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                         </div>
 
                         <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 8, lineHeight: 1.4 }}>
-                          Same-language captions with sound cues (like <em>[music]</em>). Click or highlight any word in captions for instant definitions &amp; translation.
+                          Same-language captions with sound cues (<em>[music]</em>). Click or highlight any word for English / हिन्दी / ગુજરાતી definitions.
                         </div>
+
+                        {/* Quick Concept Lookup Search (works on YouTube & local videos even without .SRT!) */}
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const term = quickLookupInput.trim();
+                            if (term.length >= 2) {
+                              setExternalLookupTerm(term);
+                              setQuickLookupInput('');
+                              setShowCcMenu(false);
+                            }
+                          }}
+                          style={{ display: 'flex', gap: 5, marginBottom: 8 }}
+                        >
+                          <input
+                            type="text"
+                            value={quickLookupInput}
+                            onChange={(e) => setQuickLookupInput(e.target.value)}
+                            placeholder="Lookup concept (e.g. trigonometry)…"
+                            aria-label="Quick concept lookup"
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              height: 28,
+                              padding: '0 8px',
+                              borderRadius: 7,
+                              border: '1px solid rgba(255,255,255,0.18)',
+                              background: 'rgba(255,255,255,0.07)',
+                              color: '#ffffff',
+                              fontSize: 11,
+                            }}
+                          />
+                          <button
+                            type="submit"
+                            style={{
+                              height: 28,
+                              padding: '0 9px',
+                              borderRadius: 7,
+                              border: 'none',
+                              background: '#6366f1',
+                              color: '#ffffff',
+                              fontSize: 11,
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Search size={12} /> Go
+                          </button>
+                        </form>
+
+                        {/* Caption Font Size & Timing Offset Quick Controls */}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
+                          <span style={{ fontSize: 10.5, color: '#cbd5e1', fontWeight: 700 }}>Text Size</span>
+                          <div style={{ display: 'flex', gap: 3 }}>
+                            {(
+                              [
+                                ['S', 15],
+                                ['M', 19],
+                                ['L', 23],
+                                ['XL', 27],
+                              ] as const
+                            ).map(([lbl, px]) => (
+                              <button
+                                key={lbl}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateSettings((prev) => ({
+                                    ...prev,
+                                    subtitleStyle: { ...prev.subtitleStyle, fontSize: px },
+                                  }))
+                                }
+                                style={{
+                                  padding: '2px 7px',
+                                  borderRadius: 6,
+                                  border: '1px solid rgba(255,255,255,0.16)',
+                                  background:
+                                    settings.subtitleStyle.fontSize === px ? '#ff0033' : 'rgba(255,255,255,0.06)',
+                                  color: '#ffffff',
+                                  fontSize: 10,
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {video && video.subtitleTracks.length > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
+                            <span style={{ fontSize: 10.5, color: '#cbd5e1', fontWeight: 700 }}>
+                              Sync: {settings.subtitleStyle.timeOffset > 0 ? `+${settings.subtitleStyle.timeOffset}s` : `${settings.subtitleStyle.timeOffset}s`}
+                            </span>
+                            <div style={{ display: 'flex', gap: 3 }}>
+                              {([-0.5, 0, 0.5] as const).map((delta) => (
+                                <button
+                                  key={delta}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateSettings((prev) => ({
+                                      ...prev,
+                                      subtitleStyle: {
+                                        ...prev.subtitleStyle,
+                                        timeOffset:
+                                          delta === 0
+                                            ? 0
+                                            : Math.max(-10, Math.min(10, Math.round((prev.subtitleStyle.timeOffset + delta) * 10) / 10)),
+                                      },
+                                    }))
+                                  }
+                                  style={{
+                                    padding: '2px 6px',
+                                    borderRadius: 6,
+                                    border: '1px solid rgba(255,255,255,0.16)',
+                                    background: 'rgba(255,255,255,0.06)',
+                                    color: '#ffffff',
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {delta === 0 ? 'Reset' : delta > 0 ? '+0.5s' : '-0.5s'}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {liveSpeechError && (
+                          <div style={{ fontSize: 10.5, color: '#fca5a5', marginBottom: 6, lineHeight: 1.35 }}>
+                            {liveSpeechError}
+                          </div>
+                        )}
 
                         {video && video.subtitleTracks.length > 0 && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
@@ -3536,12 +3745,33 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                       ) : null}
                     </button>
                     {showSpeedMenu && (
-                      <div className="speed-popover yt-settings-popover">
+                      <div
+                        className="speed-popover yt-settings-popover"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                          <span style={{ fontSize: 12, fontWeight: 800, color: '#ffffff' }}>Playback Speed</span>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800, color: '#ffffff' }}>
+                            Playback Speed
+                            {video?.sourceType === 'youtube' && (
+                              <span
+                                style={{
+                                  fontSize: 9.5,
+                                  fontWeight: 700,
+                                  padding: '1px 5px',
+                                  borderRadius: 5,
+                                  background: 'rgba(245, 158, 11, 0.2)',
+                                  color: '#fcd34d',
+                                }}
+                                title="YouTube IFrame API allows up to 2× max; local videos support up to 4×"
+                              >
+                                YT max 2×
+                              </span>
+                            )}
+                          </span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <span style={{ fontSize: 11.5, fontFamily: 'monospace', fontWeight: 800, color: '#ff4d6d' }}>
-                              {settings.playbackRate}x
+                              {video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}x
                             </span>
                             {settings.playbackRate !== 1 && (
                               <button
@@ -3564,38 +3794,91 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                           </div>
                         </div>
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginBottom: 10 }}>
-                          {SPEED_OPTIONS.map((rate) => (
-                            <button
-                              key={rate}
-                              type="button"
-                              onClick={() => changeSpeed(rate)}
-                              style={{
-                                padding: '5px 0',
-                                borderRadius: 6,
-                                border: '1px solid',
-                                borderColor: settings.playbackRate === rate ? '#ff0033' : 'rgba(255,255,255,0.14)',
-                                background: settings.playbackRate === rate ? '#ff0033' : 'rgba(255,255,255,0.06)',
-                                color: '#ffffff',
-                                fontSize: 11.5,
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              {rate}x
-                            </button>
-                          ))}
+                          {SPEED_OPTIONS.map((rate) => {
+                            const isYtLocked = video?.sourceType === 'youtube' && rate > 2;
+                            const activeRate =
+                              video?.sourceType === 'youtube'
+                                ? Math.min(2, settings.playbackRate)
+                                : settings.playbackRate;
+                            const isActive = Math.abs(activeRate - rate) < 0.01;
+                            return (
+                              <button
+                                key={rate}
+                                type="button"
+                                onClick={() => changeSpeed(rate)}
+                                title={
+                                  isYtLocked
+                                    ? 'YouTube allows up to 2× max — import local video for 2.5× to 4×'
+                                    : `Set speed to ${rate}×`
+                                }
+                                style={{
+                                  padding: '5px 0',
+                                  borderRadius: 6,
+                                  border: '1px solid',
+                                  borderColor: isActive ? '#ff0033' : 'rgba(255,255,255,0.14)',
+                                  background: isActive ? '#ff0033' : 'rgba(255,255,255,0.06)',
+                                  color: isYtLocked ? 'rgba(255,255,255,0.42)' : '#ffffff',
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {rate}x
+                              </button>
+                            );
+                          })}
                         </div>
                         <div style={{ marginBottom: 10 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#9ca3af', marginBottom: 3 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>
                             <span>Fine tune</span>
-                            <span>{settings.playbackRate.toFixed(2)}x</span>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              <button
+                                type="button"
+                                onClick={() => changeSpeed(settings.playbackRate - 0.25)}
+                                aria-label="Decrease speed by 0.25x"
+                                style={{
+                                  width: 20,
+                                  height: 18,
+                                  borderRadius: 4,
+                                  border: '1px solid rgba(255,255,255,0.2)',
+                                  background: 'rgba(255,255,255,0.08)',
+                                  color: '#ffffff',
+                                  fontSize: 12,
+                                  lineHeight: 1,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                −
+                              </button>
+                              <span style={{ fontFamily: 'monospace', color: '#e2e8f0', minWidth: 38, textAlign: 'center' }}>
+                                {(video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate).toFixed(2)}x
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => changeSpeed(settings.playbackRate + 0.25)}
+                                aria-label="Increase speed by 0.25x"
+                                style={{
+                                  width: 20,
+                                  height: 18,
+                                  borderRadius: 4,
+                                  border: '1px solid rgba(255,255,255,0.2)',
+                                  background: 'rgba(255,255,255,0.08)',
+                                  color: '#ffffff',
+                                  fontSize: 12,
+                                  lineHeight: 1,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                +
+                              </button>
+                            </div>
                           </div>
                           <input
                             type="range"
                             min={0.25}
-                            max={4}
-                            step={0.05}
-                            value={settings.playbackRate}
+                            max={video?.sourceType === 'youtube' ? 2 : 4}
+                            step={video?.sourceType === 'youtube' ? 0.25 : 0.05}
+                            value={video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}
                             onChange={(e) => changeSpeed(parseFloat(e.target.value))}
                             style={{ width: '100%', accentColor: '#ff0033', cursor: 'pointer' }}
                           />
@@ -3618,7 +3901,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                               }));
                               triggerOsd(
                                 next
-                                  ? 'Smart Adaptive ON (1.0× dense ↔ 1.4× casual)'
+                                  ? 'Smart Adaptive ON (1.0× dense ↔ 2.0× casual)'
                                   : 'Smart Adaptive OFF'
                               );
                             }}
@@ -3628,7 +3911,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                                 <Zap size={13} color="#4ade80" /> Smart Adaptive
                               </span>
                               <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 500 }}>
-                                Adjust to speech pace (1.0× – 1.4×)
+                                Adjust to speech pace (1.0× – 2.0×)
                               </span>
                             </span>
                             <span className={`yt-switch ${settings.audioEq.silenceSkip ? 'on' : ''}`}>

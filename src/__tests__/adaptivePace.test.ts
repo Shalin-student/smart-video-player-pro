@@ -6,12 +6,16 @@ import {
 } from '../lib/adaptivePace';
 
 describe('snapYouTubePlaybackRate', () => {
-  it('snaps arbitrary rates like 1.4x and 2.05x to valid YouTube discrete rates', () => {
+  it('snaps arbitrary rates like 1.4x and 2.05x to valid YouTube discrete rates and ignores single-[1] pre-buffer arrays', () => {
     expect(snapYouTubePlaybackRate(1.4)).toBe(1.5);
     expect(snapYouTubePlaybackRate(1.1)).toBe(1);
     expect(snapYouTubePlaybackRate(2.05)).toBe(2);
+    expect(snapYouTubePlaybackRate(4)).toBe(2);
     expect(snapYouTubePlaybackRate(0.1)).toBe(0.25);
     expect(snapYouTubePlaybackRate(1.3, [0.5, 1, 1.5, 2])).toBe(1.5);
+    // YouTube often returns [1] before playback starts — must NOT trap 2x at 1x!
+    expect(snapYouTubePlaybackRate(2, [1])).toBe(2);
+    expect(snapYouTubePlaybackRate(1.5, [1])).toBe(1.5);
   });
 });
 
@@ -37,21 +41,21 @@ describe('analyzeCueDensity', () => {
 });
 
 describe('AdaptivePaceTracker', () => {
-  it('slows down to 1.0x during dense/fast speech and speeds up to 1.4x during casual speech without flickering', () => {
+  it('slows down to 1.0x during dense/fast speech and speeds up to 2.0x during casual speech without flickering', () => {
     const tracker = new AdaptivePaceTracker();
     tracker.reset(1.0);
 
-    // Casual / relaxed speech over 3 seconds -> smoothly reaches 1.4x
+    // Casual / relaxed speech -> smoothly ramps up to 2.0x
     let snap = tracker.update(1000, { rms: 0.01, speechEnergy: 0.01, spectralFlux: 0.02, isMusicLike: false }, null);
-    for (let t = 1250; t <= 5500; t += 250) {
+    for (let t = 1250; t <= 7000; t += 250) {
       snap = tracker.update(t, { rms: 0.015, speechEnergy: 0.02, spectralFlux: 0.03, isMusicLike: false }, null);
     }
     expect(snap.zone).toBe('relaxed');
-    expect(snap.targetRate).toBe(1.4);
+    expect(snap.targetRate).toBe(2.0);
 
-    // Single brief 250ms spike does NOT immediately flicker out of relaxed because of dwell hysteresis
+    // Single brief 250ms spike does NOT immediately flicker out of relaxed because of confirmation debounce
     const briefSpike = tracker.update(
-      5750,
+      7250,
       { rms: 0.2, speechEnergy: 0.3, spectralFlux: 0.25, isMusicLike: false },
       { id: 'c1', start: 0, end: 2, text: 'trigonometry quadratic equation 42x + 19 = 0 theorem' }
     );
@@ -59,7 +63,7 @@ describe('AdaptivePaceTracker', () => {
 
     // Sustained dense technical explanation -> switches smoothly down to 1.0x
     let denseSnap = briefSpike;
-    for (let t = 6000; t <= 10500; t += 250) {
+    for (let t = 7500; t <= 12500; t += 250) {
       denseSnap = tracker.update(
         t,
         { rms: 0.22, speechEnergy: 0.28, spectralFlux: 0.24, isMusicLike: false },
