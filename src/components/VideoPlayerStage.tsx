@@ -25,9 +25,7 @@ import {
   Settings,
   SkipBack,
   SkipForward,
-  Sliders,
   Sparkles,
-  Timer,
   Trophy,
   Upload,
   Volume1,
@@ -64,7 +62,7 @@ import { DigitalClock } from './DigitalClock';
 import { InspectorPanel, InspectorTab, StudyTimerState } from './InspectorPanel';
 import {
   PausePaintLayer,
-  PauseRightToolRail,
+  PauseTopStudioRibbon,
   usePauseStudySession,
 } from './PauseStudyOverlay';
 
@@ -699,9 +697,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     if (el) {
       el.defaultPlaybackRate = clamped;
       el.playbackRate = clamped;
-      if ('preservesPitch' in el) {
-        (el as HTMLVideoElement & { preservesPitch?: boolean }).preservesPitch = true;
-      }
+      const pitched = el as HTMLVideoElement & {
+        preservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+      };
+      if ('preservesPitch' in pitched) pitched.preservesPitch = true;
+      if ('webkitPreservesPitch' in pitched) pitched.webkitPreservesPitch = true;
+      if ('mozPreservesPitch' in pitched) pitched.mozPreservesPitch = true;
     }
     if (ytPlayerRef.current && ytReadyRef.current) {
       try {
@@ -732,15 +735,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if (!settings.audioEq.silenceSkip && !isHold2x) {
         applyPlaybackRate(settings.playbackRate);
       }
-      // Attach Web Audio engine when Smart Adaptive, Volume Boost, EQ, Mono, or live CC sound cues are active
-      if (
-        !corsBypass &&
-        (settings.audioEq.silenceSkip ||
-          (ccEnabled && soundCuesEnabled) ||
-          settings.audioEq.volumeBoost !== 100 ||
-          settings.audioEq.mono ||
-          settings.audioEq.bands.some((b) => b !== 0))
-      ) {
+      // Only attach Web Audio DSP engine when an audio DSP feature is actually enabled
+      // (avoids needlessly detaching Chrome's native hardware playback-rate/pitch pipeline!)
+      const needsAudioEngine =
+        settings.audioEq.silenceSkip ||
+        settings.audioEq.volumeBoost !== 100 ||
+        settings.audioEq.mono ||
+        settings.audioEq.bands.some((b) => b !== 0);
+      if (!corsBypass && needsAudioEngine) {
         const engine = getAudioEngine();
         engine.attach(el);
         engine.applySettings(settings.audioEq);
@@ -818,6 +820,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     setDuration(video?.duration ?? 0);
     setBufferedEnd(0);
     if (el && video && video.sourceType !== 'youtube' && !video.isEphemeral) {
+      el.defaultPlaybackRate = settings.playbackRate;
       el.load();
     }
     if (video) {
@@ -1112,9 +1115,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         }
       }
 
-      // Compute real-time speech metrics whenever Smart Adaptive OR CC live sound cues are ON
+      // Compute real-time speech metrics ONLY when Smart Adaptive is active (or CC live music detection without .SRT)
       let metrics: { rms: number; speechEnergy: number; spectralFlux: number; isMusicLike: boolean } | null = null;
-      if (!el.paused && !corsBypass && (settings.audioEq.silenceSkip || (ccEnabled && soundCuesEnabled))) {
+      if (
+        !el.paused &&
+        !corsBypass &&
+        (settings.audioEq.silenceSkip || (ccEnabled && soundCuesEnabled && !activeCueRef.current))
+      ) {
         const engine = getAudioEngine();
         if (engine.attach(el)) {
           engine.resume();
@@ -1251,23 +1258,40 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     if (!video || video.isEphemeral) return;
     if (video.sourceType === 'youtube' && ytPlayerRef.current) {
       ytPlayerRef.current.playVideo();
+      applyPlaybackRate(desiredRateRef.current);
       setHasStartedPlayback(true);
       triggerStamp('▶ PLAY', 'center');
       return;
     }
     const el = videoRef.current;
     if (!el || video.sourceType === 'youtube') return;
-    if (!corsBypass) {
+    // Only attach Web Audio DSP when an audio feature (Smart Adaptive / Boost / Mono / EQ) is active!
+    const needsAudioEngine =
+      settings.audioEq.silenceSkip ||
+      settings.audioEq.volumeBoost !== 100 ||
+      settings.audioEq.mono ||
+      settings.audioEq.bands.some((b) => b !== 0);
+    if (!corsBypass && needsAudioEngine) {
       const engine = getAudioEngine();
       engine.attach(el);
       engine.applySettings(settings.audioEq);
       engine.resume();
     }
-    el.play().catch(() => {});
+    // Enforce playback speed BOTH before and right after el.play() so speed NEVER resets to 1x!
+    if (!settings.audioEq.silenceSkip && !isHold2x) {
+      applyPlaybackRate(desiredRateRef.current);
+    }
+    el.play()
+      .then(() => {
+        if (!settings.audioEq.silenceSkip && !isHold2x) {
+          applyPlaybackRate(desiredRateRef.current);
+        }
+      })
+      .catch(() => {});
     setHasStartedPlayback(true);
     triggerStamp('▶ PLAY', 'center');
     bumpControls();
-  }, [video, corsBypass, settings.audioEq, bumpControls, triggerStamp, getAudioEngine]);
+  }, [video, corsBypass, settings.audioEq, isHold2x, applyPlaybackRate, bumpControls, triggerStamp, getAudioEngine]);
 
   const activeVideoPdfQueueCount = useMemo(
     () => pdfQueue.filter((q) => q.videoId === video?.id).length,
@@ -1758,17 +1782,26 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     updateMediaSessionPosition(duration, currentTime, settings.playbackRate, isPlaying);
   }, [duration, currentTime, settings.playbackRate, isPlaying]);
 
-  // Global keyboard shortcuts (disabled behind open modals, guards focused buttons, zero currentTime re-bind churn!)
+  // Global keyboard shortcuts — strict 3-mode state machine:
+  //   Mode 1 (TYPING): ANY input/textarea/select/contentEditable focused -> ZERO player shortcuts fire!
+  //   Mode 2 (PAUSE_EDITING): showPauseStudio === true -> ALL disruptive shortcuts (F, T, M, B, K, J, L, 0-9, Space...) SHUT OFF;
+  //           ONLY safe editor shortcuts work (Ctrl+Z Undo, Ctrl+Y/Ctrl+Shift+Z Redo, Delete/Backspace selected item, Esc).
+  //   Mode 3 (PLAYING / NORMAL): All study shortcuts (B, F, T, M, C, Space, J, L, etc.) work cleanly!
   useEffect(() => {
     if (miniMode || shortcutsDisabled) return;
-    const isEditable = (target: HTMLElement | null) =>
-      Boolean(
-        target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable)
+    const isEditableEl = (el: Element | null): boolean => {
+      if (!el || !(el instanceof HTMLElement)) return false;
+      return (
+        el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA' ||
+        el.tagName === 'SELECT' ||
+        el.isContentEditable ||
+        Boolean(el.closest('[contenteditable="true"]'))
       );
+    };
+    const isTypingAnywhere = (target: EventTarget | null): boolean =>
+      isEditableEl(target as Element | null) || isEditableEl(document.activeElement);
+
     const isButtonLike = (target: HTMLElement | null) =>
       Boolean(
         target &&
@@ -1782,35 +1815,67 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
       // When Quick 'B' Note Overlay is open:
       // - Escape or Ctrl/Cmd+Enter saves bookmark to Studio Tools and immediately resumes video!
-      // - If user presses physical Space when NOT focused inside the textarea (or textarea is empty), save & resume!
+      // - Typing inside textarea NEVER triggers any player shortcut (including B, T, F, M, Space)!
       if (quickNoteOverlay) {
         if (e.key === 'Escape' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
           e.preventDefault();
           commitQuickBookmarkAndResume();
           return;
         }
-        if (e.key === ' ' && (!isEditable(target) || quickNoteOverlay.note.length === 0)) {
-          e.preventDefault();
-          commitQuickBookmarkAndResume();
-          return;
-        }
         return;
       }
 
-      if (isEditable(target)) {
+      // MODE 1 (TYPING): NEVER hijack ANY keystroke while user is typing in ANY text field!
+      if (isTypingAnywhere(target)) {
         return;
       }
+
+      // MODE 2 (PAUSE EDITING STUDIO): Lock out ALL disruptive player shortcuts (F, T, M, B, Space, K, J, L, 0-9, etc.)!
+      if (showPauseStudio) {
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+          const lower = e.key.toLowerCase();
+          if (lower === 'z' && !e.shiftKey) {
+            e.preventDefault();
+            pauseSession.undo();
+            return;
+          }
+          if (lower === 'y' || (lower === 'z' && e.shiftKey)) {
+            e.preventDefault();
+            pauseSession.redo();
+            return;
+          }
+        }
+        if ((e.key === 'Delete' || e.key === 'Backspace') && pauseSession.selectedId) {
+          e.preventDefault();
+          pauseSession.deleteSelectedAction();
+          return;
+        }
+        if (e.key === 'Escape') {
+          if (pauseSession.editingText) {
+            e.preventDefault();
+            pauseSession.setEditingText(null);
+            return;
+          }
+          if (pauseSession.selectedId) {
+            e.preventDefault();
+            pauseSession.setSelectedId(null);
+            return;
+          }
+          if (leftStudioOpen) {
+            e.preventDefault();
+            setLeftStudioOpen(false);
+            return;
+          }
+        }
+        // Shut off every single playback/viewport shortcut (F, T, M, B, C, K, J, L, Space, etc.) while Pause Editing Studio is active!
+        return;
+      }
+
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.key === 'Escape' && leftStudioOpen) {
         e.preventDefault();
         setLeftStudioOpen(false);
-        return;
-      }
-
-      if (e.key === 'Backspace' && showPauseStudio) {
-        e.preventDefault();
-        pauseSession.requestResume();
         return;
       }
 
@@ -1820,24 +1885,16 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         if (e.repeat) return;
         spaceHeldActiveRef.current = false;
         if (spaceHoldTimerRef.current) window.clearTimeout(spaceHoldTimerRef.current);
-        // Never trigger hold-2x over an open Pause Study Studio with unsaved edits
-        if (!showPauseStudio) {
-          spaceHoldTimerRef.current = window.setTimeout(() => {
-            const el = videoRef.current;
-            if (!el) return;
-            spaceHeldActiveRef.current = true;
-            setIsHold2x(true);
-            if (el.paused) {
-              if (!corsBypass) {
-                const engine = getAudioEngine();
-                engine.attach(el);
-                engine.resume();
-              }
-              el.play().catch(() => {});
-            }
-            el.playbackRate = 2.0;
-          }, 220);
-        }
+        spaceHoldTimerRef.current = window.setTimeout(() => {
+          const el = videoRef.current;
+          if (!el) return;
+          spaceHeldActiveRef.current = true;
+          setIsHold2x(true);
+          if (el.paused) {
+            el.play().catch(() => {});
+          }
+          el.playbackRate = 2.0;
+        }, 220);
         return;
       }
 
@@ -1986,9 +2043,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key !== ' ') return;
-      if (quickNoteOverlay) return;
+      if (quickNoteOverlay || showPauseStudio) return;
       const target = e.target as HTMLElement | null;
-      if (isEditable(target) || isButtonLike(target)) return;
+      if (isTypingAnywhere(target) || isButtonLike(target)) return;
       e.preventDefault();
       if (spaceHoldTimerRef.current) {
         window.clearTimeout(spaceHoldTimerRef.current);
@@ -2038,6 +2095,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     commitQuickBookmarkAndResume,
     leftStudioOpen,
     showPauseStudio,
+    pauseSession,
     corsBypass,
     getAudioEngine,
     togglePlay,
@@ -2110,6 +2168,17 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const handleTimeUpdate = () => {
     const el = videoRef.current;
     if (!el || !video) return;
+    // Invariant speed guard: guarantee local playbackRate NEVER silently drifts back to 1x during playback!
+    if (
+      !el.paused &&
+      !isHold2x &&
+      !isRecordingClip &&
+      !settings.audioEq.silenceSkip &&
+      Math.abs(el.playbackRate - desiredRateRef.current) > 0.02
+    ) {
+      el.defaultPlaybackRate = desiredRateRef.current;
+      el.playbackRate = desiredRateRef.current;
+    }
     const t = el.currentTime;
     const d = el.duration || video.duration || 0;
     setCurrentTime(t);
@@ -2687,22 +2756,25 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   playsInline
                   onClick={handleVideoSingleClick}
                   onLoadedMetadata={handleLoadedMetadata}
+                  onLoadedData={() => {
+                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                      applyPlaybackRate(desiredRateRef.current);
+                    }
+                  }}
                   onError={handleVideoError}
                   onTimeUpdate={handleTimeUpdate}
                   onPlay={() => {
                     const el = videoRef.current;
                     if (el) {
                       if (!isHold2x && !settings.audioEq.silenceSkip) {
-                        applyPlaybackRate(settings.playbackRate);
+                        applyPlaybackRate(desiredRateRef.current);
                       }
-                      if (
-                        !corsBypass &&
-                        (settings.audioEq.silenceSkip ||
-                          (ccEnabled && soundCuesEnabled) ||
-                          settings.audioEq.volumeBoost !== 100 ||
-                          settings.audioEq.mono ||
-                          settings.audioEq.bands.some((b) => b !== 0))
-                      ) {
+                      const needsAudioEngine =
+                        settings.audioEq.silenceSkip ||
+                        settings.audioEq.volumeBoost !== 100 ||
+                        settings.audioEq.mono ||
+                        settings.audioEq.bands.some((b) => b !== 0);
+                      if (!corsBypass && needsAudioEngine) {
                         const engine = getAudioEngine();
                         engine.attach(el);
                         engine.applySettings(settings.audioEq);
@@ -2764,8 +2836,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             )}
           </div>
 
-          {/* Subtle Top Video Title Overlay (unified for local AND YouTube videos) */}
-          {video && !miniMode && controlsVisible && !video.isEphemeral && (
+          {/* Subtle Top Video Title Overlay — HIDDEN when paused in Fullscreen Editing Studio so top Paint Ribbon stays 100% clean! */}
+          {video && !miniMode && controlsVisible && !video.isEphemeral && !showPauseStudio && (
             <div className="sp-video-top-overlay">
               <span className="sp-video-top-title">{video.title}</span>
               {settings.audioEq.silenceSkip && (
@@ -2854,76 +2926,39 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             />
           )}
 
-          {/* Center Transparent Paint Layer (Fullscreen-only Pause Studio!) */}
+          {/* Center Interactive Vector Paint & Text Selection Canvas (Fullscreen-only Pause Studio!) */}
           {showPauseStudio && video && <PausePaintLayer session={pauseSession} />}
 
-          {/* LEFT Fullscreen Studio Tools Rail + Drawer — Mirrors Right Editing Rail with Exact Same Slide-Out Animation & Behavior! */}
+          {/* PRO MS PAINT-STYLE TOP STUDIO RIBBON BAR (Moves both Paint & Studio tools cleanly to Top Bar — zero side clutter!) */}
           {isFullscreen && video && !video.isEphemeral && !miniMode && (
-            <div
-              className={`pause-left-studio-wrap ${showPauseStudio ? 'is-open' : ''}`}
-              onClick={(e) => e.stopPropagation()}
-              onDoubleClick={(e) => e.stopPropagation()}
-            >
-              <aside className="pause-left-rail" role="toolbar" aria-orientation="vertical" aria-label="Fullscreen Studio Tools">
-                <button
-                  type="button"
-                  className={`pause-rail-btn pause-left-tip ${leftStudioOpen && leftStudioTab === 'bookmarks' ? 'active' : ''}`}
-                  data-tip="Notes & PDF"
-                  style={{ position: 'relative' }}
-                  onClick={() => {
-                    if (leftStudioOpen && leftStudioTab === 'bookmarks') {
-                      setLeftStudioOpen(false);
-                    } else {
-                      setLeftStudioTab('bookmarks');
-                      setLeftStudioOpen(true);
-                    }
-                  }}
-                  title="Studio Notes & PDF Export"
-                  aria-label="Studio Notes and PDF Export"
-                >
-                  <BookmarkIcon size={16} />
-                  {activeVideoTotalNotes > 0 && (
-                    <span className="pause-rail-badge">{activeVideoTotalNotes}</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  className={`pause-rail-btn pause-left-tip ${leftStudioOpen && leftStudioTab === 'fx' ? 'active' : ''}`}
-                  data-tip="Audio EQ & FX"
-                  onClick={() => {
-                    if (leftStudioOpen && leftStudioTab === 'fx') {
-                      setLeftStudioOpen(false);
-                    } else {
-                      setLeftStudioTab('fx');
-                      setLeftStudioOpen(true);
-                    }
-                  }}
-                  title="Audio EQ & Video FX"
-                  aria-label="Audio EQ and Video FX"
-                >
-                  <Sliders size={16} />
-                </button>
-                <button
-                  type="button"
-                  className={`pause-rail-btn pause-left-tip ${leftStudioOpen && leftStudioTab === 'timer' ? 'active' : ''}`}
-                  data-tip="Study Timer"
-                  onClick={() => {
-                    if (leftStudioOpen && leftStudioTab === 'timer') {
-                      setLeftStudioOpen(false);
-                    } else {
-                      setLeftStudioTab('timer');
-                      setLeftStudioOpen(true);
-                    }
-                  }}
-                  title="Study Focus / Sleep Timer"
-                  aria-label="Study Focus and Sleep Timer"
-                >
-                  <Timer size={16} />
-                </button>
-              </aside>
+            <>
+              <PauseTopStudioRibbon
+                session={pauseSession}
+                open={showPauseStudio}
+                notesCount={activeVideoTotalNotes}
+                timerRunning={studyTimer.running}
+                studioOpen={leftStudioOpen}
+                studioTab={leftStudioTab === 'fx' ? 'filters' : leftStudioTab}
+                onToggleStudioTab={(tab) => {
+                  const mapped: InspectorTab = tab === 'filters' ? 'fx' : tab;
+                  if (leftStudioOpen && leftStudioTab === mapped) {
+                    setLeftStudioOpen(false);
+                  } else {
+                    setLeftStudioTab(mapped);
+                    setLeftStudioOpen(true);
+                  }
+                }}
+              />
 
               {showPauseStudio && leftStudioOpen && (
-                <div className="pause-left-studio-drawer" role="dialog" aria-label="Fullscreen Studio Tools Panel">
+                <div
+                  className="pause-top-studio-drawer"
+                  role="dialog"
+                  aria-label="Fullscreen Studio Tools Panel"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
                   <InspectorPanel
                     activeTab={leftStudioTab}
                     onChangeTab={setLeftStudioTab}
@@ -2951,12 +2986,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   />
                 </div>
               )}
-            </div>
-          )}
-
-          {/* Right Vertical Editing Tool Rail — Slides Out Smoothly From Hidden Right Door in Fullscreen (Zero Video Squish!) */}
-          {isFullscreen && video && !video.isEphemeral && !miniMode && (
-            <PauseRightToolRail session={pauseSession} open={showPauseStudio} />
+            </>
           )}
 
           {/* Instant 'B' Large Bookmark Note Overlay (Click outside on video / Ctrl+Enter / Esc to save to Studio Tools & Resume!) */}

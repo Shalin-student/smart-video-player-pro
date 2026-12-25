@@ -2560,7 +2560,13 @@ export function App() {
           onOpenImport={() => setImportTarget(view === 'player' && activePlaylist ? activePlaylist.id : 'new')}
           onSelectTheme={handleSelectTheme}
           onSetSpeed={(rate) => {
-            updateSettings((prev) => ({ ...prev, playbackRate: rate }));
+            updateSettings((prev) => ({
+              ...prev,
+              playbackRate: rate,
+              audioEq: prev.audioEq.silenceSkip
+                ? { ...prev.audioEq, silenceSkip: false }
+                : prev.audioEq,
+            }));
             notify(`Playback speed set to ${rate}×`, 'info');
           }}
         />

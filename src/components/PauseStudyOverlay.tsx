@@ -1,211 +1,79 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   ArrowUpRight,
+  Bold,
+  Bookmark as BookmarkIcon,
   Calculator,
   Camera,
   Check,
+  ChevronDown,
   Circle,
+  Copy,
   Crop,
+  Diamond,
+  Edit3,
   Eraser,
   FileDown,
-  Highlighter,
+  Hexagon,
+  Italic,
   Layers,
+  MessageSquare,
   Minus,
+  Move,
+  PaintBucket,
+  Paintbrush,
   Pencil,
+  Pipette,
   Play,
   Redo2,
+  Sliders,
   Square,
+  SquareDashed,
+  Star,
   StickyNote,
+  Strikethrough,
+  Timer,
   Trash2,
+  Triangle,
   Type,
+  Underline,
   Undo2,
   X,
+  ZoomIn,
 } from 'lucide-react';
+import {
+  BoundingBox,
+  BrushStyle,
+  DEFAULT_TEXT_FORMAT,
+  PAINT_COLORS_ROW1,
+  PAINT_COLORS_ROW2,
+  PaintAction,
+  PaintTool,
+  ShapeFillMode,
+  ShapeKind,
+  TextAction,
+  TextFormatting,
+  drawActionOnContext,
+  evaluateMathExpression,
+  getActionBounds,
+  hitTestActions,
+  isShapeTool,
+  makeActionId,
+  resizeActionFromSE,
+  translateAction,
+} from '../lib/pauseCanvas';
 import { PdfCaptureItem } from '../lib/pdfExport';
 import { PdfQueueItem } from '../types/player';
 import { formatTime } from '../utils/format';
 
-export type PaintTool =
-  | 'pen'
-  | 'highlighter'
-  | 'arrow'
-  | 'rect'
-  | 'circle'
-  | 'line'
-  | 'text'
-  | 'eraser'
-  | 'crop';
-
-interface StrokeBase {
-  color: string;
-  size: number;
-}
-
-type PaintAction =
-  | (StrokeBase & { kind: 'pen' | 'highlighter' | 'eraser'; points: { x: number; y: number }[] })
-  | (StrokeBase & { kind: 'line' | 'arrow' | 'rect' | 'circle'; x1: number; y1: number; x2: number; y2: number })
-  | (StrokeBase & { kind: 'text'; x: number; y: number; text: string });
-
-const COLORS = ['#ffe033', '#ef4444', '#38bdf8', '#4ade80', '#ffffff', '#f472b6'];
-
-function evaluateMathExpression(expr: string): string {
-  const cleaned = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
-  if (!cleaned) return '0';
-  if (!/^[0-9+\-*/().%^]+$/.test(cleaned)) return 'Error';
-  const tokens = cleaned.match(/(\d+\.?\d*|\.\d+|[+\-*/()%^])/g);
-  if (!tokens) return 'Error';
-
-  let pos = 0;
-  const peek = () => tokens[pos];
-  const consume = () => tokens[pos++];
-
-  const parseExpr = (): number => {
-    let val = parseTerm();
-    while (peek() === '+' || peek() === '-') {
-      const op = consume();
-      const rhs = parseTerm();
-      val = op === '+' ? val + rhs : val - rhs;
-    }
-    return val;
-  };
-  const parseTerm = (): number => {
-    let val = parsePower();
-    while (peek() === '*' || peek() === '/' || peek() === '%') {
-      const op = consume();
-      const rhs = parsePower();
-      if (op === '*') val *= rhs;
-      else if (op === '/') val = rhs === 0 ? NaN : val / rhs;
-      else val = rhs === 0 ? NaN : val % rhs;
-    }
-    return val;
-  };
-  const parsePower = (): number => {
-    const base = parseUnary();
-    if (peek() === '^') {
-      consume();
-      return Math.pow(base, parsePower());
-    }
-    return base;
-  };
-  const parseUnary = (): number => {
-    if (peek() === '+') {
-      consume();
-      return parseUnary();
-    }
-    if (peek() === '-') {
-      consume();
-      return -parseUnary();
-    }
-    return parsePrimary();
-  };
-  const parsePrimary = (): number => {
-    const tok = peek();
-    if (tok === '(') {
-      consume();
-      const val = parseExpr();
-      if (peek() === ')') consume();
-      return val;
-    }
-    if (tok && /^\d*\.?\d+$/.test(tok)) {
-      consume();
-      return parseFloat(tok);
-    }
-    return NaN;
-  };
-
-  const result = parseExpr();
-  if (!Number.isFinite(result) || pos < tokens.length) return 'Error';
-  return String(Math.round(result * 1e10) / 1e10);
-}
-
-function drawActionOnContext(ctx: CanvasRenderingContext2D, action: PaintAction, scaleX = 1, scaleY = 1) {
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  const avgScale = (scaleX + scaleY) / 2;
-
-  if (action.kind === 'pen' || action.kind === 'highlighter' || action.kind === 'eraser') {
-    if (action.points.length === 0) {
-      ctx.restore();
-      return;
-    }
-    if (action.kind === 'eraser') {
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.strokeStyle = 'rgba(0,0,0,1)';
-      ctx.lineWidth = action.size * 3.2 * avgScale;
-    } else if (action.kind === 'highlighter') {
-      ctx.globalAlpha = 0.38;
-      ctx.strokeStyle = action.color;
-      ctx.lineWidth = action.size * 3.6 * avgScale;
-    } else {
-      ctx.strokeStyle = action.color;
-      ctx.lineWidth = action.size * avgScale;
-    }
-    ctx.beginPath();
-    ctx.moveTo(action.points[0].x * scaleX, action.points[0].y * scaleY);
-    for (let i = 1; i < action.points.length; i++) {
-      ctx.lineTo(action.points[i].x * scaleX, action.points[i].y * scaleY);
-    }
-    ctx.stroke();
-  } else if (action.kind === 'line' || action.kind === 'arrow') {
-    const x1 = action.x1 * scaleX;
-    const y1 = action.y1 * scaleY;
-    const x2 = action.x2 * scaleX;
-    const y2 = action.y2 * scaleY;
-    ctx.strokeStyle = action.color;
-    ctx.fillStyle = action.color;
-    ctx.lineWidth = action.size * avgScale;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-    if (action.kind === 'arrow') {
-      const headLen = Math.max(12, action.size * 3.4) * avgScale;
-      const angle = Math.atan2(y2 - y1, x2 - x1);
-      ctx.beginPath();
-      ctx.moveTo(x2, y2);
-      ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
-      ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (action.kind === 'rect') {
-    ctx.strokeStyle = action.color;
-    ctx.lineWidth = action.size * avgScale;
-    ctx.strokeRect(
-      action.x1 * scaleX,
-      action.y1 * scaleY,
-      (action.x2 - action.x1) * scaleX,
-      (action.y2 - action.y1) * scaleY
-    );
-  } else if (action.kind === 'circle') {
-    const cx = ((action.x1 + action.x2) / 2) * scaleX;
-    const cy = ((action.y1 + action.y2) / 2) * scaleY;
-    const rx = Math.abs((action.x2 - action.x1) / 2) * scaleX;
-    const ry = Math.abs((action.y2 - action.y1) / 2) * scaleY;
-    ctx.strokeStyle = action.color;
-    ctx.lineWidth = action.size * avgScale;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, Math.max(1, rx), Math.max(1, ry), 0, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (action.kind === 'text') {
-    const fontSize = Math.max(15, action.size * 4.2) * avgScale;
-    ctx.font = `700 ${Math.round(fontSize)}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillStyle = 'rgba(10, 12, 18, 0.72)';
-    const metrics = ctx.measureText(action.text);
-    const padX = 6 * avgScale;
-    const padY = 4 * avgScale;
-    ctx.fillRect(
-      action.x * scaleX - padX,
-      action.y * scaleY - fontSize - padY / 2,
-      metrics.width + padX * 2,
-      fontSize + padY * 2
-    );
-    ctx.fillStyle = action.color;
-    ctx.fillText(action.text, action.x * scaleX, action.y * scaleY);
-  }
-  ctx.restore();
-}
+export type { PaintTool } from '../lib/pauseCanvas';
 
 export interface UsePauseStudyParams {
   active: boolean;
@@ -241,7 +109,6 @@ export function usePauseStudySession({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const ytPosterImgRef = useRef<HTMLImageElement | null>(null);
 
-  // Preload CORS-enabled YouTube thumbnail so PDF exports on YouTube show a real frame backdrop instead of a black box
   useEffect(() => {
     if (!youtubeId) {
       ytPosterImgRef.current = null;
@@ -260,14 +127,29 @@ export function usePauseStudySession({
       ytPosterImgRef.current = null;
     };
   }, [youtubeId]);
+
   const [tool, setTool] = useState<PaintTool>('pen');
+  const [brushStyle, setBrushStyle] = useState<BrushStyle>('pen');
+  const [shapeFillMode, setShapeFillMode] = useState<ShapeFillMode>('none');
   const [color, setColor] = useState<string>('#ffe033');
   const [brushSize, setBrushSize] = useState<number>(4);
+  const [textFormat, setTextFormat] = useState<TextFormatting>(DEFAULT_TEXT_FORMAT);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+
+  // Full-snapshot undo/redo history so move, resize, edit-text, fill, and delete all undo cleanly!
   const [actions, setActions] = useState<PaintAction[]>([]);
-  const [redoStack, setRedoStack] = useState<PaintAction[]>([]);
+  const [undoHistory, setUndoHistory] = useState<PaintAction[][]>([]);
+  const [redoHistory, setRedoHistory] = useState<PaintAction[][]>([]);
+
   const [draftAction, setDraftAction] = useState<PaintAction | null>(null);
-  const [textInputPos, setTextInputPos] = useState<{ x: number; y: number } | null>(null);
-  const [textDraft, setTextDraft] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState<{
+    id: string | null;
+    x: number;
+    y: number;
+    width: number;
+    text: string;
+  } | null>(null);
   const [cropRect, setCropRect] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
 
   const [noteText, setNoteText] = useState('');
@@ -281,20 +163,133 @@ export function usePauseStudySession({
   const isDrawingRef = useRef(false);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
+
+  const commitActionsChange = useCallback((next: PaintAction[] | ((prev: PaintAction[]) => PaintAction[])) => {
+    setActions((prev) => {
+      const resolved = typeof next === 'function' ? next(prev) : next;
+      setUndoHistory((h) => [...h.slice(-39), prev]);
+      setRedoHistory([]);
+      return resolved;
+    });
+  }, []);
+
+  const undo = useCallback(() => {
+    setUndoHistory((hist) => {
+      if (hist.length === 0) return hist;
+      const previous = hist[hist.length - 1];
+      setRedoHistory((r) => [actionsRef.current, ...r.slice(0, 39)]);
+      setActions(previous);
+      setSelectedId(null);
+      return hist.slice(0, -1);
+    });
+  }, []);
+
+  const redo = useCallback(() => {
+    setRedoHistory((hist) => {
+      if (hist.length === 0) return hist;
+      const next = hist[0];
+      setUndoHistory((u) => [...u.slice(-39), actionsRef.current]);
+      setActions(next);
+      setSelectedId(null);
+      return hist.slice(1);
+    });
+  }, []);
+
+  const clearAllActions = useCallback(() => {
+    if (actionsRef.current.length === 0) return;
+    commitActionsChange([]);
+    setSelectedId(null);
+    setEditingText(null);
+  }, [commitActionsChange]);
+
+  const deleteSelectedAction = useCallback(() => {
+    if (!selectedId) return;
+    commitActionsChange((prev) => prev.filter((a) => a.id !== selectedId));
+    setSelectedId(null);
+  }, [selectedId, commitActionsChange]);
+
+  const duplicateSelectedAction = useCallback(() => {
+    if (!selectedId) return;
+    const found = actionsRef.current.find((a) => a.id === selectedId);
+    if (!found) return;
+    const copy = { ...translateAction(found, 22, 22), id: makeActionId() };
+    commitActionsChange((prev) => [...prev, copy]);
+    setSelectedId(copy.id);
+  }, [selectedId, commitActionsChange]);
+
+  // Apply text formatting updates live to both default textFormat AND any selected/editing TextAction!
+  const updateTextFormat = useCallback(
+    (patch: Partial<TextFormatting>) => {
+      setTextFormat((prev) => ({ ...prev, ...patch }));
+      if (selectedId) {
+        const target = actionsRef.current.find((a) => a.id === selectedId);
+        if (target && target.kind === 'text') {
+          commitActionsChange((prev) =>
+            prev.map((a) => (a.id === selectedId && a.kind === 'text' ? { ...a, ...patch } : a))
+          );
+        }
+      }
+    },
+    [selectedId, commitActionsChange]
+  );
+
+  // Apply color changes live to selected text or shape too!
+  const selectColor = useCallback(
+    (hex: string) => {
+      setColor(hex);
+      if (tool === 'eraser' || tool === 'crop' || tool === 'eyedropper') {
+        setTool('pen');
+      }
+      if (selectedId) {
+        const target = actionsRef.current.find((a) => a.id === selectedId);
+        if (target && target.kind !== 'eraser') {
+          commitActionsChange((prev) =>
+            prev.map((a) => (a.id === selectedId ? { ...a, color: hex } : a))
+          );
+        }
+      }
+    },
+    [tool, selectedId, commitActionsChange]
+  );
+
+  const selectedAction = useMemo(
+    () => (selectedId ? actions.find((a) => a.id === selectedId) ?? null : null),
+    [actions, selectedId]
+  );
+
+  // Sync Text Sub-Bar toggles when selecting an existing text box
+  useEffect(() => {
+    if (selectedAction && selectedAction.kind === 'text') {
+      setTextFormat({
+        fontSize: selectedAction.fontSize,
+        bold: selectedAction.bold,
+        italic: selectedAction.italic,
+        underline: selectedAction.underline,
+        strikethrough: selectedAction.strikethrough,
+        align: selectedAction.align,
+        bgFill: selectedAction.bgFill,
+      });
+      setColor(selectedAction.color);
+    }
+  }, [selectedAction?.id]);
+
   const hasUnsavedWork = useCallback(
     () => actions.length > 0 || noteText.trim().length > 0 || captures.length > 0,
     [actions.length, noteText, captures.length]
   );
 
-  // Auto-clear all temporary pause edits whenever overlay exits (e.g. playback started externally or track switched)
+  // Auto-clear temporary pause edits whenever overlay exits
   useEffect(() => {
     if (!active) {
       setActions([]);
-      setRedoStack([]);
+      setUndoHistory([]);
+      setRedoHistory([]);
       setDraftAction(null);
+      setSelectedId(null);
+      setEditingText(null);
       setCropRect(null);
-      setTextInputPos(null);
-      setTextDraft('');
       setNoteText('');
       setShowNoteBox(false);
       setShowCalculator(false);
@@ -302,11 +297,12 @@ export function usePauseStudySession({
       setCalcHistory([]);
       setCaptures([]);
       setShowSavePrompt(false);
+      setZoomLevel(1);
       setTool('pen');
     }
   }, [active]);
 
-  // Redraw canvas whenever strokes change
+  // Redraw canvas whenever actions, draft, or active editing text change
   useEffect(() => {
     if (!active) return;
     const canvas = canvasRef.current;
@@ -314,9 +310,127 @@ export function usePauseStudySession({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    for (const act of actions) drawActionOnContext(ctx, act);
+    for (const act of actions) {
+      // Hide original text box while actively editing it inline so there's no double-render ghost!
+      if (editingText?.id && act.id === editingText.id) continue;
+      drawActionOnContext(ctx, act);
+    }
     if (draftAction) drawActionOnContext(ctx, draftAction);
-  }, [active, actions, draftAction]);
+  }, [active, actions, draftAction, editingText?.id]);
+
+  const startEditingExistingText = useCallback((act: TextAction) => {
+    setSelectedId(act.id);
+    setTextFormat({
+      fontSize: act.fontSize,
+      bold: act.bold,
+      italic: act.italic,
+      underline: act.underline,
+      strikethrough: act.strikethrough,
+      align: act.align,
+      bgFill: act.bgFill,
+    });
+    setColor(act.color);
+    const bounds = getActionBounds(act, canvasRef.current?.getContext('2d'));
+    setEditingText({
+      id: act.id,
+      x: act.x,
+      y: act.y,
+      width: Math.max(160, act.width ?? bounds.w - 20),
+      text: act.text,
+    });
+  }, []);
+
+  const commitEditingText = useCallback(() => {
+    if (!editingText) return;
+    const trimmed = editingText.text.trimEnd();
+    if (!trimmed.trim()) {
+      // If editing an existing text box and user cleared all text, remove it cleanly
+      if (editingText.id) {
+        commitActionsChange((prev) => prev.filter((a) => a.id !== editingText.id));
+      }
+      setEditingText(null);
+      setSelectedId(null);
+      return;
+    }
+
+    if (editingText.id) {
+      const targetId = editingText.id;
+      commitActionsChange((prev) =>
+        prev.map((a) =>
+          a.id === targetId && a.kind === 'text'
+            ? {
+                ...a,
+                x: editingText.x,
+                y: editingText.y,
+                width: editingText.width,
+                text: trimmed,
+                color,
+                ...textFormat,
+              }
+            : a
+        )
+      );
+      setSelectedId(targetId);
+    } else {
+      const newAct: TextAction = {
+        id: makeActionId(),
+        kind: 'text',
+        x: editingText.x,
+        y: editingText.y,
+        width: editingText.width,
+        text: trimmed,
+        color,
+        size: brushSize,
+        ...textFormat,
+      };
+      commitActionsChange((prev) => [...prev, newAct]);
+      setSelectedId(newAct.id);
+    }
+    setEditingText(null);
+  }, [editingText, color, brushSize, textFormat, commitActionsChange]);
+
+  // Sample pixel color directly from paused video frame (Eyedropper tool!)
+  const sampleColorAtPoint = useCallback(
+    (x: number, y: number) => {
+      const canvas = canvasRef.current;
+      const videoEl = videoRef.current;
+      if (!canvas) return;
+      try {
+        const tmp = document.createElement('canvas');
+        tmp.width = canvas.width;
+        tmp.height = canvas.height;
+        const ctx = tmp.getContext('2d');
+        if (!ctx) return;
+        ctx.fillStyle = '#090b10';
+        ctx.fillRect(0, 0, tmp.width, tmp.height);
+        if (videoEl && videoEl.videoWidth > 0 && !corsBypass) {
+          const vidAspect = videoEl.videoWidth / videoEl.videoHeight;
+          const boxAspect = tmp.width / tmp.height;
+          let drawW = tmp.width;
+          let drawH = tmp.height;
+          let drawX = 0;
+          let drawY = 0;
+          if (vidAspect > boxAspect) {
+            drawH = tmp.width / vidAspect;
+            drawY = (tmp.height - drawH) / 2;
+          } else {
+            drawW = tmp.height * vidAspect;
+            drawX = (tmp.width - drawW) / 2;
+          }
+          ctx.drawImage(videoEl, drawX, drawY, drawW, drawH);
+        }
+        ctx.drawImage(canvas, 0, 0);
+        const px = ctx.getImageData(Math.max(0, Math.min(tmp.width - 1, Math.round(x))), Math.max(0, Math.min(tmp.height - 1, Math.round(y))), 1, 1).data;
+        const hex = `#${[px[0], px[1], px[2]].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+        setColor(hex);
+        setTool('pen');
+        onNotify(`Picked color ${hex.toUpperCase()}`);
+      } catch {
+        onNotify('Color picker works best on local videos');
+      }
+    },
+    [videoRef, corsBypass, onNotify]
+  );
 
   const captureCompositeJpeg = useCallback(
     (crop?: { x1: number; y1: number; x2: number; y2: number }, label = 'Full Pause Screenshot'): PdfCaptureItem | null => {
@@ -377,7 +491,6 @@ export function usePauseStudySession({
             drawX = (outW - drawW) / 2;
           }
           ctx.drawImage(pImg, drawX, drawY, drawW, drawH);
-          // Subtle timestamp chip in top-left corner so user knows it's the YouTube frame snapshot
           ctx.fillStyle = 'rgba(10, 12, 18, 0.72)';
           ctx.fillRect(16, 16, 250, 30);
           ctx.fillStyle = '#ffe033';
@@ -450,19 +563,21 @@ export function usePauseStudySession({
 
   const resetAllAndResume = useCallback(() => {
     setActions([]);
-    setRedoStack([]);
+    setUndoHistory([]);
+    setRedoHistory([]);
     setDraftAction(null);
+    setSelectedId(null);
+    setEditingText(null);
     setCropRect(null);
-    setTextInputPos(null);
-    setTextDraft('');
     setNoteText('');
     setShowCalculator(false);
+    setShowNoteBox(false);
     setCaptures([]);
     setShowSavePrompt(false);
+    setZoomLevel(1);
     onResumeConfirmed();
   }, [onResumeConfirmed]);
 
-  // Collect current pause-screen edits/captures into queue-ready items (screenshot + timing + optional written note)
   const buildCurrentPauseQueueItems = useCallback((): Omit<
     PdfQueueItem,
     'id' | 'videoId' | 'playlistId' | 'createdAt'
@@ -502,7 +617,6 @@ export function usePauseStudySession({
     return out;
   }, [captures, actions.length, noteText, currentTime, captureCompositeJpeg]);
 
-  // PRIMARY ACTION: Queue edits into this video's SINGLE combined PDF (does NOT spam-download separate PDFs!)
   const handleSaveToQueueAndResume = useCallback(() => {
     const newItems = buildCurrentPauseQueueItems();
     if (newItems.length > 0) {
@@ -513,7 +627,6 @@ export function usePauseStudySession({
     resetAllAndResume();
   }, [buildCurrentPauseQueueItems, onQueueCaptures, queuedCount, onNotify, resetAllAndResume]);
 
-  // OPTIONAL ACTION: Queue current edits & immediately download ONE combined PDF with all queued pages
   const handleExportCombinedNow = useCallback(() => {
     const newItems = buildCurrentPauseQueueItems();
     if (newItems.length > 0) {
@@ -524,12 +637,13 @@ export function usePauseStudySession({
   }, [buildCurrentPauseQueueItems, onQueueCaptures, onExportCombinedPdf, resetAllAndResume]);
 
   const requestResume = useCallback(() => {
+    if (editingText) commitEditingText();
     if (hasUnsavedWork()) {
       setShowSavePrompt(true);
     } else {
       resetAllAndResume();
     }
-  }, [hasUnsavedWork, resetAllAndResume]);
+  }, [editingText, commitEditingText, hasUnsavedWork, resetAllAndResume]);
 
   const handleCalcKey = useCallback(
     (key: string) => {
@@ -562,36 +676,42 @@ export function usePauseStudySession({
     [calcDisplay]
   );
 
-  const commitTextStamp = useCallback(() => {
-    if (textInputPos && textDraft.trim()) {
-      setActions((prev) => [
-        ...prev,
-        { kind: 'text', x: textInputPos.x, y: textInputPos.y, text: textDraft.trim(), color, size: brushSize },
-      ]);
-      setRedoStack([]);
-    }
-    setTextInputPos(null);
-    setTextDraft('');
-  }, [textInputPos, textDraft, color, brushSize]);
-
   return {
     canvasRef,
     tool,
     setTool,
+    brushStyle,
+    setBrushStyle,
+    shapeFillMode,
+    setShapeFillMode,
     color,
-    setColor,
+    setColor: selectColor,
     brushSize,
     setBrushSize,
+    textFormat,
+    updateTextFormat,
+    zoomLevel,
+    setZoomLevel,
     actions,
     setActions,
-    redoStack,
-    setRedoStack,
+    commitActionsChange,
+    canUndo: undoHistory.length > 0,
+    canRedo: redoHistory.length > 0,
+    undo,
+    redo,
+    clearAllActions,
+    selectedId,
+    setSelectedId,
+    selectedAction,
+    deleteSelectedAction,
+    duplicateSelectedAction,
     draftAction,
     setDraftAction,
-    textInputPos,
-    setTextInputPos,
-    textDraft,
-    setTextDraft,
+    editingText,
+    setEditingText,
+    startEditingExistingText,
+    commitEditingText,
+    sampleColorAtPoint,
     cropRect,
     setCropRect,
     noteText,
@@ -618,7 +738,6 @@ export function usePauseStudySession({
     queuedCount,
     requestResume,
     handleCalcKey,
-    commitTextStamp,
     currentTime,
     onNotify,
   };
@@ -626,115 +745,23 @@ export function usePauseStudySession({
 
 export type PauseStudySession = ReturnType<typeof usePauseStudySession>;
 
-// 1. LEFT DOCK — Auto-Opens Immediately on Pause with Write Text Box + Captures + Pause Calculator
-export const PauseLeftNoteDock: React.FC<{ session: PauseStudySession }> = ({ session }) => {
-  return (
-    <aside className="pause-left-dock" aria-label="Pause Study Note Pad">
-      <div className="pause-dock-header">
-        <span style={{ fontWeight: 800, fontSize: 12, letterSpacing: '0.04em' }}>
-          WRITE NOTE @ {formatTime(session.currentTime)}
-        </span>
-        <button
-          type="button"
-          className="pause-mini-btn"
-          onClick={() =>
-            session.setNoteText((n) => `${n}${n && !n.endsWith('\n') ? '\n' : ''}[${formatTime(session.currentTime)}] `)
-          }
-          title="Insert current timestamp"
-        >
-          + Time
-        </button>
-      </div>
-
-      <textarea
-        className="pause-dock-textarea"
-        placeholder="Paused — write formulas, notes, or key points right away...&#10;&#10;Press Resume, Space, or Backspace when done to Save as PDF or Discard."
-        value={session.noteText}
-        onChange={(e) => session.setNoteText(e.target.value)}
-      />
-
-      {/* Pause-Only Calculator Docked Cleanly Inside Left Sidebar (Zero Clutter on Video!) */}
-      {session.showCalculator && (
-        <div className="pause-dock-calc">
-          <div className="pause-dock-subhead">
-            <span><Calculator size={12} style={{ verticalAlign: 'middle', marginRight: 5 }} />Calculator</span>
-            <button type="button" className="pause-mini-btn" onClick={() => session.setShowCalculator(false)} aria-label="Close calculator">
-              <X size={12} />
-            </button>
-          </div>
-          {session.calcHistory.length > 0 && (
-            <div className="pause-calc-hist">
-              {session.calcHistory.map((h, i) => (
-                <div key={i}>{h}</div>
-              ))}
-            </div>
-          )}
-          <input
-            className="pause-calc-screen"
-            value={session.calcDisplay}
-            placeholder="0"
-            onChange={(e) => session.setCalcDisplay(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                session.handleCalcKey('=');
-              }
-            }}
-          />
-          <div className="pause-calc-grid">
-            {['C', '⌫', '(', ')', '7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '-', '0', '.', '%', '+', '√', 'x²', '^', '='].map(
-              (k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`pause-calc-key ${k === '=' ? 'eq' : ['+', '-', '×', '÷', '^', '%', '√', 'x²'].includes(k) ? 'op' : ''}`}
-                  onClick={() => session.handleCalcKey(k)}
-                >
-                  {k}
-                </button>
-              )
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Session Screenshots Strip inside Left Panel */}
-      {session.captures.length > 0 && (
-        <div className="pause-dock-captures">
-          <div className="pause-dock-subhead">
-            <span>Captures ({session.captures.length})</span>
-            <button
-              type="button"
-              className="pause-mini-btn"
-              onClick={() => session.setShowSavePrompt(true)}
-            >
-              Save PDF
-            </button>
-          </div>
-          <div className="pause-dock-cap-grid">
-            {session.captures.map((c) => (
-              <div key={c.id} className="pause-capture-chip">
-                <img src={c.jpegDataUrl} alt={c.label} />
-                <button
-                  type="button"
-                  className="pause-capture-del"
-                  onClick={() => session.setCaptures((prev) => prev.filter((x) => x.id !== c.id))}
-                  title="Remove capture"
-                >
-                  <X size={10} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </aside>
-  );
-};
-
-// 2. CENTER TRANSPARENT PAINT CANVAS — Zero Toolbars Covering the Video!
+// ============================================================================
+// 1. INTERACTIVE VECTOR PAINT & TEXT SELECTION CANVAS OVERLAY
+// ============================================================================
 export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ session }) => {
   const layerRef = useRef<HTMLDivElement | null>(null);
+  const inlineTextRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Drag-move or drag-resize state for selected object
+  const dragStateRef = useRef<{
+    mode: 'move' | 'resize';
+    actionId: string;
+    startPt: { x: number; y: number };
+    origAction: PaintAction;
+    origBounds: BoundingBox;
+    snapshotBefore: PaintAction[];
+    moved: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const syncSize = () => {
@@ -748,7 +775,10 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         const ctx = canvas.getContext('2d');
         if (ctx) {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
-          for (const act of session.actions) drawActionOnContext(ctx, act);
+          for (const act of session.actions) {
+            if (session.editingText?.id && act.id === session.editingText.id) continue;
+            drawActionOnContext(ctx, act);
+          }
         }
       }
     };
@@ -756,25 +786,132 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     const ro = new ResizeObserver(syncSize);
     if (layerRef.current) ro.observe(layerRef.current);
     return () => ro.disconnect();
-  }, [session.canvasRef, session.actions]);
+  }, [session.canvasRef, session.actions, session.editingText?.id]);
 
-  const getLocalPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  // Auto-focus inline text box cleanly when opened
+  useEffect(() => {
+    if (session.editingText) {
+      window.setTimeout(() => {
+        const el = inlineTextRef.current;
+        if (el) {
+          el.focus();
+          el.setSelectionRange(el.value.length, el.value.length);
+        }
+      }, 20);
+    }
+  }, [session.editingText?.id, session.editingText?.x, session.editingText?.y]);
+
+  const getLocalPoint = (e: React.PointerEvent<HTMLElement>) => {
+    const box = layerRef.current;
+    if (!box) return { x: 0, y: 0 };
+    const rect = box.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0 || session.showSavePrompt) return;
     e.stopPropagation();
-    const pt = getLocalPoint(e);
-    session.pointerDownPosRef.current = pt;
 
-    if (session.tool === 'text') {
-      session.setTextInputPos(pt);
-      session.setTextDraft('');
+    // Commit any active inline text box first before starting another canvas action
+    if (session.editingText) {
+      session.commitEditingText();
       return;
     }
 
+    const pt = getLocalPoint(e);
+    session.pointerDownPosRef.current = pt;
+    const ctx = session.canvasRef.current?.getContext('2d');
+
+    // EYEDROPPER: pick color directly from paused video frame!
+    if (session.tool === 'eyedropper') {
+      session.sampleColorAtPoint(pt.x, pt.y);
+      return;
+    }
+
+    // ZOOM: cycle 1x -> 1.5x -> 2x -> 1x
+    if (session.tool === 'zoom') {
+      session.setZoomLevel((z) => {
+        const next = z < 1.4 ? 1.5 : z < 1.9 ? 2 : 1;
+        session.onNotify(`Canvas Zoom ${next}×`);
+        return next;
+      });
+      return;
+    }
+
+    // FILL BUCKET: click any closed shape to fill it with active color!
+    if (session.tool === 'fill') {
+      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+      if (hit && isShapeTool(hit.kind) && hit.kind !== 'line' && hit.kind !== 'arrow') {
+        session.commitActionsChange((prev) =>
+          prev.map((a) =>
+            a.id === hit.id && isShapeTool(a.kind)
+              ? { ...a, fillColor: session.color, fillMode: 'solid' }
+              : a
+          )
+        );
+        session.setSelectedId(hit.id);
+      } else {
+        session.setShapeFillMode((m) => (m === 'solid' ? 'soft' : 'solid'));
+        session.onNotify('Shape fill active — click a shape or draw a filled shape');
+      }
+      return;
+    }
+
+    // SELECTION TOOL: hit-test any text box, shape, or drawing to select & drag!
+    if (session.tool === 'select') {
+      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+      if (hit) {
+        session.setSelectedId(hit.id);
+        const origBounds = getActionBounds(hit, ctx);
+        dragStateRef.current = {
+          mode: 'move',
+          actionId: hit.id,
+          startPt: pt,
+          origAction: hit,
+          origBounds,
+          snapshotBefore: session.actions,
+          moved: false,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } else {
+        session.setSelectedId(null);
+      }
+      return;
+    }
+
+    // TEXT TOOL: click existing text box to re-edit it, OR click empty spot to create new WYSIWYG text box!
+    if (session.tool === 'text') {
+      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+      if (hit && hit.kind === 'text') {
+        session.startEditingExistingText(hit);
+        return;
+      }
+      const boxW = layerRef.current?.clientWidth ?? 800;
+      const clampedX = Math.max(12, Math.min(pt.x, boxW - 240));
+      const clampedY = Math.max(82, pt.y - 16);
+      session.setSelectedId(null);
+      session.setEditingText({
+        id: null,
+        x: clampedX,
+        y: clampedY,
+        width: 240,
+        text: '',
+      });
+      return;
+    }
+
+    // Also allow clicking an existing text box directly in Pen/Eraser? Wait: with Eraser, clicking a text box deletes it cleanly!
+    if (session.tool === 'eraser') {
+      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+      if (hit && (hit.kind === 'text' || isShapeTool(hit.kind))) {
+        session.commitActionsChange((prev) => prev.filter((a) => a.id !== hit.id));
+        if (session.selectedId === hit.id) session.setSelectedId(null);
+        return;
+      }
+    }
+
+    // Freehand / Shape / Crop drawing
+    session.setSelectedId(null);
     e.currentTarget.setPointerCapture(e.pointerId);
     session.isDrawingRef.current = true;
 
@@ -784,9 +921,17 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     }
 
     if (session.tool === 'pen' || session.tool === 'highlighter' || session.tool === 'eraser') {
-      session.setDraftAction({ kind: session.tool, color: session.color, size: session.brushSize, points: [pt] });
-    } else {
       session.setDraftAction({
+        id: makeActionId(),
+        kind: session.tool,
+        brushStyle: session.tool === 'highlighter' ? 'highlighter' : session.brushStyle,
+        color: session.color,
+        size: session.brushSize,
+        points: [pt],
+      });
+    } else if (isShapeTool(session.tool)) {
+      session.setDraftAction({
+        id: makeActionId(),
         kind: session.tool,
         color: session.color,
         size: session.brushSize,
@@ -794,11 +939,29 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         y1: pt.y,
         x2: pt.x,
         y2: pt.y,
+        fillColor: session.color,
+        fillMode: session.shapeFillMode,
       });
     }
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    // Moving/resizing selected object via canvas drag
+    if (dragStateRef.current) {
+      e.stopPropagation();
+      const pt = getLocalPoint(e);
+      const drag = dragStateRef.current;
+      const dx = pt.x - drag.startPt.x;
+      const dy = pt.y - drag.startPt.y;
+      if (Math.hypot(dx, dy) >= 2) drag.moved = true;
+      const updated =
+        drag.mode === 'move'
+          ? translateAction(drag.origAction, dx, dy)
+          : resizeActionFromSE(drag.origAction, drag.origBounds, dx, dy);
+      session.setActions((prev) => prev.map((a) => (a.id === drag.actionId ? updated : a)));
+      return;
+    }
+
     if (!session.isDrawingRef.current) return;
     e.stopPropagation();
     const pt = getLocalPoint(e);
@@ -816,7 +979,23 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     });
   };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (dragStateRef.current) {
+      e.stopPropagation();
+      const drag = dragStateRef.current;
+      dragStateRef.current = null;
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+      if (drag.moved) {
+        // Record the pre-drag snapshot into undo history cleanly
+        session.commitActionsChange((cur) => cur);
+      }
+      return;
+    }
+
     if (!session.isDrawingRef.current) return;
     e.stopPropagation();
     session.isDrawingRef.current = false;
@@ -843,19 +1022,89 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
       return;
     }
 
-    if (movedDist < 4 && !session.hasUnsavedWork() && session.tool !== 'text') {
-      session.setDraftAction(null);
-      session.resetAllAndResume();
-      return;
-    }
-
     if (session.draftAction) {
       const finished = session.draftAction;
-      session.setActions((prev) => [...prev, finished]);
-      session.setRedoStack([]);
+      // Ignore accidental zero-size shape clicks
+      if (isShapeTool(finished.kind) && movedDist < 5) {
+        session.setDraftAction(null);
+        return;
+      }
+      session.commitActionsChange((prev) => [...prev, finished]);
+      if (isShapeTool(finished.kind)) {
+        session.setSelectedId(finished.id);
+      }
       session.setDraftAction(null);
     }
   };
+
+  const handleCanvasDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.stopPropagation();
+    const box = layerRef.current;
+    if (!box) return;
+    const rect = box.getBoundingClientRect();
+    const hit = hitTestActions(
+      session.actions,
+      e.clientX - rect.left,
+      e.clientY - rect.top,
+      session.canvasRef.current?.getContext('2d')
+    );
+    if (hit && hit.kind === 'text') {
+      session.startEditingExistingText(hit);
+    }
+  };
+
+  // Selection overlay box drag/resize handlers (works regardless of active tool once selected!)
+  const startSelectionOverlayDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    mode: 'move' | 'resize'
+  ) => {
+    if (!session.selectedAction) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const pt = getLocalPoint(e);
+    const origBounds = getActionBounds(
+      session.selectedAction,
+      session.canvasRef.current?.getContext('2d')
+    );
+    dragStateRef.current = {
+      mode,
+      actionId: session.selectedAction.id,
+      startPt: pt,
+      origAction: session.selectedAction,
+      origBounds,
+      snapshotBefore: session.actions,
+      moved: false,
+    };
+    const onMove = (ev: PointerEvent) => {
+      const box = layerRef.current;
+      const drag = dragStateRef.current;
+      if (!box || !drag) return;
+      const rect = box.getBoundingClientRect();
+      const dx = ev.clientX - rect.left - drag.startPt.x;
+      const dy = ev.clientY - rect.top - drag.startPt.y;
+      if (Math.hypot(dx, dy) >= 2) drag.moved = true;
+      const updated =
+        drag.mode === 'move'
+          ? translateAction(drag.origAction, dx, dy)
+          : resizeActionFromSE(drag.origAction, drag.origBounds, dx, dy);
+      session.setActions((prev) => prev.map((a) => (a.id === drag.actionId ? updated : a)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (dragStateRef.current?.moved) {
+        session.commitActionsChange((cur) => cur);
+      }
+      dragStateRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const selectedBounds = useMemo(() => {
+    if (!session.selectedAction || session.editingText?.id === session.selectedAction.id) return null;
+    return getActionBounds(session.selectedAction, session.canvasRef.current?.getContext('2d'));
+  }, [session.selectedAction, session.editingText?.id, session.actions]);
 
   const normalizedCropStyle = session.cropRect
     ? {
@@ -870,15 +1119,21 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     <div
       ref={layerRef}
       className="pause-studio-overlay"
+      style={
+        session.zoomLevel !== 1
+          ? { transform: `scale(${session.zoomLevel})`, transformOrigin: 'center center' }
+          : undefined
+      }
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <canvas
         ref={session.canvasRef}
         className={`pause-paint-canvas tool-${session.tool}`}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handleCanvasPointerMove}
+        onPointerUp={handleCanvasPointerUp}
+        onDoubleClick={handleCanvasDoubleClick}
       />
 
       {session.tool === 'crop' && (
@@ -895,43 +1150,153 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         </div>
       )}
 
-      {session.textInputPos && (
+      {/* Interactive Selection Frame: Grab & Drag to Move, SE Handle to Resize, Click Edit to Re-Edit Text! */}
+      {selectedBounds && session.selectedAction && (
         <div
+          className="pause-selection-box"
           style={{
-            position: 'absolute',
-            left: Math.min(session.textInputPos.x, (layerRef.current?.clientWidth ?? 600) - 220),
-            top: Math.max(12, session.textInputPos.y - 18),
-            zIndex: 28,
-            display: 'flex',
-            gap: 4,
+            left: selectedBounds.x,
+            top: selectedBounds.y,
+            width: selectedBounds.w,
+            height: selectedBounds.h,
+          }}
+          onPointerDown={(e) => startSelectionOverlayDrag(e, 'move')}
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            if (session.selectedAction?.kind === 'text') {
+              session.startEditingExistingText(session.selectedAction);
+            }
           }}
         >
-          <input
-            className="input-field"
-            style={{ width: 200, padding: '5px 8px', fontSize: 13, background: 'rgba(12,14,22,0.95)', color: session.color }}
-            placeholder="Type text & press Enter..."
-            value={session.textDraft}
-            autoFocus
-            onChange={(e) => session.setTextDraft(e.target.value)}
+          <div
+            className="pause-sel-toolbar"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <span className="pause-sel-drag-hint" title="Drag anywhere inside box to move">
+              <Move size={11} /> Move
+            </span>
+            {session.selectedAction.kind === 'text' && (
+              <button
+                type="button"
+                className="pause-sel-act"
+                onClick={() =>
+                  session.selectedAction?.kind === 'text' &&
+                  session.startEditingExistingText(session.selectedAction)
+                }
+                title="Edit text (or double-click)"
+              >
+                <Edit3 size={11} /> Edit
+              </button>
+            )}
+            <button
+              type="button"
+              className="pause-sel-act"
+              onClick={session.duplicateSelectedAction}
+              title="Duplicate"
+            >
+              <Copy size={11} />
+            </button>
+            <button
+              type="button"
+              className="pause-sel-act danger"
+              onClick={session.deleteSelectedAction}
+              title="Delete (Del)"
+            >
+              <Trash2 size={11} />
+            </button>
+          </div>
+
+          <div
+            className="pause-sel-handle-se"
+            onPointerDown={(e) => startSelectionOverlayDrag(e, 'resize')}
+            title="Drag to resize"
+          />
+        </div>
+      )}
+
+      {/* Live On-Canvas WYSIWYG Rich Text Editor (100% shortcut-safe while typing B, T, F, M, Space!) */}
+      {session.editingText && (
+        <div
+          className="pause-inline-text-box"
+          style={{
+            left: session.editingText.x,
+            top: session.editingText.y,
+            minWidth: Math.max(180, session.editingText.width),
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <textarea
+            ref={inlineTextRef}
+            className="pause-inline-textarea"
+            rows={Math.max(1, session.editingText.text.split('\n').length)}
+            placeholder="Type text here… (Enter = Done, Shift+Enter = New Line)"
+            value={session.editingText.text}
+            style={{
+              width: Math.max(180, session.editingText.width),
+              fontSize: `${session.textFormat.fontSize}px`,
+              fontWeight: session.textFormat.bold ? 700 : 500,
+              fontStyle: session.textFormat.italic ? 'italic' : 'normal',
+              textDecoration: [
+                session.textFormat.underline ? 'underline' : '',
+                session.textFormat.strikethrough ? 'line-through' : '',
+              ]
+                .filter(Boolean)
+                .join(' ') || 'none',
+              textAlign: session.textFormat.align,
+              color: session.color,
+              background: session.textFormat.bgFill ? 'rgba(10, 12, 20, 0.85)' : 'rgba(10, 12, 20, 0.25)',
+            }}
+            onChange={(e) =>
+              session.setEditingText((prev) => (prev ? { ...prev, text: e.target.value } : null))
+            }
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
+              // Strictly isolate ALL keystrokes (B, T, F, M, Space, etc.) inside this text editor!
+              e.stopPropagation();
+              if ((e.key === 'Enter' && !e.shiftKey) || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
                 e.preventDefault();
-                session.commitTextStamp();
+                session.commitEditingText();
               } else if (e.key === 'Escape') {
-                session.setTextInputPos(null);
+                e.preventDefault();
+                session.setEditingText(null);
               }
             }}
+            onKeyUp={(e) => e.stopPropagation()}
           />
-          <button type="button" className="btn-primary" style={{ height: 32, padding: '0 10px', fontSize: 12 }} onClick={session.commitTextStamp}>
-            Add
-          </button>
+          <div className="pause-inline-text-actions">
+            <button
+              type="button"
+              className="pause-inline-done-btn"
+              onClick={session.commitEditingText}
+              title="Commit text (Enter)"
+            >
+              <Check size={12} /> Done
+            </button>
+            <button
+              type="button"
+              className="pause-inline-cancel-btn"
+              onClick={() => session.setEditingText(null)}
+              title="Cancel (Esc)"
+            >
+              <X size={12} />
+            </button>
+          </div>
         </div>
       )}
 
       {/* Save to Single Combined PDF Queue vs Discard Permission Dialog */}
       {session.showSavePrompt && (
         <div className="pause-confirm-backdrop" onClick={() => session.setShowSavePrompt(false)}>
-          <div className="pause-confirm-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Save or Discard Pause Edits">
+          <div
+            className="pause-confirm-card"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Save or Discard Pause Edits"
+          >
             <h3 style={{ margin: '0 0 6px', fontSize: 17, fontWeight: 800, color: '#f8fafc' }}>
               Add pause edits to your Study PDF Queue?
             </h3>
@@ -939,15 +1304,19 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
               You have{' '}
               <strong>
                 {[
-                  session.actions.length > 0 ? `${session.actions.length} paint edit${session.actions.length === 1 ? '' : 's'}` : '',
-                  session.captures.length > 0 ? `${session.captures.length} screenshot${session.captures.length === 1 ? '' : 's'}` : '',
+                  session.actions.length > 0
+                    ? `${session.actions.length} paint edit${session.actions.length === 1 ? '' : 's'}`
+                    : '',
+                  session.captures.length > 0
+                    ? `${session.captures.length} screenshot${session.captures.length === 1 ? '' : 's'}`
+                    : '',
                   session.noteText.trim() ? 'written notes' : '',
                 ]
                   .filter(Boolean)
                   .join(', ')}
               </strong>
               . Saving captures a screenshot and adds it to <strong>1 combined PDF</strong> for this video
-              {session.queuedCount > 0 ? ` (${session.queuedCount} already queued)` : ''} — so you can keep watching and export ONE PDF at the end!
+              {session.queuedCount > 0 ? ` (${session.queuedCount} already queued)` : ''}.
             </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <button
@@ -961,7 +1330,13 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
               <button
                 type="button"
                 className="btn-secondary"
-                style={{ height: 36, fontSize: 12.5, background: 'rgba(239,68,68,0.18)', color: '#fca5a5', borderColor: '#ef4444' }}
+                style={{
+                  height: 36,
+                  fontSize: 12.5,
+                  background: 'rgba(239,68,68,0.18)',
+                  color: '#fca5a5',
+                  borderColor: '#ef4444',
+                }}
                 onClick={session.resetAllAndResume}
               >
                 Discard &amp; Resume
@@ -976,7 +1351,17 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
               </button>
             </div>
             {(session.queuedCount > 0 || session.hasUnsavedWork()) && (
-              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.12)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <div
+                style={{
+                  marginTop: 12,
+                  paddingTop: 10,
+                  borderTop: '1px solid rgba(255,255,255,0.12)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
                 <span style={{ fontSize: 11.5, color: '#94a3b8' }}>
                   Done with this video? Download all queued pages in 1 PDF:
                 </span>
@@ -986,7 +1371,8 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
                   style={{ height: 30, fontSize: 11.5, padding: '0 10px' }}
                   onClick={session.handleExportCombinedNow}
                 >
-                  <FileDown size={13} /> Export 1 PDF ({session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)})
+                  <FileDown size={13} /> Export 1 PDF (
+                  {session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)})
                 </button>
               </div>
             )}
@@ -997,28 +1383,639 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
   );
 };
 
-// 3. RIGHT VERTICAL EDITING TOOLBAR RAIL — Slides Out Smoothly From Hidden Right Door in Fullscreen!
-// Zero layout shift / zero video stretching; spam-proof GPU transform animation.
-export const PauseRightToolRail: React.FC<{ session: PauseStudySession; open: boolean }> = ({
+// ============================================================================
+// 2. PRO MS PAINT-STYLE TOP STUDIO RIBBON BAR (Exact Layout from Images 1 & 2!)
+//    Left/Center Box: Play | Selection | Tools | Brushes | Shapes | Colors | History
+//    Right Box: Bookmarks | Filters | Timer | Snapshot | Crop | Note | Calc | Save/PDF
+//    Sub-Bar (when Text active/selected): Size | B I U S | Align | Background fill
+// ============================================================================
+
+const SHAPE_GALLERY: { id: ShapeKind; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
+  { id: 'line', label: 'Line', icon: Minus },
+  { id: 'arrow', label: 'Arrow', icon: ArrowUpRight },
+  { id: 'circle', label: 'Oval / Circle', icon: Circle },
+  { id: 'rect', label: 'Rectangle', icon: Square },
+  { id: 'roundRect', label: 'Rounded Rectangle', icon: Square },
+  { id: 'triangle', label: 'Triangle', icon: Triangle },
+  { id: 'rightTriangle', label: 'Right Triangle', icon: Triangle },
+  { id: 'diamond', label: 'Diamond', icon: Diamond },
+  { id: 'hexagon', label: 'Hexagon', icon: Hexagon },
+  { id: 'arrowRight', label: 'Right Arrow', icon: ArrowRight },
+  { id: 'arrowLeft', label: 'Left Arrow', icon: ArrowLeft },
+  { id: 'arrowUp', label: 'Up Arrow', icon: ArrowUp },
+  { id: 'arrowDown', label: 'Down Arrow', icon: ArrowDown },
+  { id: 'star', label: 'Star', icon: Star },
+  { id: 'callout', label: 'Callout Bubble', icon: MessageSquare },
+];
+
+export interface PauseTopStudioRibbonProps {
+  session: PauseStudySession;
+  open: boolean;
+  notesCount: number;
+  timerRunning: boolean;
+  studioOpen: boolean;
+  studioTab: 'bookmarks' | 'filters' | 'timer';
+  onToggleStudioTab: (tab: 'bookmarks' | 'filters' | 'timer') => void;
+}
+
+export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
   session,
   open,
+  notesCount,
+  timerRunning,
+  studioOpen,
+  studioTab,
+  onToggleStudioTab,
 }) => {
+  const [showBrushesMenu, setShowBrushesMenu] = useState(false);
+  const [showShapesMore, setShowShapesMore] = useState(false);
+
+  const showTextSubbar =
+    open &&
+    (session.tool === 'text' ||
+      Boolean(session.editingText) ||
+      session.selectedAction?.kind === 'text');
+
+  useEffect(() => {
+    if (!open) {
+      setShowBrushesMenu(false);
+      setShowShapesMore(false);
+    }
+  }, [open]);
+
   return (
     <div
-      className={`pause-door-rail-wrap ${open ? 'is-open' : ''}`}
+      className={`pause-top-ribbon-shell ${open ? 'is-open' : ''}`}
+      onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      {/* On-Demand Floating Write Note Popover (opens only when user clicks Write Note in right rail) */}
+      {/* Main Unified Top Ribbon (Left Paint Bar + Vertical Divider + Right Studio Bar) */}
+      <div className="pause-top-ribbon" role="toolbar" aria-label="Pause Paint & Studio Ribbon">
+        {/* === LEFT SECTION: PLAY + PAINT RIBBON (Image 1 & Image 2 Left Red Box) === */}
+        <div className="pause-ribbon-paint-side">
+          {/* Play / Resume */}
+          <button
+            type="button"
+            className="pause-ribbon-play-btn"
+            onClick={session.requestResume}
+            title="Resume Video"
+            aria-label="Resume Video"
+          >
+            <Play size={14} fill="currentColor" />
+            <span>Play</span>
+          </button>
+
+          <div className="pause-ribbon-sep" />
+
+          {/* Selection (Select, Grab & Move, Resize, Double-Click to Re-Edit!) */}
+          <div className="pause-ribbon-group">
+            <button
+              type="button"
+              className={`pause-ribbon-tall-btn ${session.tool === 'select' ? 'active' : ''}`}
+              onClick={() => session.setTool('select')}
+              title="Select, Move, Resize & Click Text to Re-Edit"
+              aria-label="Selection tool"
+            >
+              <SquareDashed size={18} />
+              <span>Select</span>
+            </button>
+          </div>
+
+          <div className="pause-ribbon-sep" />
+
+          {/* Tools (2x3 MS Paint Grid: Pencil, Fill Bucket, Text A, Eraser, Eyedropper, Zoom) */}
+          <div className="pause-ribbon-group">
+            <div className="pause-ribbon-tools-grid">
+              <button
+                type="button"
+                className={`pause-ribbon-tool-btn ${session.tool === 'pen' ? 'active' : ''}`}
+                onClick={() => session.setTool('pen')}
+                title="Pencil / Pen"
+                aria-label="Pen"
+              >
+                <Pencil size={14} />
+              </button>
+              <button
+                type="button"
+                className={`pause-ribbon-tool-btn ${session.tool === 'fill' ? 'active' : ''}`}
+                onClick={() => session.setTool('fill')}
+                title="Fill Bucket (click shape to fill)"
+                aria-label="Fill bucket"
+              >
+                <PaintBucket size={14} />
+              </button>
+              <button
+                type="button"
+                className={`pause-ribbon-tool-btn ${session.tool === 'text' ? 'active' : ''}`}
+                onClick={() => session.setTool('text')}
+                title="Text Box (click anywhere to type or click existing text to edit)"
+                aria-label="Text tool"
+              >
+                <Type size={14} />
+              </button>
+              <button
+                type="button"
+                className={`pause-ribbon-tool-btn ${session.tool === 'eraser' ? 'active' : ''}`}
+                onClick={() => session.setTool('eraser')}
+                title="Eraser (click object or swipe)"
+                aria-label="Eraser"
+              >
+                <Eraser size={14} />
+              </button>
+              <button
+                type="button"
+                className={`pause-ribbon-tool-btn ${session.tool === 'eyedropper' ? 'active' : ''}`}
+                onClick={() => session.setTool('eyedropper')}
+                title="Color Picker (pick color from video frame)"
+                aria-label="Color picker"
+              >
+                <Pipette size={14} />
+              </button>
+              <button
+                type="button"
+                className={`pause-ribbon-tool-btn ${session.tool === 'zoom' || session.zoomLevel > 1 ? 'active' : ''}`}
+                onClick={() => session.setTool('zoom')}
+                title={`Zoom (${session.zoomLevel}× — click canvas to cycle)`}
+                aria-label="Zoom tool"
+              >
+                <ZoomIn size={14} />
+              </button>
+            </div>
+            <span className="pause-ribbon-group-lbl">Tools</span>
+          </div>
+
+          <div className="pause-ribbon-sep" />
+
+          {/* Brushes Dropdown (Pen / Highlighter / Calligraphy / Dashed + Size) */}
+          <div className="pause-ribbon-group pause-ribbon-pop-anchor">
+            <button
+              type="button"
+              className={`pause-ribbon-tall-btn ${showBrushesMenu || session.tool === 'highlighter' ? 'active' : ''}`}
+              onClick={() => {
+                setShowBrushesMenu((v) => !v);
+                setShowShapesMore(false);
+              }}
+              title="Brushes & Thickness"
+              aria-label="Brushes"
+            >
+              <Paintbrush size={17} />
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                {session.brushSize}px <ChevronDown size={10} />
+              </span>
+            </button>
+            {showBrushesMenu && (
+              <div className="pause-ribbon-dropdown">
+                <div className="pause-drop-title">Brush Style</div>
+                <div className="pause-drop-grid-2">
+                  {(
+                    [
+                      ['pen', 'Marker Pen'],
+                      ['highlighter', 'Highlighter'],
+                      ['calligraphy', 'Calligraphy'],
+                      ['dashed', 'Dashed Line'],
+                    ] as const
+                  ).map(([id, lbl]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`pause-drop-opt ${session.brushStyle === id ? 'active' : ''}`}
+                      onClick={() => {
+                        session.setBrushStyle(id);
+                        session.setTool(id === 'highlighter' ? 'highlighter' : 'pen');
+                        setShowBrushesMenu(false);
+                      }}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+                <div className="pause-drop-title" style={{ marginTop: 8 }}>
+                  Size ({session.brushSize}px)
+                </div>
+                <div className="pause-drop-sizes">
+                  {[2, 4, 6, 10, 16].map((sz) => (
+                    <button
+                      key={sz}
+                      type="button"
+                      className={`pause-drop-opt ${session.brushSize === sz ? 'active' : ''}`}
+                      onClick={() => {
+                        session.setBrushSize(sz);
+                        setShowBrushesMenu(false);
+                      }}
+                    >
+                      {sz}px
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="pause-ribbon-sep" />
+
+          {/* Shapes Gallery (Inline quick shapes + More dropdown + Fill mode) */}
+          <div className="pause-ribbon-group pause-ribbon-pop-anchor">
+            <div className="pause-ribbon-shapes-wrap">
+              <div className="pause-ribbon-shapes-grid">
+                {SHAPE_GALLERY.slice(0, 10).map((sh) => {
+                  const Icon = sh.icon;
+                  return (
+                    <button
+                      key={sh.id}
+                      type="button"
+                      className={`pause-ribbon-shape-btn ${session.tool === sh.id ? 'active' : ''}`}
+                      onClick={() => session.setTool(sh.id)}
+                      title={sh.label}
+                      aria-label={sh.label}
+                    >
+                      <Icon size={13} />
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                <button
+                  type="button"
+                  className={`pause-ribbon-mini-btn ${showShapesMore ? 'active' : ''}`}
+                  onClick={() => {
+                    setShowShapesMore((v) => !v);
+                    setShowBrushesMenu(false);
+                  }}
+                  title="More shapes (Arrows, Star, Callout)"
+                  aria-label="More shapes"
+                >
+                  <ChevronDown size={12} />
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-mini-btn ${session.shapeFillMode !== 'none' ? 'active' : ''}`}
+                  onClick={() =>
+                    session.setShapeFillMode((m) => (m === 'none' ? 'soft' : m === 'soft' ? 'solid' : 'none'))
+                  }
+                  title={`Shape Fill: ${session.shapeFillMode === 'none' ? 'Outline only' : session.shapeFillMode === 'soft' ? 'Soft translucent fill' : 'Solid fill'}`}
+                  aria-label="Toggle shape fill"
+                >
+                  <PaintBucket size={11} />
+                </button>
+              </div>
+            </div>
+            <span className="pause-ribbon-group-lbl">Shapes</span>
+
+            {showShapesMore && (
+              <div className="pause-ribbon-dropdown" style={{ width: 224 }}>
+                <div className="pause-drop-title">All Shapes</div>
+                <div className="pause-drop-shapes-all">
+                  {SHAPE_GALLERY.map((sh) => {
+                    const Icon = sh.icon;
+                    return (
+                      <button
+                        key={sh.id}
+                        type="button"
+                        className={`pause-drop-opt ${session.tool === sh.id ? 'active' : ''}`}
+                        style={{ justifyContent: 'center', padding: '6px 0' }}
+                        onClick={() => {
+                          session.setTool(sh.id);
+                          setShowShapesMore(false);
+                        }}
+                        title={sh.label}
+                      >
+                        <Icon size={15} />
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="pause-drop-title" style={{ marginTop: 8 }}>
+                  Shape Fill
+                </div>
+                <div className="pause-drop-sizes">
+                  {(
+                    [
+                      ['none', 'Outline'],
+                      ['soft', 'Soft'],
+                      ['solid', 'Solid'],
+                    ] as const
+                  ).map(([m, lbl]) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className={`pause-drop-opt ${session.shapeFillMode === m ? 'active' : ''}`}
+                      onClick={() => session.setShapeFillMode(m)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="pause-ribbon-sep" />
+
+          {/* Colors (Active Color Ring + 2x10 Paint Swatch Palette + Custom Wheel) */}
+          <div className="pause-ribbon-group">
+            <div className="pause-ribbon-colors-wrap">
+              <div
+                className="pause-active-color-ring"
+                style={{ background: session.color }}
+                title={`Active Color: ${session.color.toUpperCase()}`}
+              />
+              <div className="pause-ribbon-swatches">
+                <div className="pause-swatch-row">
+                  {PAINT_COLORS_ROW1.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`pause-swatch-dot ${session.color.toLowerCase() === hex ? 'active' : ''}`}
+                      style={{ background: hex }}
+                      onClick={() => session.setColor(hex)}
+                      title={hex}
+                      aria-label={`Color ${hex}`}
+                    />
+                  ))}
+                </div>
+                <div className="pause-swatch-row">
+                  {PAINT_COLORS_ROW2.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`pause-swatch-dot ${session.color.toLowerCase() === hex ? 'active' : ''}`}
+                      style={{ background: hex }}
+                      onClick={() => session.setColor(hex)}
+                      title={hex}
+                      aria-label={`Color ${hex}`}
+                    />
+                  ))}
+                </div>
+              </div>
+              <label className="pause-color-wheel-btn" title="Custom color">
+                <input
+                  type="color"
+                  value={session.color}
+                  onChange={(e) => session.setColor(e.target.value)}
+                  aria-label="Pick custom color"
+                />
+              </label>
+            </div>
+            <span className="pause-ribbon-group-lbl">Colors</span>
+          </div>
+
+          <div className="pause-ribbon-sep" />
+
+          {/* History (Undo / Redo / Clear) */}
+          <div className="pause-ribbon-group">
+            <div className="pause-ribbon-history">
+              <button
+                type="button"
+                className="pause-ribbon-tool-btn"
+                disabled={!session.canUndo}
+                onClick={session.undo}
+                title="Undo (Ctrl+Z)"
+                aria-label="Undo"
+              >
+                <Undo2 size={14} />
+              </button>
+              <button
+                type="button"
+                className="pause-ribbon-tool-btn"
+                disabled={!session.canRedo}
+                onClick={session.redo}
+                title="Redo (Ctrl+Y)"
+                aria-label="Redo"
+              >
+                <Redo2 size={14} />
+              </button>
+              <button
+                type="button"
+                className="pause-ribbon-tool-btn"
+                disabled={session.actions.length === 0}
+                onClick={session.clearAllActions}
+                title="Clear All Drawings"
+                aria-label="Clear Paint"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+            <span className="pause-ribbon-group-lbl">History</span>
+          </div>
+        </div>
+
+        {/* === MAJOR VERTICAL DIVIDER (Matches Image 2 Red Split!) === */}
+        <div className="pause-ribbon-major-split" />
+
+        {/* === RIGHT SECTION: STUDIO TOOLS (Moved from Old Left Rail + Bottom-Right Studio!) === */}
+        <div className="pause-ribbon-studio-side">
+          <button
+            type="button"
+            className={`pause-ribbon-studio-btn ${studioOpen && studioTab === 'bookmarks' ? 'active' : ''}`}
+            onClick={() => onToggleStudioTab('bookmarks')}
+            title="Notes & Bookmarks"
+            aria-label="Notes and Bookmarks"
+          >
+            <BookmarkIcon size={15} />
+            {notesCount > 0 && <span className="pause-ribbon-badge">{notesCount}</span>}
+          </button>
+          <button
+            type="button"
+            className={`pause-ribbon-studio-btn ${studioOpen && studioTab === 'filters' ? 'active' : ''}`}
+            onClick={() => onToggleStudioTab('filters')}
+            title="Video Filters & Audio EQ"
+            aria-label="Video Filters and Audio EQ"
+          >
+            <Sliders size={15} />
+          </button>
+          <button
+            type="button"
+            className={`pause-ribbon-studio-btn ${studioOpen && studioTab === 'timer' ? 'active' : ''}`}
+            onClick={() => onToggleStudioTab('timer')}
+            title="Study Timer"
+            aria-label="Study Timer"
+          >
+            <Timer size={15} />
+            {timerRunning && <span className="pause-ribbon-live-dot" />}
+          </button>
+
+          <div className="pause-ribbon-sep" />
+
+          <button
+            type="button"
+            className="pause-ribbon-studio-btn"
+            onClick={session.handleFullScreenshot}
+            title="Full Screenshot (Video + Paint)"
+            aria-label="Full Screenshot"
+          >
+            <Camera size={15} />
+          </button>
+          <button
+            type="button"
+            className={`pause-ribbon-studio-btn ${session.tool === 'crop' ? 'accent' : ''}`}
+            onClick={() => {
+              session.setTool((t) => (t === 'crop' ? 'pen' : 'crop'));
+              session.onNotify('Drag a box over any area to screenshot it!');
+            }}
+            title="Area Crop Screenshot"
+            aria-label="Area Crop Screenshot"
+          >
+            <Crop size={15} />
+          </button>
+          <button
+            type="button"
+            className={`pause-ribbon-studio-btn ${session.showNoteBox ? 'accent' : ''}`}
+            onClick={() => session.setShowNoteBox((s) => !s)}
+            title="Write Note"
+            aria-label="Toggle Write Note Box"
+          >
+            <StickyNote size={15} />
+          </button>
+          <button
+            type="button"
+            className={`pause-ribbon-studio-btn ${session.showCalculator ? 'accent' : ''}`}
+            onClick={() => session.setShowCalculator((s) => !s)}
+            title="Study Calculator"
+            aria-label="Toggle Calculator"
+          >
+            <Calculator size={15} />
+          </button>
+
+          {session.hasUnsavedWork() && (
+            <button
+              type="button"
+              className="pause-ribbon-action-pill save"
+              onClick={session.handleSaveToQueueAndResume}
+              title="Save screenshot & notes to PDF Queue and Resume"
+              aria-label="Save to PDF Queue"
+            >
+              <Check size={13} strokeWidth={2.8} />
+              <span>Save</span>
+            </button>
+          )}
+          {session.queuedCount > 0 && (
+            <button
+              type="button"
+              className="pause-ribbon-action-pill pdf"
+              onClick={session.handleExportCombinedNow}
+              title={`Download 1 Combined PDF (${session.queuedCount} pages)`}
+              aria-label={`Export 1 Combined PDF (${session.queuedCount} pages)`}
+            >
+              <FileDown size={13} />
+              <span>PDF ({session.queuedCount})</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* === FLOATING TEXT FORMATTING SUB-BAR (Exact Bottom Row of Image 1, NO Font Family!) === */}
+      {showTextSubbar && (
+        <div className="pause-text-subbar" role="toolbar" aria-label="Text Formatting Bar">
+          <select
+            className="pause-text-size-select"
+            value={session.textFormat.fontSize}
+            onChange={(e) => session.updateTextFormat({ fontSize: Number(e.target.value) })}
+            aria-label="Text font size"
+            title="Font Size"
+          >
+            {[14, 16, 18, 22, 26, 32, 40, 48].map((sz) => (
+              <option key={sz} value={sz}>
+                {sz}
+              </option>
+            ))}
+          </select>
+
+          <div className="pause-subbar-sep" />
+
+          <button
+            type="button"
+            className={`pause-fmt-btn ${session.textFormat.bold ? 'active' : ''}`}
+            onClick={() => session.updateTextFormat({ bold: !session.textFormat.bold })}
+            title="Bold"
+            aria-label="Bold"
+          >
+            <Bold size={14} />
+          </button>
+          <button
+            type="button"
+            className={`pause-fmt-btn ${session.textFormat.italic ? 'active' : ''}`}
+            onClick={() => session.updateTextFormat({ italic: !session.textFormat.italic })}
+            title="Italic"
+            aria-label="Italic"
+          >
+            <Italic size={14} />
+          </button>
+          <button
+            type="button"
+            className={`pause-fmt-btn ${session.textFormat.underline ? 'active' : ''}`}
+            onClick={() => session.updateTextFormat({ underline: !session.textFormat.underline })}
+            title="Underline"
+            aria-label="Underline"
+          >
+            <Underline size={14} />
+          </button>
+          <button
+            type="button"
+            className={`pause-fmt-btn ${session.textFormat.strikethrough ? 'active' : ''}`}
+            onClick={() => session.updateTextFormat({ strikethrough: !session.textFormat.strikethrough })}
+            title="Strikethrough"
+            aria-label="Strikethrough"
+          >
+            <Strikethrough size={14} />
+          </button>
+
+          <div className="pause-subbar-sep" />
+
+          <button
+            type="button"
+            className={`pause-fmt-btn ${session.textFormat.align === 'left' ? 'active' : ''}`}
+            onClick={() => session.updateTextFormat({ align: 'left' })}
+            title="Align Left"
+            aria-label="Align Left"
+          >
+            <AlignLeft size={14} />
+          </button>
+          <button
+            type="button"
+            className={`pause-fmt-btn ${session.textFormat.align === 'center' ? 'active' : ''}`}
+            onClick={() => session.updateTextFormat({ align: 'center' })}
+            title="Align Center"
+            aria-label="Align Center"
+          >
+            <AlignCenter size={14} />
+          </button>
+          <button
+            type="button"
+            className={`pause-fmt-btn ${session.textFormat.align === 'right' ? 'active' : ''}`}
+            onClick={() => session.updateTextFormat({ align: 'right' })}
+            title="Align Right"
+            aria-label="Align Right"
+          >
+            <AlignRight size={14} />
+          </button>
+
+          <div className="pause-subbar-sep" />
+
+          <label className="pause-bgfill-check">
+            <input
+              type="checkbox"
+              checked={session.textFormat.bgFill}
+              onChange={(e) => session.updateTextFormat({ bgFill: e.target.checked })}
+            />
+            <span>Background fill</span>
+          </label>
+        </div>
+      )}
+
+      {/* === ON-DEMAND TOP-RIGHT FLOATING WRITE NOTE & CALCULATOR POPOVERS === */}
       {open && session.showNoteBox && (
-        <div className="pause-side-popover pause-side-note" role="dialog" aria-label="Pause Write Note Box">
+        <div className="pause-top-popover pause-top-note" role="dialog" aria-label="Pause Write Note Box">
           <div className="pause-panel-head">
             <span>Write Note · {formatTime(session.currentTime)}</span>
             <div style={{ display: 'flex', gap: 4 }}>
               <button
                 type="button"
                 className="pause-mini-btn"
-                onClick={() => session.setNoteText((t) => `${t}${t ? '\n' : ''}[${formatTime(session.currentTime)}] `)}
+                onClick={() =>
+                  session.setNoteText((t) => `${t}${t ? '\n' : ''}[${formatTime(session.currentTime)}] `)
+                }
                 title="Insert timestamp"
               >
                 + Time
@@ -1036,9 +2033,11 @@ export const PauseRightToolRail: React.FC<{ session: PauseStudySession; open: bo
           <textarea
             className="pause-note-textarea"
             autoFocus
-            placeholder="Write formulas, key points, or lecture thoughts... Exported into your PDF on save."
+            placeholder="Write formulas, key points, or lecture thoughts… Exported into your PDF on save."
             value={session.noteText}
             onChange={(e) => session.setNoteText(e.target.value)}
+            onKeyDown={(e) => e.stopPropagation()}
+            onKeyUp={(e) => e.stopPropagation()}
           />
           {session.captures.length > 0 && (
             <div className="pause-dock-captures">
@@ -1065,11 +2064,10 @@ export const PauseRightToolRail: React.FC<{ session: PauseStudySession; open: bo
         </div>
       )}
 
-      {/* On-Demand Floating Pause Calculator Popover */}
       {open && session.showCalculator && (
         <div
-          className="pause-side-popover pause-side-calc"
-          style={{ right: session.showNoteBox ? 394 : 74 }}
+          className="pause-top-popover pause-top-calc"
+          style={{ right: session.showNoteBox ? 356 : 14 }}
           role="dialog"
           aria-label="Pause Calculator"
         >
@@ -1097,11 +2095,13 @@ export const PauseRightToolRail: React.FC<{ session: PauseStudySession; open: bo
             placeholder="0"
             onChange={(e) => session.setCalcDisplay(e.target.value)}
             onKeyDown={(e) => {
+              e.stopPropagation();
               if (e.key === 'Enter') {
                 e.preventDefault();
                 session.handleCalcKey('=');
               }
             }}
+            onKeyUp={(e) => e.stopPropagation()}
           />
           <div className="pause-calc-grid">
             {['C', '⌫', '(', ')', '7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '-', '0', '.', '%', '+', '√', 'x²', '^', '='].map(
@@ -1119,220 +2119,6 @@ export const PauseRightToolRail: React.FC<{ session: PauseStudySession; open: bo
           </div>
         </div>
       )}
-
-      <aside
-        className="pause-right-rail pause-right-rail-pro"
-        role="toolbar"
-        aria-orientation="vertical"
-        aria-label="Vertical Pause Editing Tools"
-      >
-        <button
-          type="button"
-          className="pause-rail-resume-pro"
-          onClick={session.requestResume}
-          title="Resume Video (Space / Backspace)"
-          aria-label="Resume Video"
-        >
-          <Play size={14} fill="currentColor" />
-          <span>Play</span>
-        </button>
-
-        <div className="pause-rail-section-label">Draw</div>
-        {/* Pro 2-Column Paint Tool Grid — easy to click, zero bottom clipping! */}
-        <div className="pause-rail-grid-2">
-          {(
-            [
-              ['pen', Pencil, 'Pen'],
-              ['highlighter', Highlighter, 'Highlighter'],
-              ['text', Type, 'Add Text'],
-              ['arrow', ArrowUpRight, 'Arrow'],
-              ['rect', Square, 'Rectangle'],
-              ['circle', Circle, 'Circle'],
-              ['line', Minus, 'Line'],
-              ['eraser', Eraser, 'Eraser'],
-            ] as const
-          ).map(([id, Icon, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`pause-rail-btn pause-right-tip ${session.tool === id ? 'active' : ''}`}
-              data-tip={label}
-              onClick={() => session.setTool(id)}
-              title={label}
-              aria-label={label}
-            >
-              <Icon size={16} />
-            </button>
-          ))}
-        </div>
-
-        <div className="pause-rail-divider" />
-
-        {/* 3x2 Color Swatch Palette + Interactive Brush Size Pill */}
-        <div className="pause-rail-colors-3">
-          {COLORS.map((hex) => (
-            <button
-              key={hex}
-              type="button"
-              className={`pause-color-dot ${session.color === hex ? 'active' : ''}`}
-              style={{ background: hex }}
-              onClick={() => {
-                session.setColor(hex);
-                if (session.tool === 'eraser' || session.tool === 'crop') session.setTool('pen');
-              }}
-              title={`Color ${hex}`}
-              aria-label={`Color ${hex}`}
-            />
-          ))}
-        </div>
-
-        <button
-          type="button"
-          className="pause-rail-size-pill pause-right-tip"
-          data-tip="Cycle Brush Size"
-          onClick={() => session.setBrushSize((s) => (s >= 12 ? 2 : s + 3))}
-          title={`Brush Size: ${session.brushSize}px (click to cycle)`}
-        >
-          <span
-            className="pause-size-dot"
-            style={{
-              width: Math.min(12, Math.max(4, session.brushSize)),
-              height: Math.min(12, Math.max(4, session.brushSize)),
-              background: session.color,
-            }}
-          />
-          <span>{session.brushSize}px</span>
-        </button>
-
-        <div className="pause-rail-divider" />
-
-        {/* 3-Column History Controls */}
-        <div className="pause-rail-grid-3">
-          <button
-            type="button"
-            className="pause-rail-btn pause-rail-btn-sm pause-right-tip"
-            data-tip="Undo"
-            disabled={session.actions.length === 0}
-            onClick={() => {
-              session.setActions((prev) => {
-                if (prev.length === 0) return prev;
-                session.setRedoStack((r) => [prev[prev.length - 1], ...r]);
-                return prev.slice(0, -1);
-              });
-            }}
-            title="Undo"
-            aria-label="Undo"
-          >
-            <Undo2 size={14} />
-          </button>
-          <button
-            type="button"
-            className="pause-rail-btn pause-rail-btn-sm pause-right-tip"
-            data-tip="Redo"
-            disabled={session.redoStack.length === 0}
-            onClick={() => {
-              session.setRedoStack((prev) => {
-                if (prev.length === 0) return prev;
-                session.setActions((a) => [...a, prev[0]]);
-                return prev.slice(1);
-              });
-            }}
-            title="Redo"
-            aria-label="Redo"
-          >
-            <Redo2 size={14} />
-          </button>
-          <button
-            type="button"
-            className="pause-rail-btn pause-rail-btn-sm pause-right-tip"
-            data-tip="Clear All"
-            disabled={session.actions.length === 0}
-            onClick={() => {
-              session.setActions([]);
-              session.setRedoStack([]);
-            }}
-            title="Clear Paint"
-            aria-label="Clear Paint"
-          >
-            <Trash2 size={14} />
-          </button>
-        </div>
-
-        <div className="pause-rail-divider" />
-
-        <div className="pause-rail-section-label">Studio</div>
-        {/* 2-Column Capture, Crop, Write Note & Calculator */}
-        <div className="pause-rail-grid-2">
-          <button
-            type="button"
-            className="pause-rail-btn pause-right-tip"
-            data-tip="Full Snapshot"
-            onClick={session.handleFullScreenshot}
-            title="Full Screenshot (Video + Paint)"
-            aria-label="Full Screenshot"
-          >
-            <Camera size={16} />
-          </button>
-          <button
-            type="button"
-            className={`pause-rail-btn pause-right-tip ${session.tool === 'crop' ? 'accent' : ''}`}
-            data-tip="Area Crop"
-            onClick={() => {
-              session.setTool((t) => (t === 'crop' ? 'pen' : 'crop'));
-              session.onNotify('Drag a box over any area to screenshot it!');
-            }}
-            title="Area Crop Screenshot"
-            aria-label="Area Crop Screenshot"
-          >
-            <Crop size={16} />
-          </button>
-          <button
-            type="button"
-            className={`pause-rail-btn pause-right-tip ${session.showNoteBox ? 'accent' : ''}`}
-            data-tip="Write Note"
-            onClick={() => session.setShowNoteBox((s) => !s)}
-            title="Toggle Write Note Box"
-            aria-label="Toggle Write Note Box"
-          >
-            <StickyNote size={16} />
-          </button>
-          <button
-            type="button"
-            className={`pause-rail-btn pause-right-tip ${session.showCalculator ? 'accent' : ''}`}
-            data-tip="Calculator"
-            onClick={() => session.setShowCalculator((s) => !s)}
-            title="Toggle Pause-Screen Calculator"
-            aria-label="Toggle Calculator"
-          >
-            <Calculator size={16} />
-          </button>
-        </div>
-
-        {session.hasUnsavedWork() && (
-          <button
-            type="button"
-            className="pause-rail-save-pro"
-            onClick={session.handleSaveToQueueAndResume}
-            title="Save screenshot & notes to PDF Queue and Resume"
-            aria-label="Save to PDF Queue"
-          >
-            <Check size={14} strokeWidth={2.8} />
-            <span>Save</span>
-          </button>
-        )}
-        {session.queuedCount > 0 && (
-          <button
-            type="button"
-            className="pause-rail-export-pro"
-            onClick={session.handleExportCombinedNow}
-            title={`Download 1 Combined PDF (${session.queuedCount} queued page${session.queuedCount === 1 ? '' : 's'})`}
-            aria-label={`Export 1 Combined PDF (${session.queuedCount} pages)`}
-          >
-            <FileDown size={14} />
-            <span>PDF ({session.queuedCount})</span>
-          </button>
-        )}
-      </aside>
     </div>
   );
 };
