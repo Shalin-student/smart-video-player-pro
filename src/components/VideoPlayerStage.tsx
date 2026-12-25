@@ -14,6 +14,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  PanelRightClose,
   Pause,
   PictureInPicture2,
   Play,
@@ -61,6 +62,7 @@ import { CaptionOverlay } from './CaptionOverlay';
 import { DigitalClock } from './DigitalClock';
 import { InspectorPanel, InspectorTab, StudyTimerState } from './InspectorPanel';
 import {
+  PauseBottomStudioBar,
   PausePaintLayer,
   PauseTopStudioRibbon,
   usePauseStudySession,
@@ -392,6 +394,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const musicHoldCountRef = useRef<number>(0);
   const spaceHoldTimerRef = useRef<number | null>(null);
   const spaceHeldActiveRef = useRef<boolean>(false);
+  const pauseSpaceHoldRef = useRef<number | null>(null);
 
   const triggerOsd = useCallback((text: string) => {
     setOsdText(text);
@@ -841,7 +844,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     };
   }, []);
 
-  // Fullscreen listener (native OS fullscreen + Escape exit for viewport fallback)
+  // Fullscreen listener (native OS fullscreen; Escape exit for viewport fallback is handled in the unified keyboard state machine below so Pause Studio / modals take priority)
   useEffect(() => {
     const onFsChange = () => {
       const active = Boolean(document.fullscreenElement);
@@ -851,17 +854,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
-
-  useEffect(() => {
-    if (!isPseudoFullscreen) return;
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsPseudoFullscreen(false);
-      }
-    };
-    window.addEventListener('keydown', onEsc);
-    return () => window.removeEventListener('keydown', onEsc);
-  }, [isPseudoFullscreen]);
 
   // Compute active subtitle cue from attached .srt/.vtt tracks
   const activeSubtitleTrack = useMemo(() => {
@@ -1239,7 +1231,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     pauseRevealTimerRef.current = window.setTimeout(() => {
       pauseRevealTimerRef.current = null;
       setShowPauseStudio(true);
-    }, 140);
+    }, 60);
     return () => {
       if (pauseRevealTimerRef.current) {
         window.clearTimeout(pauseRevealTimerRef.current);
@@ -1831,7 +1823,18 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       }
 
       // MODE 2 (PAUSE EDITING STUDIO): Lock out ALL disruptive player shortcuts (F, T, M, B, Space, K, J, L, 0-9, etc.)!
+      // Long-pressing Spacebar (>= 180ms) activates Hand Clone Mode to grab & duplicate elements (unlimited copies)!
       if (showPauseStudio) {
+        if (e.key === ' ') {
+          e.preventDefault();
+          if (!e.repeat && !pauseSpaceHoldRef.current && !pauseSession.spaceHandMode) {
+            pauseSpaceHoldRef.current = window.setTimeout(() => {
+              pauseSpaceHoldRef.current = null;
+              pauseSession.setSpaceHandMode(true);
+            }, 180);
+          }
+          return;
+        }
         if ((e.ctrlKey || e.metaKey) && !e.altKey) {
           const lower = e.key.toLowerCase();
           if (lower === 'z' && !e.shiftKey) {
@@ -1861,22 +1864,39 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             pauseSession.setSelectedId(null);
             return;
           }
+          if (pauseSession.tool !== 'none') {
+            e.preventDefault();
+            pauseSession.setTool('none');
+            return;
+          }
           if (leftStudioOpen) {
             e.preventDefault();
             setLeftStudioOpen(false);
             return;
           }
+          if (isPseudoFullscreen) {
+            e.preventDefault();
+            setIsPseudoFullscreen(false);
+            return;
+          }
         }
-        // Shut off every single playback/viewport shortcut (F, T, M, B, C, K, J, L, Space, etc.) while Pause Editing Studio is active!
+        // Shut off every single playback/viewport shortcut (F, T, M, B, C, K, J, L, etc.) while Pause Editing Studio is active!
         return;
       }
 
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
-      if (e.key === 'Escape' && leftStudioOpen) {
-        e.preventDefault();
-        setLeftStudioOpen(false);
-        return;
+      if (e.key === 'Escape') {
+        if (leftStudioOpen) {
+          e.preventDefault();
+          setLeftStudioOpen(false);
+          return;
+        }
+        if (isPseudoFullscreen) {
+          e.preventDefault();
+          setIsPseudoFullscreen(false);
+          return;
+        }
       }
 
       if (e.key === ' ') {
@@ -2043,7 +2063,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key !== ' ') return;
-      if (quickNoteOverlay || showPauseStudio) return;
+      if (showPauseStudio) {
+        if (pauseSpaceHoldRef.current) {
+          window.clearTimeout(pauseSpaceHoldRef.current);
+          pauseSpaceHoldRef.current = null;
+        }
+        pauseSession.setSpaceHandMode(false);
+        return;
+      }
+      if (quickNoteOverlay) return;
       const target = e.target as HTMLElement | null;
       if (isTypingAnywhere(target) || isButtonLike(target)) return;
       e.preventDefault();
@@ -2065,6 +2093,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     };
 
     const onWindowBlur = () => {
+      if (pauseSpaceHoldRef.current) {
+        window.clearTimeout(pauseSpaceHoldRef.current);
+        pauseSpaceHoldRef.current = null;
+      }
+      pauseSession.setSpaceHandMode(false);
       if (spaceHoldTimerRef.current) {
         window.clearTimeout(spaceHoldTimerRef.current);
         spaceHoldTimerRef.current = null;
@@ -2094,6 +2127,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     quickNoteOverlay,
     commitQuickBookmarkAndResume,
     leftStudioOpen,
+    isPseudoFullscreen,
     showPauseStudio,
     pauseSession,
     corsBypass,
@@ -2520,12 +2554,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         </div>
       )}
 
-      {/* Fullscreen Pause Studio Shell (Video stays 100% unstretched; Right Rail slides smoothly from hidden right edge!) */}
+      {/* Fullscreen Pause Studio Shell — Supports Smooth Split-Screen Studio Sidebar (Image 2)! */}
       <div
         ref={stageRef}
         className={`stage-pause-shell ${isFullscreen ? 'is-fullscreen' : ''} ${
-          theaterAnimActive ? 'is-theater-anim' : ''
-        } ${pipAnimActive ? 'is-pip-anim' : ''}`}
+          isFullscreen && showPauseStudio && leftStudioOpen ? 'has-split-studio' : ''
+        } ${theaterAnimActive ? 'is-theater-anim' : ''} ${pipAnimActive ? 'is-pip-anim' : ''}`}
       >
         {/* Stage + Ambient Glow (DOM ref mutated directly — zero re-renders!) */}
         <div className={`stage-outer ${settings.ambientGlow && !miniMode && !isFullscreen ? 'has-ambient' : ''}`}>
@@ -2929,64 +2963,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           {/* Center Interactive Vector Paint & Text Selection Canvas (Fullscreen-only Pause Studio!) */}
           {showPauseStudio && video && <PausePaintLayer session={pauseSession} />}
 
-          {/* PRO MS PAINT-STYLE TOP STUDIO RIBBON BAR (Moves both Paint & Studio tools cleanly to Top Bar — zero side clutter!) */}
+          {/* PRO MS PAINT-STYLE TOP RIBBON BAR (Single-Row with Inline Text Formatting + Screenshot/Crop/Note/Calc) */}
           {isFullscreen && video && !video.isEphemeral && !miniMode && (
-            <>
-              <PauseTopStudioRibbon
-                session={pauseSession}
-                open={showPauseStudio}
-                notesCount={activeVideoTotalNotes}
-                timerRunning={studyTimer.running}
-                studioOpen={leftStudioOpen}
-                studioTab={leftStudioTab === 'fx' ? 'filters' : leftStudioTab}
-                onToggleStudioTab={(tab) => {
-                  const mapped: InspectorTab = tab === 'filters' ? 'fx' : tab;
-                  if (leftStudioOpen && leftStudioTab === mapped) {
-                    setLeftStudioOpen(false);
-                  } else {
-                    setLeftStudioTab(mapped);
-                    setLeftStudioOpen(true);
-                  }
-                }}
-              />
-
-              {showPauseStudio && leftStudioOpen && (
-                <div
-                  className="pause-top-studio-drawer"
-                  role="dialog"
-                  aria-label="Fullscreen Studio Tools Panel"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => e.stopPropagation()}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                >
-                  <InspectorPanel
-                    activeTab={leftStudioTab}
-                    onChangeTab={setLeftStudioTab}
-                    playlist={playlist}
-                    video={video}
-                    bookmarks={bookmarks}
-                    pdfQueue={pdfQueue}
-                    currentTime={currentTime}
-                    isPlaying={isPlaying}
-                    settings={settings}
-                    studyTimer={studyTimer}
-                    onToggleTimerRun={onToggleTimerRun}
-                    onResetTimer={onResetTimer}
-                    onSelectTimerMinutes={onSelectTimerMinutes}
-                    onToggleTimerPauseOnEnd={onToggleTimerPauseOnEnd}
-                    onSeekTo={seekTo}
-                    onGetAudioBars={() => audioEngineRef.current?.getSpectrumBars(16) ?? Array(16).fill(0.05)}
-                    onUpdateBookmark={onUpdateBookmark}
-                    onDeleteBookmark={onDeleteBookmark}
-                    onDeletePdfQueueItem={onDeletePdfQueueItem}
-                    onExportCombinedPdf={() => onExportCombinedPdf()}
-                    onUpdateSettings={onUpdateSettings}
-                    onNotify={onNotify}
-                    onClose={() => setLeftStudioOpen(false)}
-                  />
-                </div>
-              )}
-            </>
+            <PauseTopStudioRibbon session={pauseSession} open={showPauseStudio} />
           )}
 
           {/* Instant 'B' Large Bookmark Note Overlay (Click outside on video / Ctrl+Enter / Esc to save to Studio Tools & Resume!) */}
@@ -3418,6 +3397,26 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     {formatTime(currentTime)} <span className="yt-time-sep">/</span> {formatTime(duration)}
                   </span>
                 </div>
+
+                {/* Bottom-Center Studio Dock in Fullscreen Pause Studio (Bookmarks, Studio FX, Timer + Save / PDF!) */}
+                {showPauseStudio && video && (
+                  <PauseBottomStudioBar
+                    session={pauseSession}
+                    notesCount={activeVideoTotalNotes}
+                    timerRunning={studyTimer.running}
+                    studioOpen={leftStudioOpen}
+                    studioTab={leftStudioTab === 'fx' ? 'filters' : leftStudioTab}
+                    onToggleStudioTab={(tab) => {
+                      const mapped: InspectorTab = tab === 'filters' ? 'fx' : tab;
+                      if (leftStudioOpen && leftStudioTab === mapped) {
+                        setLeftStudioOpen(false);
+                      } else {
+                        setLeftStudioTab(mapped);
+                        setLeftStudioOpen(true);
+                      }
+                    }}
+                  />
+                )}
 
                 {/* Right cluster: Closed Captions (CC) + Bookmarks + Snapshot + Loop + Settings + PiP + Theater + Fullscreen */}
                 <div className="controls-group yt-controls-right yt-icon-nest">
@@ -4044,6 +4043,63 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           )}
         </div>
         </div>
+
+        {/* Dedicated Animated Fullscreen Split-Screen Studio Sidebar (Image 2 — ONLY opens for Bookmarks / Studio FX / Timer!) */}
+        {isFullscreen && video && !video.isEphemeral && !miniMode && (
+          <aside
+            className={`pause-split-sidebar ${showPauseStudio && leftStudioOpen ? 'is-open' : ''}`}
+            aria-label="Fullscreen Split Studio Sidebar"
+            aria-hidden={!(showPauseStudio && leftStudioOpen)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            {showPauseStudio && leftStudioOpen && (
+              <div className="pause-split-sidebar-inner">
+                <div className="pause-split-sidebar-topbar">
+                  <span className="pause-split-sidebar-title">STUDIO TOOLS</span>
+                  <button
+                    type="button"
+                    className="pause-split-close-btn"
+                    onClick={() => setLeftStudioOpen(false)}
+                    title="Close sidebar and return to normal fullscreen pause mode"
+                    aria-label="Close studio sidebar"
+                  >
+                    <PanelRightClose size={15} />
+                    <span>Close Sidebar</span>
+                  </button>
+                </div>
+                <div className="pause-split-sidebar-body">
+                  <InspectorPanel
+                    activeTab={leftStudioTab}
+                    onChangeTab={setLeftStudioTab}
+                    playlist={playlist}
+                    video={video}
+                    bookmarks={bookmarks}
+                    pdfQueue={pdfQueue}
+                    currentTime={currentTime}
+                    isPlaying={isPlaying}
+                    settings={settings}
+                    studyTimer={studyTimer}
+                    onToggleTimerRun={onToggleTimerRun}
+                    onResetTimer={onResetTimer}
+                    onSelectTimerMinutes={onSelectTimerMinutes}
+                    onToggleTimerPauseOnEnd={onToggleTimerPauseOnEnd}
+                    onSeekTo={seekTo}
+                    onGetAudioBars={() => audioEngineRef.current?.getSpectrumBars(16) ?? Array(16).fill(0.05)}
+                    onUpdateBookmark={onUpdateBookmark}
+                    onDeleteBookmark={onDeleteBookmark}
+                    onDeletePdfQueueItem={onDeletePdfQueueItem}
+                    onExportCombinedPdf={() => onExportCombinedPdf()}
+                    onUpdateSettings={onUpdateSettings}
+                    onNotify={onNotify}
+                    onClose={() => setLeftStudioOpen(false)}
+                  />
+                </div>
+              </div>
+            )}
+          </aside>
+        )}
       </div>
     </div>
   );

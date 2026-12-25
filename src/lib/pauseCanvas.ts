@@ -25,6 +25,7 @@ export type ShapeKind =
   | 'callout';
 
 export type PaintTool =
+  | 'none'
   | 'select'
   | 'pen'
   | 'highlighter'
@@ -35,6 +36,8 @@ export type PaintTool =
   | 'zoom'
   | 'crop'
   | ShapeKind;
+
+export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
 
 export interface TextFormatting {
   fontSize: number;
@@ -236,7 +239,7 @@ export function getActionBounds(
   };
 }
 
-/** Hit-tests from topmost action downward; returns matching action ID or null. */
+/** Hit-tests from topmost action downward; returns matching action or null. */
 export function hitTestActions(
   actions: PaintAction[],
   px: number,
@@ -252,6 +255,49 @@ export function hitTestActions(
     }
   }
   return null;
+}
+
+/**
+ * Hit-tests specifically the outer border/edge band of any element so hovering near
+ * an element's edge lets the user grab & reposition it directly without changing tools.
+ */
+export function hitTestActionEdge(
+  actions: PaintAction[],
+  px: number,
+  py: number,
+  ctx?: CanvasRenderingContext2D | null,
+  edgeThickness = 11
+): PaintAction | null {
+  for (let i = actions.length - 1; i >= 0; i--) {
+    const act = actions[i];
+    if (act.kind === 'eraser') continue;
+    const b = getActionBounds(act, ctx);
+    const insideOuter =
+      px >= b.x - edgeThickness &&
+      px <= b.x + b.w + edgeThickness &&
+      py >= b.y - edgeThickness &&
+      py <= b.y + b.h + edgeThickness;
+    if (!insideOuter) continue;
+    // Small elements (< 34px) treat entire bounds as edge-grabbable
+    if (b.w <= edgeThickness * 2.6 || b.h <= edgeThickness * 2.6) {
+      return act;
+    }
+    const insideInner =
+      px > b.x + edgeThickness &&
+      px < b.x + b.w - edgeThickness &&
+      py > b.y + edgeThickness &&
+      py < b.y + b.h - edgeThickness;
+    if (!insideInner) {
+      return act;
+    }
+  }
+  return null;
+}
+
+/** Creates an independent deep clone of any PaintAction with a fresh ID and optional offset. */
+export function cloneAction(action: PaintAction, dx = 0, dy = 0): PaintAction {
+  const shifted = translateAction(action, dx, dy);
+  return { ...shifted, id: makeActionId() };
 }
 
 /** Translates any PaintAction by (dx, dy). */
@@ -275,41 +321,75 @@ export function translateAction(action: PaintAction, dx: number, dy: number): Pa
   };
 }
 
-/** Scales a PaintAction from its bottom-right resize handle relative to original bounds. */
+/** Scales a PaintAction from any corner handle (NW / NE / SW / SE) relative to original bounds. */
+export function resizeActionFromCorner(
+  original: PaintAction,
+  origBounds: BoundingBox,
+  corner: ResizeCorner,
+  dx: number,
+  dy: number
+): PaintAction {
+  const isWest = corner === 'nw' || corner === 'sw';
+  const isNorth = corner === 'nw' || corner === 'ne';
+  const effDx = isWest ? -dx : dx;
+  const effDy = isNorth ? -dy : dy;
+
+  if (original.kind === 'text') {
+    const scale = Math.max(0.55, Math.min(3.5, (origBounds.h + effDy) / Math.max(24, origBounds.h)));
+    const nextFont = Math.max(12, Math.min(72, Math.round(original.fontSize * scale)));
+    const nextWidth = Math.max(90, Math.round((original.width ?? origBounds.w - 20) + effDx));
+    return {
+      ...original,
+      x: isWest ? original.x + dx : original.x,
+      y: isNorth ? original.y + dy : original.y,
+      fontSize: nextFont,
+      width: nextWidth,
+    };
+  }
+
+  if (isFreehandAction(original)) {
+    const anchorX = isWest ? origBounds.x + origBounds.w : origBounds.x;
+    const anchorY = isNorth ? origBounds.y + origBounds.h : origBounds.y;
+    const sx = Math.max(0.25, (origBounds.w + effDx) / Math.max(16, origBounds.w));
+    const sy = Math.max(0.25, (origBounds.h + effDy) / Math.max(16, origBounds.h));
+    return {
+      ...original,
+      points: original.points.map((p) => ({
+        x: anchorX + (p.x - anchorX) * sx,
+        y: anchorY + (p.y - anchorY) * sy,
+      })),
+    };
+  }
+
+  if (!isShapeAction(original)) return original;
+  const x1IsLeft = original.x1 <= original.x2;
+  const y1IsTop = original.y1 <= original.y2;
+  let { x1, y1, x2, y2 } = original;
+  if (isWest) {
+    if (x1IsLeft) x1 += dx;
+    else x2 += dx;
+  } else {
+    if (x1IsLeft) x2 += dx;
+    else x1 += dx;
+  }
+  if (isNorth) {
+    if (y1IsTop) y1 += dy;
+    else y2 += dy;
+  } else {
+    if (y1IsTop) y2 += dy;
+    else y1 += dy;
+  }
+  return { ...original, x1, y1, x2, y2 };
+}
+
+/** Backwards-compatible SE corner resize helper. */
 export function resizeActionFromSE(
   original: PaintAction,
   origBounds: BoundingBox,
   dx: number,
   dy: number
 ): PaintAction {
-  if (original.kind === 'text') {
-    const scale = Math.max(0.55, Math.min(3.5, (origBounds.h + dy) / Math.max(24, origBounds.h)));
-    const nextFont = Math.max(12, Math.min(72, Math.round(original.fontSize * scale)));
-    const nextWidth = Math.max(60, Math.round((original.width ?? origBounds.w - 20) + dx));
-    return { ...original, fontSize: nextFont, width: nextWidth };
-  }
-  if (isFreehandAction(original)) {
-    const sx = Math.max(0.25, (origBounds.w + dx) / Math.max(16, origBounds.w));
-    const sy = Math.max(0.25, (origBounds.h + dy) / Math.max(16, origBounds.h));
-    return {
-      ...original,
-      points: original.points.map((p) => ({
-        x: origBounds.x + (p.x - origBounds.x) * sx,
-        y: origBounds.y + (p.y - origBounds.y) * sy,
-      })),
-    };
-  }
-  if (!isShapeAction(original)) return original;
-  // Shape: move whichever coordinate is the max corner
-  const x2IsMax = original.x2 >= original.x1;
-  const y2IsMax = original.y2 >= original.y1;
-  return {
-    ...original,
-    x1: x2IsMax ? original.x1 : original.x1 + dx,
-    x2: x2IsMax ? original.x2 + dx : original.x2,
-    y1: y2IsMax ? original.y1 : original.y1 + dy,
-    y2: y2IsMax ? original.y2 + dy : original.y2,
-  };
+  return resizeActionFromCorner(original, origBounds, 'se', dx, dy);
 }
 
 function traceShapePath(
