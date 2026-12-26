@@ -1990,22 +1990,33 @@ button {
   box-shadow: 3px 3px 0 #000000;
 }
 
-.sp-hero-title {
+.sp-hero-title,
+[data-theme] .sp-hero-title {
   margin: 0 0 8px;
-  font-size: clamp(34px, 4.5vw, 52px);
-  font-weight: 900;
-  line-height: 1.04;
-  letter-spacing: -0.02em;
+  font-family: 'Bricolage Grotesque', 'Outfit', 'Space Grotesk', sans-serif !important;
+  font-size: clamp(34px, 4.4vw, 52px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -0.025em;
   color: #ffffff !important;
   text-transform: uppercase;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+[data-theme='neobrutalism'] .sp-hero-title {
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.28);
 }
 
 .sp-hero-subtitle {
   margin: 0 0 22px;
+  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
   font-size: 15.5px;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.92);
+  font-weight: 500;
+  line-height: 1.45;
+  letter-spacing: 0.005em;
+  color: rgba(255, 255, 255, 0.94);
   max-width: 560px;
+  -webkit-font-smoothing: antialiased;
 }
 
 .sp-hero-actions {
@@ -9285,8 +9296,37 @@ button.sp-search-cmd-left:hover {
 
 /* 1 & 2. Home Hero Search Bar (Symbol-Only Global Search) + Balanced 4-Filter Segmented Dock */
 .sp-hero-bottom-grid {
+  grid-template-columns: auto minmax(260px, 1fr) auto !important;
   gap: 18px !important;
   align-items: start !important;
+}
+.sp-hero-search-center {
+  min-width: 0;
+  max-width: 540px;
+  justify-self: center;
+}
+.sp-hero-right-col {
+  min-width: 0;
+}
+.sp-hero-filters-right {
+  flex-wrap: nowrap;
+}
+@media (max-width: 1120px) {
+  .sp-hero-bottom-grid {
+    grid-template-columns: 1fr !important;
+    gap: 12px !important;
+  }
+  .sp-hero-search-center {
+    max-width: 100%;
+    justify-self: stretch;
+  }
+  .sp-hero-right-col {
+    align-items: flex-start !important;
+  }
+  .sp-hero-filters-right {
+    flex-wrap: wrap;
+    justify-content: flex-start !important;
+  }
 }
 .sp-chrome-search-input.has-right-cmd {
   padding-left: 42px !important;

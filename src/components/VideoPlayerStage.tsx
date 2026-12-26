@@ -1990,9 +1990,44 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
   const changeVolume = useCallback(
     (vol: number) => {
-      const clamped = Math.max(0, Math.min(1, vol));
+      const clamped = Math.max(0, Math.min(1, Math.round(vol * 100) / 100));
+      const el = videoRef.current;
+      if (el) {
+        el.volume = clamped;
+        el.muted = clamped === 0;
+      }
+      if (ytPlayerRef.current && ytReadyRef.current) {
+        try {
+          ytPlayerRef.current.setVolume(Math.round(clamped * 100));
+          if (clamped === 0) ytPlayerRef.current.mute();
+          else ytPlayerRef.current.unMute();
+        } catch {
+          // ignore
+        }
+      }
+      latestSettingsRef.current = {
+        ...latestSettingsRef.current,
+        volume: clamped,
+        muted: clamped === 0,
+      };
       onUpdateSettings((prev) => ({ ...prev, volume: clamped, muted: clamped === 0 }));
-      triggerOsd(`Volume ${Math.round(clamped * 100)}%`);
+      triggerOsd(clamped === 0 ? 'Muted' : `🔊 Volume ${Math.round(clamped * 100)}%`);
+    },
+    [onUpdateSettings, triggerOsd]
+  );
+
+  const changeBrightness = useCallback(
+    (nextPct: number) => {
+      const clamped = Math.max(35, Math.min(180, Math.round(nextPct)));
+      latestSettingsRef.current = {
+        ...latestSettingsRef.current,
+        filters: { ...latestSettingsRef.current.filters, brightness: clamped },
+      };
+      onUpdateSettings((prev) => ({
+        ...prev,
+        filters: { ...prev.filters, brightness: clamped },
+      }));
+      triggerOsd(`☀ Brightness ${clamped}%`);
     },
     [onUpdateSettings, triggerOsd]
   );
@@ -2175,6 +2210,24 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             return;
           }
         }
+        if (e.key === 'ArrowUp' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          if (e.shiftKey) {
+            changeBrightness(latestSettingsRef.current.filters.brightness + 5);
+          } else {
+            changeVolume((latestSettingsRef.current.muted ? 0 : latestSettingsRef.current.volume) + 0.05);
+          }
+          return;
+        }
+        if (e.key === 'ArrowDown' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          if (e.shiftKey) {
+            changeBrightness(latestSettingsRef.current.filters.brightness - 5);
+          } else {
+            changeVolume((latestSettingsRef.current.muted ? 0 : latestSettingsRef.current.volume) - 0.05);
+          }
+          return;
+        }
         // Shut off every single playback/viewport shortcut (F, T, M, B, C, K, J, L, etc.) while Pause Editing Studio is active!
         return;
       }
@@ -2271,11 +2324,19 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           break;
         case 'ArrowUp':
           e.preventDefault();
-          changeVolume(settings.volume + 0.05);
+          if (e.shiftKey) {
+            changeBrightness(latestSettingsRef.current.filters.brightness + 5);
+          } else {
+            changeVolume((latestSettingsRef.current.muted ? 0 : latestSettingsRef.current.volume) + 0.05);
+          }
           break;
         case 'ArrowDown':
           e.preventDefault();
-          changeVolume(settings.volume - 0.05);
+          if (e.shiftKey) {
+            changeBrightness(latestSettingsRef.current.filters.brightness - 5);
+          } else {
+            changeVolume((latestSettingsRef.current.muted ? 0 : latestSettingsRef.current.volume) - 0.05);
+          }
           break;
         case 'm':
         case 'M':
@@ -2455,6 +2516,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     togglePlay,
     seekRelative,
     changeVolume,
+    changeBrightness,
     settings.volume,
     settings.playbackRate,
     settings.audioEq.silenceSkip,
@@ -2751,28 +2813,45 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
   };
 
-  const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (miniMode || !video || video.sourceType === 'youtube') return;
-    if (Math.abs(e.deltaY) < 4) return;
-    e.preventDefault();
-    const dir = e.deltaY < 0 ? 1 : -1;
-    if (e.shiftKey) {
-      seekRelative(dir * 5);
-      return;
-    }
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = (e.clientX - rect.left) / rect.width;
-    if (relX >= 0.5) {
-      changeVolume(settings.volume + dir * 0.05);
-    } else {
-      const nextBright = Math.max(50, Math.min(180, settings.filters.brightness + dir * 5));
-      onUpdateSettings((prev) => ({
-        ...prev,
-        filters: { ...prev.filters, brightness: nextBright },
-      }));
-      triggerOsd(`Brightness ${nextBright}%`);
-    }
-  };
+  // Native non-passive wheel listener on video stage (prevents page scroll! Works in Normal, Theater & Fullscreen on Local + YouTube!)
+  // - Right half wheel = Volume ±5%
+  // - Left half wheel = Brightness ±5%
+  // - Shift + wheel = Seek ±5s
+  useEffect(() => {
+    const stageEl = stageRef.current;
+    if (!stageEl || miniMode) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      if (!video || video.isEphemeral) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        target.closest(
+          '.speed-popover, .yt-cc-popover, .pause-split-sidebar, .pause-top-popover, .pause-inline-text-box, .b-note-card, .pause-confirm-card, .pause-top-ribbon-shell, .stats-hud, .cc-lookup-card'
+        )
+      ) {
+        return;
+      }
+      if (Math.abs(e.deltaY) < 2) return;
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      if (e.shiftKey) {
+        seekRelative(dir * 5);
+        return;
+      }
+      const refBox = (viewportRef.current ?? stageEl).getBoundingClientRect();
+      if (refBox.width <= 0) return;
+      const relX = (e.clientX - refBox.left) / refBox.width;
+      const overVolumeControl = Boolean(target && target.closest('.volume-group'));
+      if (overVolumeControl || relX >= 0.5) {
+        const curVol = latestSettingsRef.current.muted ? 0 : latestSettingsRef.current.volume;
+        changeVolume(curVol + dir * 0.05);
+      } else {
+        changeBrightness(latestSettingsRef.current.filters.brightness + dir * 5);
+      }
+    };
+    stageEl.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => stageEl.removeEventListener('wheel', onNativeWheel);
+  }, [miniMode, video?.id, video?.isEphemeral, seekRelative, changeVolume, changeBrightness]);
 
   // Video CSS filter & transform string
   const videoStyle = useMemo<React.CSSProperties>(() => {
@@ -2941,7 +3020,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           )}
 
           {/* Video Viewport */}
-          <div ref={viewportRef} className="video-viewport" onDoubleClick={handleStageDoubleClick} onWheel={handleStageWheel}>
+          <div ref={viewportRef} className="video-viewport" onDoubleClick={handleStageDoubleClick}>
             {!video ? (
               <div style={{ textAlign: 'center', padding: 32, color: '#cecdc3' }}>
                 <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>No Video Selected</div>
@@ -2997,7 +3076,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                 </div>
               </div>
             ) : video.sourceType === 'youtube' && video.youtubeId ? (
-              <div className="yt-embed-shell">
+              <div className="yt-embed-shell" style={{ filter: videoStyle.filter }}>
                 {mediaErrorMsg && (
                   <div
                     style={{

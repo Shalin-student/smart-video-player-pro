@@ -20,6 +20,7 @@ const SHORTCUT_GROUPS = [
     items: [
       ['< / >', 'Decrease or Increase speed (±0.25x, up to 4.0x)'],
       ['↑ / ↓', 'Volume Up or Down (±5%)'],
+      ['Shift + ↑ / ↓', 'Brightness Up or Down (±5%)'],
       ['M', 'Mute / Unmute'],
       ['[ / ]', 'Set A-B Repeat Start (A) and End (B)'],
       ['\\', 'Clear A-B Segment Loop'],
