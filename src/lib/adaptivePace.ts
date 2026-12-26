@@ -171,20 +171,21 @@ export class AdaptivePaceTracker {
       if (voiced) {
         this.quietStreakMs = 0;
       } else {
-        this.quietStreakMs = Math.min(6000, this.quietStreakMs + dtMs);
+        // Track pause duration in VIDEO time so a 0.5s board-writing pause is caught even when already at 1.4x/2.0x
+        this.quietStreakMs = Math.min(6000, this.quietStreakMs + dtMs * Math.max(1, effectiveRate));
       }
 
-      // 3. Refractory-gated syllable peak detector (ignores mic floor jitter)
-      if (!voiced || z < 0.36 || audio.speechEnergy < this.prevSpeech - 0.016) {
+      // 3. Local-maxima syllable peak detector with refractory gate (works during BOTH spaced speech & non-stop fast speech!)
+      if (!voiced || audio.speechEnergy < this.prevSpeech - 0.005) {
         this.envelopeArmed = true;
       }
       const refractoryMs = Math.round(135 / Math.max(1, effectiveRate));
-      const risingSlope = audio.speechEnergy - this.prevSpeech > 0.022;
+      const risingSlope = audio.speechEnergy - this.prevSpeech > 0.008;
       const onset =
         voiced &&
         this.envelopeArmed &&
         nowMs - this.lastOnsetMs >= refractoryMs &&
-        (z >= 0.52 || risingSlope || audio.spectralFlux > 0.13);
+        (risingSlope || audio.spectralFlux > 0.08);
       if (onset) {
         this.envelopeArmed = false;
         this.lastOnsetMs = nowMs;
@@ -231,11 +232,11 @@ export class AdaptivePaceTracker {
 
     const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
     const paceScore =
-      0.48 * clamp01(syllableRate / 4.2) +
-      0.34 * activeRatio +
-      0.18 * clamp01(avgFlux / 0.12);
+      0.42 * clamp01(syllableRate / 3.6) +
+      0.42 * activeRatio +
+      0.16 * clamp01(avgFlux / 0.08);
 
-    // 5. Classify desired zone
+    // 5. Classify desired zone (calibrated against real lecture speech + board writing)
     let desiredZone: AdaptivePaceZone;
 
     const isCueDense =
@@ -243,17 +244,15 @@ export class AdaptivePaceTracker {
     const isCueRelaxed = activeCue !== null && wps > 0 && wps <= 1.65 && technicalDensity < 0.15;
 
     const hasAudioHistory = this.windowSamples.length >= 4;
-    const isBoardWritingOrPause = hasAudioHistory && this.quietStreakMs >= 550;
+    const isBoardWritingOrPause = hasAudioHistory && this.quietStreakMs >= 480;
     const isAudioFastDense =
       hasAudioHistory &&
       !isBoardWritingOrPause &&
-      activeRatio >= 0.72 &&
-      (syllableRate >= 2.7 ||
-        paceScore >= 0.68 ||
-        (activeRatio >= 0.84 && avgSpeech >= 0.17 && avgFlux >= 0.072));
+      activeRatio >= 0.76 &&
+      (syllableRate >= 2.2 || paceScore >= 0.62 || (activeRatio >= 0.88 && avgSpeech >= 0.14));
     const isAudioRelaxed =
       hasAudioHistory &&
-      (isBoardWritingOrPause || activeRatio < 0.48 || paceScore < 0.37);
+      (isBoardWritingOrPause || activeRatio < 0.58 || paceScore < 0.42);
 
     if (isCueDense || isAudioFastDense) {
       desiredZone = 'dense';
@@ -263,9 +262,9 @@ export class AdaptivePaceTracker {
       desiredZone = 'normal';
     }
 
-    // 6. Fast-attack confirmation for silent board writing (snappy 2.0x!) + safe hysteresis for speech transitions
-    const confirmMs = isBoardWritingOrPause ? Math.min(baseConfirmMs, 300) : baseConfirmMs;
-    const minDwellMs = isBoardWritingOrPause ? Math.min(baseMinDwellMs, 750) : baseMinDwellMs;
+    // 6. Fast-attack confirmation for silent board writing (snappy 2.0x!) + smooth hysteresis for speech transitions
+    const confirmMs = isBoardWritingOrPause ? Math.min(baseConfirmMs, 220) : Math.min(baseConfirmMs, 480);
+    const minDwellMs = isBoardWritingOrPause ? Math.min(baseMinDwellMs, 600) : Math.min(baseMinDwellMs, 1100);
 
     if (desiredZone === this.currentZone) {
       this.pendingZone = null;

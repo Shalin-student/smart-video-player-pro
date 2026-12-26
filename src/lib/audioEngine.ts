@@ -20,7 +20,10 @@ export class VideoAudioEngine {
   private connectedEl: HTMLVideoElement | null = null;
   private timeData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(2048 * 4));
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
-  private prevFreqData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
+  private floatFreqData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(1024 * 4));
+  private prevLinearSpeech: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(1024 * 4));
+  private trackPeakRms = 0.004;
+  private hasCalibratedPeak = false;
 
   public attach(video: HTMLVideoElement): boolean {
     if (this.connectedEl === video && this.ctx) {
@@ -67,14 +70,13 @@ export class VideoAudioEngine {
 
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 2048;
-        this.analyser.smoothingTimeConstant = 0.65;
-        // Calibrate dB range for real-world lecture speech (-72 dB room floor .. -16 dB peaks)
-        // so quiet pauses don't register as 55%+ speech energy!
-        this.analyser.minDecibels = -72;
-        this.analyser.maxDecibels = -16;
+        this.analyser.smoothingTimeConstant = 0.55;
         this.freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
-        this.prevFreqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+        this.floatFreqData = new Float32Array(new ArrayBuffer(this.analyser.frequencyBinCount * 4));
+        this.prevLinearSpeech = new Float32Array(new ArrayBuffer(this.analyser.frequencyBinCount * 4));
         this.timeData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
+        this.trackPeakRms = 0.004;
+        this.hasCalibratedPeak = false;
 
         let node: AudioNode = this.source;
         for (const filter of this.filters) {
@@ -121,8 +123,9 @@ export class VideoAudioEngine {
   }
 
   /**
-   * Computes real-time speech-band energy (300Hz–3400Hz), syllable spectral flux,
-   * and a music-vs-speech heuristic for Smart Adaptive Pace and live [music] CC sound cues.
+   * Computes volume-independent, AGC-normalized real-time speech metrics (300Hz–3400Hz),
+   * linear spectral flux, and music-vs-speech detection using IEEE-754 float FFT so quiet
+   * lectures (even -45 dBFS / low volume slider!) NEVER clip to zero.
    */
   public getSpeechMetrics(): {
     rms: number;
@@ -133,42 +136,78 @@ export class VideoAudioEngine {
     if (!this.analyser || !this.ctx) {
       return { rms: 0, speechEnergy: 0, spectralFlux: 0, isMusicLike: false };
     }
-    const rms = this.getRmsLevel();
-    this.analyser.getByteFrequencyData(this.freqData);
+    const rawRms = this.getRmsLevel();
+
+    // Compensate for HTMLVideoElement.volume scaling (Chrome applies video.volume BEFORE MediaElementSourceNode!)
+    const vol = this.connectedEl
+      ? this.connectedEl.muted
+        ? 0
+        : Math.max(0.05, this.connectedEl.volume)
+      : 1;
+    const unscaledRms = vol > 0 ? rawRms / vol : 0;
+
+    // Fast-attack, gentle-decay Automatic Gain Control (AGC) normalizes ANY recording gain
+    // (whether loud -10 dBFS or quiet -48 dBFS lecture!) onto a consistent [0 .. 0.25+] reference scale!
+    if (unscaledRms > 0.00015) {
+      if (!this.hasCalibratedPeak) {
+        this.trackPeakRms = Math.max(0.0005, unscaledRms * 1.15);
+        this.hasCalibratedPeak = true;
+      } else if (unscaledRms > this.trackPeakRms) {
+        this.trackPeakRms = this.trackPeakRms * 0.65 + unscaledRms * 0.35;
+      } else {
+        // Gentle decay (~14s half-life at 10Hz) so switching from a loud intro to a quiet lecturer adapts smoothly
+        this.trackPeakRms = Math.max(0.0005, this.trackPeakRms * 0.995);
+      }
+    }
+    const agcGain = Math.max(1, Math.min(280, 0.22 / Math.max(0.0005, this.trackPeakRms)));
+    const normRms = Math.min(1, unscaledRms * agcGain);
+
+    // Use float FFT (unclipped down to -140 dBFS!) converted to AGC-normalized linear magnitude
+    this.analyser.getFloatFrequencyData(this.floatFreqData);
 
     const sampleRate = this.ctx.sampleRate || 44100;
     const binHz = sampleRate / this.analyser.fftSize;
     const lowBin = Math.max(1, Math.floor(300 / binHz));
-    const highBin = Math.min(this.freqData.length - 1, Math.ceil(3400 / binHz));
+    const highBin = Math.min(this.floatFreqData.length - 1, Math.ceil(3400 / binHz));
     const bassEnd = Math.max(1, Math.floor(240 / binHz));
+    const binGain = (vol > 0 ? 1 / vol : 0) * agcGain * 9.5;
 
     let speechSum = 0;
     let fluxSum = 0;
     let bassSum = 0;
     for (let i = 1; i < bassEnd; i++) {
-      bassSum += this.freqData[i] / 255;
+      const db = this.floatFreqData[i];
+      if (Number.isFinite(db) && db > -130) {
+        bassSum += Math.min(1, Math.pow(10, db / 20) * binGain);
+      }
     }
     for (let i = lowBin; i <= highBin; i++) {
-      const cur = this.freqData[i] / 255;
-      const prev = this.prevFreqData[i] / 255;
+      const db = this.floatFreqData[i];
+      const cur = Number.isFinite(db) && db > -130 ? Math.min(1, Math.pow(10, db / 20) * binGain) : 0;
+      const prev = this.prevLinearSpeech[i];
       speechSum += cur;
       const diff = cur - prev;
       if (diff > 0) fluxSum += diff;
+      this.prevLinearSpeech[i] = cur;
     }
-    this.prevFreqData.set(this.freqData);
 
     const speechCount = Math.max(1, highBin - lowBin + 1);
     const rawSpeechBand = speechSum / speechCount;
-    // Gate FFT speech band by true linear time-domain RMS so background room noise never saturates speechEnergy
-    const rmsGate = Math.min(1, rms * 14);
-    const speechEnergy = rawSpeechBand * rmsGate;
-    const spectralFlux = (fluxSum / speechCount) * Math.max(0.2, rmsGate);
+    // Blend AGC-normalized speech band with normRms floor so true digital silence (normRms < 0.015) maps cleanly to 0
+    const rmsFloor = Math.min(1, normRms * 8);
+    const speechEnergy = Math.min(1, Math.max(rawSpeechBand, normRms * 0.95) * rmsFloor);
+    const spectralFlux = Math.min(1, (fluxSum / speechCount) * Math.max(0.25, rmsFloor));
     const bassEnergy = bassSum / Math.max(1, bassEnd - 1);
 
-    // Music tends to have steady low-end bass + sustained harmonic energy with lower transient speech flux
-    const isMusicLike = rms > 0.03 && bassEnergy > 0.34 && spectralFlux < 0.055;
+    const isMusicLike = normRms > 0.04 && bassEnergy > 0.36 && spectralFlux < 0.045;
 
-    return { rms, speechEnergy, spectralFlux, isMusicLike };
+    return { rms: normRms, speechEnergy, spectralFlux, isMusicLike };
+  }
+
+  public resetGainCalibration(): void {
+    this.trackPeakRms = 0.004;
+    this.hasCalibratedPeak = false;
+    this.prevLinearSpeech.fill(0);
   }
 
   public isRunning(): boolean {

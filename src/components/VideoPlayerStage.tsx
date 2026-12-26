@@ -1011,6 +1011,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     const el = videoRef.current;
     setIsPlaying(false);
     adaptiveTrackerRef.current.reset(settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate);
+    audioEngineRef.current?.resetGainCalibration();
     desiredRateRef.current = settings.playbackRate;
     adaptiveRateRef.current = settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate;
     setAdaptiveState({
