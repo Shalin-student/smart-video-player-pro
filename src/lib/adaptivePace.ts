@@ -121,23 +121,26 @@ export class AdaptivePaceTracker {
       }
     }
 
-    // Compute audio syllable rate (onsets per second) and speech activity ratio over rolling window
+    // Compute audio syllable rate (onsets per second), sustained speech energy, and spectral flux over rolling window
     let syllableRate = 0;
     let activeRatio = 0;
     let avgFlux = 0;
+    let avgSpeech = 0;
     if (this.windowSamples.length >= 3) {
-      const spanSec = Math.max(0.8, (nowMs - this.windowSamples[0].t) / 1000);
+      const spanSec = Math.max(0.6, (nowMs - this.windowSamples[0].t) / 1000);
       const onsetCount = this.windowSamples.filter((s) => s.onset).length;
       syllableRate = onsetCount / spanSec;
       activeRatio =
         this.windowSamples.filter((s) => s.speech > 0.032).length / this.windowSamples.length;
       avgFlux =
         this.windowSamples.reduce((acc, s) => acc + s.flux, 0) / this.windowSamples.length;
+      avgSpeech =
+        this.windowSamples.reduce((acc, s) => acc + s.speech, 0) / this.windowSamples.length;
     }
 
     const { wps, technicalDensity } = analyzeCueDensity(activeCue);
 
-    // Determine desired zone from combined caption + audio speech-pace signals
+    // Determine desired zone from combined caption + real-time audio speech-pace signals
     let desiredZone: AdaptivePaceZone;
 
     const isCueDense =
@@ -147,10 +150,12 @@ export class AdaptivePaceTracker {
     const hasAudioHistory = this.windowSamples.length >= 4;
     const isAudioFastDense =
       hasAudioHistory &&
-      (syllableRate >= 3.4 || (activeRatio >= 0.78 && avgFlux >= 0.13));
+      (syllableRate >= 2.4 ||
+        (activeRatio >= 0.76 && avgFlux >= 0.075) ||
+        (activeRatio >= 0.82 && avgSpeech >= 0.16 && avgFlux >= 0.055));
     const isAudioRelaxed =
       hasAudioHistory &&
-      (activeRatio < 0.45 || (syllableRate <= 1.6 && avgFlux < 0.085));
+      (activeRatio < 0.42 || (syllableRate <= 1.3 && avgFlux < 0.048 && avgSpeech < 0.09));
 
     if (isCueDense || isAudioFastDense) {
       desiredZone = 'dense';

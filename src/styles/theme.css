@@ -11014,9 +11014,6 @@ button.sp-search-cmd-left:hover {
 .pause-paint-canvas.tool-none {
   cursor: url('/cursors/arrow-cursor.png') 1 0, default !important;
 }
-.pause-paint-canvas.is-hover-move {
-  cursor: move !important;
-}
 .pause-paint-canvas.is-space-hand,
 .pause-selection-box.is-space-hand {
   cursor: grab !important;
@@ -11498,6 +11495,294 @@ button.sp-search-cmd-left:hover {
   .player-mini-host:not(.is-hidden),
   .yt-transform-btn.is-pulsing,
   .cc-lookup-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ==========================================================================
+   FULLSCREEN PLAY/PAUSE STACKING + PRO PLAYBACK SPEED CONTROLS +
+   GLOBAL SPRING MICRO-INTERACTION BUTTON ANIMATION SYSTEM
+   ========================================================================== */
+
+/* Guarantee Fullscreen Bottom Control Bar & Scrubber ALWAYS stack cleanly above Pause Canvas */
+.pause-studio-overlay {
+  z-index: 24;
+  inset: 0 0 82px 0;
+}
+.controls-overlay {
+  z-index: 30;
+}
+.controls-overlay.has-open-popover {
+  z-index: 46 !important;
+}
+
+/* Always-Visible Animated Speed Badge on Bottom Control Bar */
+.yt-speed-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  background: linear-gradient(135deg, #4f46e5, #4452ff);
+  color: #ffffff;
+  line-height: 1.25;
+  box-shadow: 0 2px 8px rgba(68, 82, 255, 0.45);
+  animation: speedBadgePop 0.22s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+.yt-speed-badge.is-normal {
+  background: rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.9);
+  box-shadow: none;
+}
+@keyframes speedBadgePop {
+  0% { transform: scale(0.8); opacity: 0.6; }
+  65% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Animated Playback Speed Popover Chips, Fine-Tune Step Buttons & Slider */
+.yt-settings-popover,
+.yt-cc-popover {
+  animation: speedPopoverSpring 0.2s cubic-bezier(0.22, 1.25, 0.36, 1);
+  transform-origin: bottom right;
+}
+@keyframes speedPopoverSpring {
+  from { opacity: 0; transform: translateY(10px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.yt-speed-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-bottom: 11px;
+}
+.yt-speed-chip {
+  padding: 6px 0;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    transform 0.17s cubic-bezier(0.22, 1.35, 0.36, 1),
+    background 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.17s ease,
+    color 0.15s ease;
+}
+.yt-speed-chip:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.38);
+  transform: translateY(-2px) scale(1.06);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.42);
+}
+.yt-speed-chip:active:not(:disabled) {
+  transform: scale(0.93) !important;
+}
+.yt-speed-chip.active {
+  background: linear-gradient(135deg, #ff0033, #e11d48);
+  border-color: #ff4d6d;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 0, 51, 0.28), 0 6px 16px rgba(225, 29, 72, 0.48);
+}
+.yt-speed-chip.is-yt-locked,
+.yt-speed-chip:disabled {
+  opacity: 0.34;
+  cursor: not-allowed !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+.yt-speed-reset-btn {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1.35, 0.36, 1), background 0.15s ease, border-color 0.15s ease;
+}
+.yt-speed-reset-btn:hover {
+  background: rgba(255, 0, 51, 0.25);
+  border-color: #ff4d6d;
+  color: #ffffff;
+  transform: translateY(-1px) scale(1.05);
+}
+.yt-speed-reset-btn:active {
+  transform: scale(0.93);
+}
+.yt-speed-step-btn {
+  width: 22px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.16s cubic-bezier(0.22, 1.35, 0.36, 1), background 0.14s ease, border-color 0.14s ease;
+}
+.yt-speed-step-btn:hover {
+  background: rgba(99, 102, 241, 0.38);
+  border-color: #818cf8;
+  transform: translateY(-1px) scale(1.1);
+}
+.yt-speed-step-btn:active {
+  transform: scale(0.9);
+}
+.yt-speed-range {
+  width: 100%;
+  accent-color: #ff0033;
+  cursor: pointer;
+}
+
+/* Global Pro Spring Button Micro-Interaction System (All Views, Hub, Modals, Player & Studio!) */
+button:not(:disabled),
+.btn-primary,
+.btn-secondary,
+.icon-btn,
+.sp-btn-black,
+.sp-btn-white,
+.sp-btn-square-white,
+.sp-filter-pill,
+.sp-mini-pill-btn,
+.sp-quick-btn,
+.sp-sidebar-icon-btn,
+.theme-swatch-btn,
+.tab-btn,
+.pause-mini-btn,
+.pause-calc-key,
+.pause-drop-opt,
+.pause-sel-act,
+.pause-inline-done-btn,
+.pause-inline-cancel-btn,
+.center-play-btn {
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1),
+    box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.16s ease,
+    background 0.16s ease,
+    border-color 0.16s ease,
+    color 0.15s ease,
+    filter 0.15s ease;
+}
+
+.btn-primary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.icon-btn:hover:not(:disabled),
+.sp-filter-pill:hover:not(:disabled),
+.sp-mini-pill-btn:hover:not(:disabled),
+.sp-quick-btn:hover:not(:disabled),
+.sp-sidebar-icon-btn:hover:not(:disabled),
+.theme-swatch-btn:hover:not(:disabled),
+.tab-btn:hover:not(:disabled),
+.pause-mini-btn:hover:not(:disabled),
+.pause-calc-key:hover:not(:disabled),
+.pause-drop-opt:hover:not(:disabled),
+.pause-sel-act:hover:not(:disabled),
+.pause-inline-done-btn:hover:not(:disabled),
+.pause-inline-cancel-btn:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.035);
+}
+
+[data-theme='neobrutalism'] .btn-primary:hover:not(:disabled),
+[data-theme='neobrutalism'] .btn-secondary:hover:not(:disabled),
+[data-theme='neobrutalism'] .sp-btn-black:hover:not(:disabled),
+[data-theme='neobrutalism'] .sp-btn-white:hover:not(:disabled),
+[data-theme='neobrutalism'] .sp-btn-square-white:hover:not(:disabled),
+[data-theme='neobrutalism'] .sp-filter-pill:hover:not(:disabled),
+[data-theme='neobrutalism'] .sp-mini-pill-btn:hover:not(:disabled),
+[data-theme='neobrutalism'] .sp-quick-btn:hover:not(:disabled) {
+  transform: translate(-2px, -2px) scale(1.02);
+}
+
+button:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.icon-btn:active:not(:disabled),
+.sp-btn-black:active:not(:disabled),
+.sp-btn-white:active:not(:disabled),
+.sp-btn-square-white:active:not(:disabled),
+.sp-filter-pill:active:not(:disabled),
+.sp-mini-pill-btn:active:not(:disabled),
+.sp-quick-btn:active:not(:disabled),
+.tab-btn:active:not(:disabled),
+.pause-btm-studio-btn:active:not(:disabled),
+.pause-btm-action-pill:active:not(:disabled),
+.pause-split-close-btn:active:not(:disabled),
+.center-play-btn:active:not(:disabled) {
+  transform: scale(0.94) !important;
+}
+
+/* Signature Player Control Icon Animations (Play/Pause, -10/+10 Rotate, Gear Spin, Fullscreen Pop) */
+.yt-icon-btn {
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1),
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.18s ease !important;
+}
+.yt-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+  transform: translateY(-1.5px) scale(1.09);
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.38);
+}
+.yt-icon-btn svg {
+  transition: transform 0.22s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+.yt-seek10-btn[aria-label*='Rewind']:hover svg {
+  transform: rotate(-22deg) scale(1.06);
+}
+.yt-seek10-btn[aria-label*='Forward']:hover svg {
+  transform: rotate(22deg) scale(1.06);
+}
+.yt-settings-btn:hover svg:not(.yt-gear-open) {
+  transform: rotate(38deg);
+}
+.yt-settings-btn .yt-gear-open {
+  transform: rotate(90deg);
+}
+.pause-ribbon-play-btn:hover {
+  transform: translateY(-2px) scale(1.06);
+  box-shadow: 0 8px 20px rgba(34, 197, 94, 0.45);
+  filter: brightness(1.07);
+}
+.center-play-btn:hover {
+  transform: translateY(-3px) scale(1.06);
+  box-shadow: 0 16px 36px rgba(79, 70, 229, 0.52);
+}
+.yt-setting-toggle-row {
+  transition:
+    transform 0.15s cubic-bezier(0.22, 1.25, 0.36, 1),
+    background-color 0.15s ease !important;
+}
+.yt-setting-toggle-row:hover {
+  transform: translateX(2px);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .yt-icon-btn,
+  .yt-icon-btn svg,
+  .yt-speed-chip,
+  .yt-speed-badge,
+  .yt-settings-popover,
+  .yt-cc-popover {
     animation: none !important;
     transition: none !important;
   }

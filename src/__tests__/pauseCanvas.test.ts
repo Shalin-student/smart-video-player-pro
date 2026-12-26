@@ -5,7 +5,6 @@ import {
   TextAction,
   cloneAction,
   getActionBounds,
-  hitTestActionEdge,
   hitTestActions,
   makeActionId,
   resizeActionFromCorner,
@@ -78,9 +77,9 @@ describe('pauseCanvas vector engine', () => {
     expect(movedStar.kind === 'star' && movedStar.x1 === 110 && movedStar.y2 === 160).toBe(true);
   });
 
-  it('detects element edges for hover-reposition and creates independent clones for Space-hand multi-copy', () => {
+  it('creates independent clones for Space-hand multi-copy and resizes from any corner', () => {
     const rect: PaintAction = {
-      id: 'rect-edge',
+      id: 'rect-clone',
       kind: 'rect',
       x1: 100,
       y1: 100,
@@ -89,10 +88,6 @@ describe('pauseCanvas vector engine', () => {
       color: '#38bdf8',
       size: 4,
     };
-    // Center of large rect is NOT edge; border IS edge
-    expect(hitTestActionEdge([rect], 200, 170)).toBeNull();
-    expect(hitTestActionEdge([rect], 102, 170)?.id).toBe('rect-edge');
-    expect(hitTestActionEdge([rect], 298, 238)?.id).toBe('rect-edge');
 
     // Multiple clones have unique IDs and don't mutate original
     const copy1 = cloneAction(rect, 40, 20);

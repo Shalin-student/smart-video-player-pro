@@ -383,6 +383,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   latestOnTimeExtRef.current = onTimeUpdateExternal;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
+  const silenceSkipRef = useRef(settings.audioEq.silenceSkip);
+  silenceSkipRef.current = settings.audioEq.silenceSkip;
+  const isRecordingClipRef = useRef(isRecordingClip);
+  isRecordingClipRef.current = isRecordingClip;
+  const pauseSpaceActivatedRef = useRef(false);
+  const dismissedPopoverAtRef = useRef(0);
 
   const triggerStamp = useCallback((label: string, side: 'center' | 'left' | 'right' = 'center') => {
     setStamp({ id: Date.now(), label, side });
@@ -524,7 +530,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               const playing = ytPlayerRef.current.getPlayerState() === YT.PlayerState.PLAYING;
               const loadedFrac = ytPlayerRef.current.getVideoLoadedFraction?.() ?? 0;
               // Guard against YouTube silently resetting playbackRate back to 1x after start/seek/quality switch
-              if (playing && !latestSettingsRef.current.audioEq.silenceSkip) {
+              if (playing && !spaceHeldActiveRef.current && !latestSettingsRef.current.audioEq.silenceSkip) {
                 try {
                   const wantYt = snapYouTubePlaybackRate(
                     desiredRateRef.current,
@@ -550,11 +556,27 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               }
             }, 250);
           },
+          onPlaybackRateChange: (ev) => {
+            if (spaceHeldActiveRef.current || silenceSkipRef.current) return;
+            try {
+              const wantYt = snapYouTubePlaybackRate(
+                desiredRateRef.current,
+                ev.target.getAvailablePlaybackRates?.()
+              );
+              if (typeof ev.data === 'number' && Math.abs(ev.data - wantYt) > 0.01) {
+                ev.target.setPlaybackRate(wantYt);
+              }
+            } catch {
+              // ignore
+            }
+          },
           onStateChange: (ev) => {
-            if (ev.data === YT.PlayerState.PLAYING) {
-              // Re-apply snapped playback rate when YouTube transitions to PLAYING (YT resets rate on some loads)
+            if (ev.data === YT.PlayerState.PLAYING || ev.data === YT.PlayerState.BUFFERING) {
+              // Re-apply snapped playback rate when YouTube transitions to BUFFERING / PLAYING (YT ignores rate while CUED)
               try {
-                const desired = latestSettingsRef.current.audioEq.silenceSkip
+                const desired = spaceHeldActiveRef.current
+                  ? 2.0
+                  : latestSettingsRef.current.audioEq.silenceSkip
                   ? adaptiveTrackerRef.current.update(Date.now(), null, activeCueRef.current).targetRate
                   : desiredRateRef.current;
                 ev.target.setPlaybackRate(
@@ -563,9 +585,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               } catch {
                 // ignore
               }
-              setIsPlaying(true);
-              setHasStartedPlayback(true);
-              setMediaErrorMsg(null);
+              if (ev.data === YT.PlayerState.PLAYING) {
+                setIsPlaying(true);
+                setHasStartedPlayback(true);
+                setMediaErrorMsg(null);
+              }
             } else if (ev.data === YT.PlayerState.PAUSED) {
               setIsPlaying(false);
               setHasStartedPlayback(true);
@@ -729,13 +753,40 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
   }, []);
 
-  // Sync audio engine & playback settings whenever they change (HTML5 + YouTube!)
+  // Synchronous <video> ref callback: applies speed/pitch/volume the exact microsecond <video> mounts (e.g. after folder unlock / rehydration!)
+  const bindVideoRef = useCallback(
+    (node: HTMLVideoElement | null) => {
+      videoRef.current = node;
+      if (!node) return;
+      const targetRate = spaceHeldActiveRef.current
+        ? 2.0
+        : silenceSkipRef.current
+        ? adaptiveTrackerRef.current.getCurrentRate()
+        : desiredRateRef.current;
+      const clamped = Math.max(0.25, Math.min(4, targetRate || 1));
+      node.defaultPlaybackRate = clamped;
+      node.playbackRate = clamped;
+      const pitched = node as HTMLVideoElement & {
+        preservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+      };
+      if ('preservesPitch' in pitched) pitched.preservesPitch = true;
+      if ('webkitPreservesPitch' in pitched) pitched.webkitPreservesPitch = true;
+      if ('mozPreservesPitch' in pitched) pitched.mozPreservesPitch = true;
+      node.volume = latestSettingsRef.current.volume;
+      node.muted = latestSettingsRef.current.muted;
+    },
+    []
+  );
+
+  // Sync audio engine & playback settings whenever they change (HTML5 + YouTube + folder rehydration!)
   useEffect(() => {
     const el = videoRef.current;
     if (el) {
       el.volume = settings.volume;
       el.muted = settings.muted;
-      if (!settings.audioEq.silenceSkip && !isHold2x) {
+      if (!settings.audioEq.silenceSkip && !spaceHeldActiveRef.current) {
         applyPlaybackRate(settings.playbackRate);
       }
       // Only attach Web Audio DSP engine when an audio DSP feature is actually enabled
@@ -756,7 +807,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
     if (ytPlayerRef.current && ytReadyRef.current) {
       try {
-        if (!settings.audioEq.silenceSkip && !isHold2x) {
+        if (!settings.audioEq.silenceSkip && !spaceHeldActiveRef.current) {
           desiredRateRef.current = settings.playbackRate;
           const ytRate = snapYouTubePlaybackRate(
             settings.playbackRate,
@@ -770,8 +821,25 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       } catch {
         // ignore if YT iframe not ready yet
       }
+    } else if (ytFallbackIframeRef.current?.contentWindow && video?.sourceType === 'youtube') {
+      try {
+        if (!settings.audioEq.silenceSkip && !spaceHeldActiveRef.current) {
+          desiredRateRef.current = settings.playbackRate;
+          const ytRate = snapYouTubePlaybackRate(settings.playbackRate);
+          ytFallbackIframeRef.current.contentWindow.postMessage(
+            JSON.stringify({ event: 'command', func: 'setPlaybackRate', args: [ytRate] }),
+            '*'
+          );
+        }
+      } catch {
+        // ignore
+      }
     }
   }, [
+    video?.id,
+    video?.src,
+    video?.isEphemeral,
+    video?.sourceType,
     settings.volume,
     settings.muted,
     settings.playbackRate,
@@ -1056,6 +1124,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       };
     }
 
+    let ambientSubTick = 0;
     const tick = () => {
       const now = Date.now();
       const abActive = abRange.a !== null && abRange.b !== null && abRange.b > abRange.a;
@@ -1097,8 +1166,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       const el = videoRef.current;
       if (!el) return;
 
-      // Ambient Glow — vivid 4-quadrant DOM ref mutation (zero React re-renders!)
-      if (settings.ambientGlow && glowRef.current && sampleCtx && el.videoWidth > 0 && !corsBypass) {
+      // Ambient Glow — vivid 4-quadrant DOM ref mutation (throttled when Smart Adaptive runs at 95ms!)
+      if (
+        settings.ambientGlow &&
+        glowRef.current &&
+        sampleCtx &&
+        el.videoWidth > 0 &&
+        !corsBypass &&
+        (!settings.audioEq.silenceSkip || ambientSubTick % 3 === 0)
+      ) {
         try {
           sampleCtx.drawImage(el, 0, 0, 8, 6);
           paintAmbientFromCanvas();
@@ -1106,6 +1182,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           // Cross-origin frame
         }
       }
+      ambientSubTick += 1;
 
       // Compute real-time speech metrics ONLY when Smart Adaptive is active (or CC live music detection without .SRT)
       let metrics: { rms: number; speechEnergy: number; spectralFlux: number; isMusicLike: boolean } | null = null;
@@ -1187,7 +1264,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     };
 
     tick();
-    const interval = window.setInterval(tick, 260);
+    // Sample at ~10.5 Hz (95ms) when Smart Adaptive is active so speech syllable rate exceeds Nyquist without CPU waste
+    const interval = window.setInterval(tick, settings.audioEq.silenceSkip ? 95 : 260);
 
     return () => window.clearInterval(interval);
   }, [
@@ -1248,15 +1326,29 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   // Actual play trigger used both directly and after Save-as-PDF / Discard confirmation
   const resumeDirect = useCallback(() => {
     if (!video || video.isEphemeral) return;
-    if (video.sourceType === 'youtube' && ytPlayerRef.current) {
-      ytPlayerRef.current.playVideo();
-      applyPlaybackRate(desiredRateRef.current);
+    if (video.sourceType === 'youtube') {
+      if (ytPlayerRef.current) {
+        ytPlayerRef.current.playVideo();
+        applyPlaybackRate(desiredRateRef.current);
+      } else if (ytFallbackIframeRef.current?.contentWindow) {
+        try {
+          ytFallbackIframeRef.current.contentWindow.postMessage(
+            JSON.stringify({ event: 'command', func: 'playVideo', args: [] }),
+            '*'
+          );
+          applyPlaybackRate(desiredRateRef.current);
+        } catch {
+          // ignore
+        }
+      }
+      setIsPlaying(true);
       setHasStartedPlayback(true);
       triggerStamp('▶ PLAY', 'center');
+      bumpControls();
       return;
     }
     const el = videoRef.current;
-    if (!el || video.sourceType === 'youtube') return;
+    if (!el) return;
     // Only attach Web Audio DSP when an audio feature (Smart Adaptive / Boost / Mono / EQ) is active!
     const needsAudioEngine =
       settings.audioEq.silenceSkip ||
@@ -1270,12 +1362,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       engine.resume();
     }
     // Enforce playback speed BOTH before and right after el.play() so speed NEVER resets to 1x!
-    if (!settings.audioEq.silenceSkip && !isHold2x) {
+    if (!silenceSkipRef.current && !spaceHeldActiveRef.current) {
       applyPlaybackRate(desiredRateRef.current);
     }
     el.play()
       .then(() => {
-        if (!settings.audioEq.silenceSkip && !isHold2x) {
+        if (!silenceSkipRef.current && !spaceHeldActiveRef.current) {
           applyPlaybackRate(desiredRateRef.current);
         }
       })
@@ -1283,7 +1375,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     setHasStartedPlayback(true);
     triggerStamp('▶ PLAY', 'center');
     bumpControls();
-  }, [video, corsBypass, settings.audioEq, isHold2x, applyPlaybackRate, bumpControls, triggerStamp, getAudioEngine]);
+  }, [video, corsBypass, settings.audioEq, applyPlaybackRate, bumpControls, triggerStamp, getAudioEngine]);
 
   const activeVideoPdfQueueCount = useMemo(
     () => pdfQueue.filter((q) => q.videoId === video?.id).length,
@@ -1350,24 +1442,46 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   // Playback actions (gates resume on Pause Study Studio Save/Discard prompt when unsaved edits exist!)
   const togglePlay = useCallback(() => {
     if (!video || video.isEphemeral) return;
-    if (video.sourceType === 'youtube' && ytPlayerRef.current) {
-      const state = ytPlayerRef.current.getPlayerState();
-      if (state === 1) {
-        ytPlayerRef.current.pauseVideo();
-        setIsPlaying(false);
-        setHasStartedPlayback(true);
-        triggerStamp('❚❚ PAUSE', 'center');
-      } else {
-        if (showPauseStudio && pauseSession.hasUnsavedWork()) {
-          pauseSession.requestResume();
-          return;
+    if (video.sourceType === 'youtube') {
+      if (ytPlayerRef.current) {
+        const state = ytPlayerRef.current.getPlayerState();
+        if (state === 1) {
+          ytPlayerRef.current.pauseVideo();
+          setIsPlaying(false);
+          setHasStartedPlayback(true);
+          triggerStamp('❚❚ PAUSE', 'center');
+        } else {
+          if (showPauseStudio && pauseSession.hasUnsavedWork()) {
+            pauseSession.requestResume();
+            return;
+          }
+          resumeDirect();
         }
-        resumeDirect();
+      } else if (ytFallbackIframeRef.current?.contentWindow) {
+        if (isPlayingRef.current) {
+          try {
+            ytFallbackIframeRef.current.contentWindow.postMessage(
+              JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }),
+              '*'
+            );
+          } catch {
+            // ignore
+          }
+          setIsPlaying(false);
+          setHasStartedPlayback(true);
+          triggerStamp('❚❚ PAUSE', 'center');
+        } else {
+          if (showPauseStudio && pauseSession.hasUnsavedWork()) {
+            pauseSession.requestResume();
+            return;
+          }
+          resumeDirect();
+        }
       }
       return;
     }
     const el = videoRef.current;
-    if (!el || video.sourceType === 'youtube') return;
+    if (!el) return;
     if (el.paused) {
       if (showPauseStudio && pauseSession.hasUnsavedWork()) {
         pauseSession.requestResume();
@@ -1654,11 +1768,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           )
         : rawClamped;
 
-      // Explicit speed selection always cancels temporary hold-2x & Smart Adaptive override
+      // Explicit speed selection always cancels temporary hold-2x & Smart Adaptive override synchronously
       if (spaceHeldActiveRef.current) {
         spaceHeldActiveRef.current = false;
         setIsHold2x(false);
       }
+      silenceSkipRef.current = false;
       adaptiveTrackerRef.current.reset(effectiveRate);
       setAdaptiveState((prev) => (prev.active ? { ...prev, active: false, rate: effectiveRate } : prev));
       applyPlaybackRate(effectiveRate);
@@ -1822,17 +1937,33 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         return;
       }
 
-      // MODE 2 (PAUSE EDITING STUDIO): Lock out ALL disruptive player shortcuts (F, T, M, B, Space, K, J, L, 0-9, etc.)!
-      // Long-pressing Spacebar (>= 180ms) activates Hand Clone Mode to grab & duplicate elements (unlimited copies)!
+      // MODE 2 (PAUSE EDITING STUDIO): Lock out disruptive player shortcuts (F, T, M, B, J, L, 0-9, etc.) while editing!
+      // - Short-tap Spacebar (< 260ms) or 'K' (when idle arrow) seamlessly RESUMES/PLAYS right inside Fullscreen!
+      // - Long-press Spacebar (>= 260ms) activates Hand Clone Mode to grab & duplicate elements (unlimited copies)!
       if (showPauseStudio) {
         if (e.key === ' ') {
+          if (isButtonLike(target)) return;
           e.preventDefault();
           if (!e.repeat && !pauseSpaceHoldRef.current && !pauseSession.spaceHandMode) {
+            pauseSpaceActivatedRef.current = false;
             pauseSpaceHoldRef.current = window.setTimeout(() => {
               pauseSpaceHoldRef.current = null;
+              pauseSpaceActivatedRef.current = true;
               pauseSession.setSpaceHandMode(true);
-            }, 180);
+            }, 260);
           }
+          return;
+        }
+        if (
+          (e.key === 'k' || e.key === 'K') &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          pauseSession.tool === 'none' &&
+          !pauseSession.editingText
+        ) {
+          e.preventDefault();
+          pauseSession.requestResume();
           return;
         }
         if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -1905,16 +2036,40 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         if (e.repeat) return;
         spaceHeldActiveRef.current = false;
         if (spaceHoldTimerRef.current) window.clearTimeout(spaceHoldTimerRef.current);
+        // 480ms hold threshold (like YouTube) so normal human Spacebar taps ALWAYS toggle Play/Pause cleanly!
         spaceHoldTimerRef.current = window.setTimeout(() => {
-          const el = videoRef.current;
-          if (!el) return;
+          spaceHoldTimerRef.current = null;
           spaceHeldActiveRef.current = true;
           setIsHold2x(true);
+          if (video?.sourceType === 'youtube' && ytPlayerRef.current) {
+            try {
+              ytPlayerRef.current.playVideo();
+              ytPlayerRef.current.setPlaybackRate(2.0);
+            } catch {
+              // ignore
+            }
+            return;
+          }
+          const el = videoRef.current;
+          if (!el) return;
           if (el.paused) {
             el.play().catch(() => {});
           }
+          el.defaultPlaybackRate = 2.0;
           el.playbackRate = 2.0;
-        }, 220);
+        }, 480);
+        return;
+      }
+
+      // Layout-independent speed shortcuts (< / > OR Shift+Comma / Shift+Period even with Hindi/Gujarati IME active)
+      if (e.key === '<' || (e.shiftKey && e.code === 'Comma')) {
+        e.preventDefault();
+        changeSpeed(settings.playbackRate - 0.25);
+        return;
+      }
+      if (e.key === '>' || (e.shiftKey && e.code === 'Period')) {
+        e.preventDefault();
+        changeSpeed(settings.playbackRate + 0.25);
         return;
       }
 
@@ -1970,14 +2125,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         case '.':
           e.preventDefault();
           stepFrame(1);
-          break;
-        case '<':
-          e.preventDefault();
-          changeSpeed(settings.playbackRate - 0.25);
-          break;
-        case '>':
-          e.preventDefault();
-          changeSpeed(settings.playbackRate + 0.25);
           break;
         case 'f':
         case 'F':
@@ -2064,11 +2211,20 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.key !== ' ') return;
       if (showPauseStudio) {
+        const target = e.target as HTMLElement | null;
+        if (isTypingAnywhere(target) || isButtonLike(target)) return;
+        e.preventDefault();
         if (pauseSpaceHoldRef.current) {
           window.clearTimeout(pauseSpaceHoldRef.current);
           pauseSpaceHoldRef.current = null;
         }
+        const wasLongHoldClone = pauseSpaceActivatedRef.current || pauseSession.spaceHandMode;
+        pauseSpaceActivatedRef.current = false;
         pauseSession.setSpaceHandMode(false);
+        // Short-tap Spacebar while paused in Fullscreen seamlessly resumes playback!
+        if (!wasLongHoldClone && !pauseSession.editingText) {
+          pauseSession.requestResume();
+        }
         return;
       }
       if (quickNoteOverlay) return;
@@ -2205,9 +2361,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     // Invariant speed guard: guarantee local playbackRate NEVER silently drifts back to 1x during playback!
     if (
       !el.paused &&
-      !isHold2x &&
-      !isRecordingClip &&
-      !settings.audioEq.silenceSkip &&
+      !spaceHeldActiveRef.current &&
+      !isRecordingClipRef.current &&
+      !silenceSkipRef.current &&
       Math.abs(el.playbackRate - desiredRateRef.current) > 0.02
     ) {
       el.defaultPlaybackRate = desiredRateRef.current;
@@ -2284,9 +2440,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     if (!showSpeedMenu && !showCcMenu) return;
     const onPointerDown = (e: PointerEvent) => {
       if (showSpeedMenu && speedPopoverRef.current && !speedPopoverRef.current.contains(e.target as Node)) {
+        dismissedPopoverAtRef.current = Date.now();
         setShowSpeedMenu(false);
       }
       if (showCcMenu && ccPopoverRef.current && !ccPopoverRef.current.contains(e.target as Node)) {
+        dismissedPopoverAtRef.current = Date.now();
         setShowCcMenu(false);
       }
     };
@@ -2304,27 +2462,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     };
   }, [showSpeedMenu, showCcMenu]);
 
-  // Click left 20% while playing = -10s back; click right 20% while playing = +10s forward; center = Play/Pause!
+  // Single-click anywhere on video = Play / Pause (works seamlessly in Normal, Theater & Fullscreen!).
+  // Double-click left/right = -10s / +10s; double-click center = Fullscreen.
   const handleVideoSingleClick = useCallback(
-    (e: React.MouseEvent<HTMLElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
-      if (isPlayingRef.current && ratio < 0.2) {
-        if (clickTimerRef.current) {
-          window.clearTimeout(clickTimerRef.current);
-          clickTimerRef.current = null;
-        }
-        seekRelative(-10);
-        triggerStamp('« 10s', 'left');
-        return;
-      }
-      if (isPlayingRef.current && ratio > 0.8) {
-        if (clickTimerRef.current) {
-          window.clearTimeout(clickTimerRef.current);
-          clickTimerRef.current = null;
-        }
-        seekRelative(10);
-        triggerStamp('10s »', 'right');
+    (_e: React.MouseEvent<HTMLElement>) => {
+      // If this click just dismissed an open Speed or CC popover, don't pause/play the video!
+      if (Date.now() - dismissedPopoverAtRef.current < 260) {
         return;
       }
       if (clickTimerRef.current) {
@@ -2334,9 +2477,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       clickTimerRef.current = window.setTimeout(() => {
         clickTimerRef.current = null;
         togglePlay();
-      }, 185);
+      }, 175);
     },
-    [togglePlay, seekRelative, triggerStamp]
+    [togglePlay]
   );
 
   useEffect(() => {
@@ -2731,6 +2874,17 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     src={`https://www.youtube-nocookie.com/embed/${video.youtubeId}?controls=0&rel=0&modestbranding=1&disablekb=1&fs=0&iv_load_policy=3&playsinline=1&enablejsapi=1`}
                     title={video.title}
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    onLoad={() => {
+                      try {
+                        ytFallbackIframeRef.current?.contentWindow?.postMessage(
+                          JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+                          '*'
+                        );
+                        applyPlaybackRate(desiredRateRef.current);
+                      } catch {
+                        // ignore
+                      }
+                    }}
                   />
                 ) : (
                   <div ref={ytHostRef} className="youtube-iframe" />
@@ -2782,7 +2936,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                 )}
                 <video
                   key={`${video.id}-${corsBypass ? 'nocors' : 'cors'}`}
-                  ref={videoRef}
+                  ref={bindVideoRef}
                   className="video-el"
                   style={videoStyle}
                   src={video.src}
@@ -2791,7 +2945,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   onClick={handleVideoSingleClick}
                   onLoadedMetadata={handleLoadedMetadata}
                   onLoadedData={() => {
-                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                    if (!spaceHeldActiveRef.current && !silenceSkipRef.current) {
                       applyPlaybackRate(desiredRateRef.current);
                     }
                   }}
@@ -2800,11 +2954,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   onPlay={() => {
                     const el = videoRef.current;
                     if (el) {
-                      if (!isHold2x && !settings.audioEq.silenceSkip) {
+                      if (!spaceHeldActiveRef.current && !silenceSkipRef.current) {
                         applyPlaybackRate(desiredRateRef.current);
                       }
                       const needsAudioEngine =
-                        settings.audioEq.silenceSkip ||
+                        silenceSkipRef.current ||
                         settings.audioEq.volumeBoost !== 100 ||
                         settings.audioEq.mono ||
                         settings.audioEq.bands.some((b) => b !== 0);
@@ -2821,24 +2975,24 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     bumpControls();
                   }}
                   onPlaying={() => {
-                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                    if (!spaceHeldActiveRef.current && !silenceSkipRef.current) {
                       applyPlaybackRate(desiredRateRef.current);
                     }
                   }}
                   onCanPlay={() => {
-                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                    if (!spaceHeldActiveRef.current && !silenceSkipRef.current) {
                       applyPlaybackRate(desiredRateRef.current);
                     }
                   }}
                   onSeeked={() => {
-                    if (!isHold2x && !settings.audioEq.silenceSkip) {
+                    if (!spaceHeldActiveRef.current && !silenceSkipRef.current) {
                       applyPlaybackRate(desiredRateRef.current);
                     }
                   }}
                   onRateChange={() => {
                     const el = videoRef.current;
-                    if (!el || isHold2x || isRecordingClip) return;
-                    const want = settings.audioEq.silenceSkip
+                    if (!el || spaceHeldActiveRef.current || isRecordingClipRef.current) return;
+                    const want = silenceSkipRef.current
                       ? adaptiveTrackerRef.current.getCurrentRate()
                       : desiredRateRef.current;
                     if (Math.abs(el.playbackRate - want) > 0.02) {
@@ -3758,20 +3912,34 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     {loopMode === 'single' ? <Repeat1 size={18} /> : <Repeat size={18} />}
                   </button>
 
-                  {/* Pro-Grade Fully Working Settings & Speed Gear Popover */}
+                  {/* Pro-Grade Fully Working Settings & Speed Gear Popover (Always shows live speed pill + right-click quick cycle!) */}
                   <div className="popover-anchor" ref={speedPopoverRef} onClick={(e) => e.stopPropagation()}>
                     <button
                       className={`ctrl-btn yt-icon-btn yt-settings-btn ${showSpeedMenu || settings.playbackRate !== 1 || settings.audioEq.silenceSkip ? 'yt-active-red' : ''}`}
                       onClick={() => setShowSpeedMenu((s) => !s)}
-                      title="Playback Speed & Player Settings (< / >)"
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        const ladder = [1, 1.25, 1.5, 1.75, 2];
+                        const cur = video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate;
+                        const nextIdx = (ladder.findIndex((r) => Math.abs(r - cur) < 0.04) + 1) % ladder.length;
+                        changeSpeed(ladder[nextIdx]);
+                      }}
+                      title="Playback Speed & Player Settings (Click for menu · Right-click to cycle 1×→2× · < / >)"
                       aria-label="Playback settings"
                     >
                       <Settings size={18} className={showSpeedMenu ? 'yt-gear-open' : ''} />
-                      {(settings.audioEq.silenceSkip && adaptiveState.active) ? (
-                        <span className="yt-speed-badge">{adaptiveState.rate}x</span>
-                      ) : settings.playbackRate !== 1 ? (
-                        <span className="yt-speed-badge">{settings.playbackRate}x</span>
-                      ) : null}
+                      <span
+                        key={
+                          settings.audioEq.silenceSkip && adaptiveState.active
+                            ? `ad-${adaptiveState.rate}`
+                            : `sp-${settings.playbackRate}`
+                        }
+                        className={`yt-speed-badge ${settings.playbackRate === 1 && !settings.audioEq.silenceSkip ? 'is-normal' : ''}`}
+                      >
+                        {settings.audioEq.silenceSkip && adaptiveState.active
+                          ? `${adaptiveState.rate}x`
+                          : `${video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}x`}
+                      </span>
                     </button>
                     {showSpeedMenu && (
                       <div
@@ -3800,57 +3968,41 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                           </span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <span style={{ fontSize: 11.5, fontFamily: 'monospace', fontWeight: 800, color: '#ff4d6d' }}>
-                              {video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}x
+                              {settings.audioEq.silenceSkip && adaptiveState.active
+                                ? `${adaptiveState.rate}x`
+                                : `${video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}x`}
                             </span>
-                            {settings.playbackRate !== 1 && (
+                            {(settings.playbackRate !== 1 || settings.audioEq.silenceSkip) && (
                               <button
                                 type="button"
+                                className="yt-speed-reset-btn"
                                 onClick={() => changeSpeed(1)}
-                                style={{
-                                  padding: '1px 6px',
-                                  borderRadius: 5,
-                                  border: '1px solid rgba(255,255,255,0.2)',
-                                  background: 'rgba(255,255,255,0.08)',
-                                  color: '#e2e8f0',
-                                  fontSize: 10,
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
                               >
                                 Reset
                               </button>
                             )}
                           </div>
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4, marginBottom: 10 }}>
+                        <div className="yt-speed-grid">
                           {SPEED_OPTIONS.map((rate) => {
                             const isYtLocked = video?.sourceType === 'youtube' && rate > 2;
                             const activeRate =
                               video?.sourceType === 'youtube'
                                 ? Math.min(2, settings.playbackRate)
                                 : settings.playbackRate;
-                            const isActive = Math.abs(activeRate - rate) < 0.01;
+                            const isActive = !settings.audioEq.silenceSkip && Math.abs(activeRate - rate) < 0.01;
                             return (
                               <button
                                 key={rate}
                                 type="button"
+                                disabled={isYtLocked}
+                                className={`yt-speed-chip ${isActive ? 'active' : ''} ${isYtLocked ? 'is-yt-locked' : ''}`}
                                 onClick={() => changeSpeed(rate)}
                                 title={
                                   isYtLocked
                                     ? 'YouTube allows up to 2× max — import local video for 2.5× to 4×'
                                     : `Set speed to ${rate}×`
                                 }
-                                style={{
-                                  padding: '5px 0',
-                                  borderRadius: 6,
-                                  border: '1px solid',
-                                  borderColor: isActive ? '#ff0033' : 'rgba(255,255,255,0.14)',
-                                  background: isActive ? '#ff0033' : 'rgba(255,255,255,0.06)',
-                                  color: isYtLocked ? 'rgba(255,255,255,0.42)' : '#ffffff',
-                                  fontSize: 11.5,
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                }}
                               >
                                 {rate}x
                               </button>
@@ -3858,45 +4010,33 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                           })}
                         </div>
                         <div style={{ marginBottom: 10 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#9ca3af', marginBottom: 4 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#9ca3af', marginBottom: 5 }}>
                             <span>Fine tune</span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                               <button
                                 type="button"
-                                onClick={() => changeSpeed(settings.playbackRate - 0.25)}
-                                aria-label="Decrease speed by 0.25x"
-                                style={{
-                                  width: 20,
-                                  height: 18,
-                                  borderRadius: 4,
-                                  border: '1px solid rgba(255,255,255,0.2)',
-                                  background: 'rgba(255,255,255,0.08)',
-                                  color: '#ffffff',
-                                  fontSize: 12,
-                                  lineHeight: 1,
-                                  cursor: 'pointer',
-                                }}
+                                className="yt-speed-step-btn"
+                                onClick={() =>
+                                  changeSpeed(
+                                    settings.playbackRate - (video?.sourceType === 'youtube' ? 0.25 : 0.1)
+                                  )
+                                }
+                                aria-label="Decrease speed"
                               >
                                 −
                               </button>
-                              <span style={{ fontFamily: 'monospace', color: '#e2e8f0', minWidth: 38, textAlign: 'center' }}>
+                              <span style={{ fontFamily: 'monospace', color: '#e2e8f0', minWidth: 40, textAlign: 'center', fontWeight: 700 }}>
                                 {(video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate).toFixed(2)}x
                               </span>
                               <button
                                 type="button"
-                                onClick={() => changeSpeed(settings.playbackRate + 0.25)}
-                                aria-label="Increase speed by 0.25x"
-                                style={{
-                                  width: 20,
-                                  height: 18,
-                                  borderRadius: 4,
-                                  border: '1px solid rgba(255,255,255,0.2)',
-                                  background: 'rgba(255,255,255,0.08)',
-                                  color: '#ffffff',
-                                  fontSize: 12,
-                                  lineHeight: 1,
-                                  cursor: 'pointer',
-                                }}
+                                className="yt-speed-step-btn"
+                                onClick={() =>
+                                  changeSpeed(
+                                    settings.playbackRate + (video?.sourceType === 'youtube' ? 0.25 : 0.1)
+                                  )
+                                }
+                                aria-label="Increase speed"
                               >
                                 +
                               </button>
@@ -3904,12 +4044,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                           </div>
                           <input
                             type="range"
+                            className="yt-speed-range"
                             min={0.25}
                             max={video?.sourceType === 'youtube' ? 2 : 4}
                             step={video?.sourceType === 'youtube' ? 0.25 : 0.05}
                             value={video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}
                             onChange={(e) => changeSpeed(parseFloat(e.target.value))}
-                            style={{ width: '100%', accentColor: '#ff0033', cursor: 'pointer' }}
                           />
                         </div>
 
@@ -3919,7 +4059,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                             className="yt-setting-toggle-row"
                             onClick={() => {
                               const next = !settings.audioEq.silenceSkip;
+                              silenceSkipRef.current = next;
                               adaptiveTrackerRef.current.reset(settings.playbackRate);
+                              if (next && videoRef.current && !corsBypass) {
+                                // Attach & resume Web Audio inside user click gesture so Chrome Autoplay Policy unlocks immediately!
+                                const engine = getAudioEngine();
+                                engine.attach(videoRef.current);
+                                engine.applySettings({ ...settings.audioEq, enabled: true, silenceSkip: true });
+                                engine.resume();
+                              }
                               if (!next) {
                                 setAdaptiveState((prev) => ({ ...prev, active: false }));
                                 applyPlaybackRate(settings.playbackRate);

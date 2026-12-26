@@ -73,4 +73,20 @@ describe('AdaptivePaceTracker', () => {
     expect(denseSnap.zone).toBe('dense');
     expect(denseSnap.targetRate).toBe(1.0);
   });
+
+  it('slows down to 1.0x from real-time fast audio speech metrics alone even without any .SRT subtitle cues', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(1.4);
+
+    let snap = tracker.update(0, { rms: 0.18, speechEnergy: 0.12, spectralFlux: 0.09, isMusicLike: false }, null);
+    for (let i = 1; i <= 40; i++) {
+      const t = i * 100;
+      // Alternating syllable bursts mimicking fast spoken technical lecture without captions
+      const speech = i % 2 === 0 ? 0.24 : 0.16;
+      const flux = i % 2 === 0 ? 0.11 : 0.07;
+      snap = tracker.update(t, { rms: 0.2, speechEnergy: speech, spectralFlux: flux, isMusicLike: false }, null);
+    }
+    expect(snap.zone).toBe('dense');
+    expect(snap.targetRate).toBe(1.0);
+  });
 });

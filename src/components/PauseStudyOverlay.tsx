@@ -66,7 +66,6 @@ import {
   drawActionOnContext,
   evaluateMathExpression,
   getActionBounds,
-  hitTestActionEdge,
   hitTestActions,
   isShapeTool,
   makeActionId,
@@ -775,17 +774,15 @@ export function usePauseStudySession({
 export type PauseStudySession = ReturnType<typeof usePauseStudySession>;
 
 // ============================================================================
-// 1. INTERACTIVE VECTOR CANVAS (Default Arrow, Hover-Edge Reposition,
+// 1. INTERACTIVE VECTOR CANVAS (Default Unselected Arrow + Click Empty Video to Resume,
 //    Long-Press Space Hand Multi-Copy Clone, 4-Corner Resize & Large Text Box!)
 // ============================================================================
 export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ session }) => {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const inlineTextRef = useRef<HTMLTextAreaElement | null>(null);
+  const emptyVideoResumeDownRef = useRef<{ x: number; y: number } | null>(null);
 
-  const [hoveredInfo, setHoveredInfo] = useState<{
-    id: string;
-    mode: 'move' | 'edge' | 'clone';
-  } | null>(null);
+  const [hoveredCloneId, setHoveredCloneId] = useState<string | null>(null);
 
   const dragStateRef = useRef<{
     mode: 'move' | 'resize' | 'clone';
@@ -901,6 +898,7 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
 
     const pt = getLocalPoint(e);
     session.pointerDownPosRef.current = pt;
+    emptyVideoResumeDownRef.current = null;
     const ctx = session.canvasRef.current?.getContext('2d');
 
     // 1. LONG-PRESS SPACE HAND CLONE MODE: grab/click ANY element to peel off an unlimited copy!
@@ -912,17 +910,22 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
       return;
     }
 
-    // 2. HOVER-EDGE REPOSITION (works even when another drawing tool is active, except crop/eraser/eyedropper!)
-    if (session.tool !== 'crop' && session.tool !== 'eraser' && session.tool !== 'eyedropper') {
-      const edgeHit = hitTestActionEdge(session.actions, pt.x, pt.y, ctx, 11);
-      if (edgeHit) {
-        beginObjectDrag(edgeHit, pt, 'move', e.currentTarget, e.pointerId);
-        return;
+    // 2. DEFAULT UNSELECTED ARROW ('none'): click an annotation to select/move,
+    //    or click empty video screen (when nothing is selected) to seamlessly PLAY/RESUME in Fullscreen!
+    if (session.tool === 'none') {
+      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+      if (hit) {
+        beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
+      } else if (session.selectedId) {
+        session.setSelectedId(null);
+      } else {
+        emptyVideoResumeDownRef.current = pt;
       }
+      return;
     }
 
-    // 3. DEFAULT UNSELECTED ARROW ('none') or SELECT TOOL ('select'): grab any element anywhere to select & move!
-    if (session.tool === 'none' || session.tool === 'select') {
+    // 3. EXPLICIT SELECT TOOL ('select'): grab any element to select & move, or click empty canvas to deselect
+    if (session.tool === 'select') {
       const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
       if (hit) {
         beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
@@ -1071,49 +1074,34 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
       return;
     }
 
-    // Hover feedback (Hand Clone hover / Idle-Select hover / Edge hover!)
-    if (session.actions.length === 0 || session.editingText) {
-      if (hoveredInfo) setHoveredInfo(null);
+    // Hover feedback STRICTLY for Long-Press Spacebar Hand Clone Mode (no hover-edge reposition hijack!)
+    if (!session.spaceHandMode || session.actions.length === 0 || session.editingText) {
+      if (hoveredCloneId) setHoveredCloneId(null);
       return;
     }
     const ctx = session.canvasRef.current?.getContext('2d');
-    if (session.spaceHandMode) {
-      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
-      setHoveredInfo((prev) =>
-        hit
-          ? prev?.id === hit.id && prev.mode === 'clone'
-            ? prev
-            : { id: hit.id, mode: 'clone' }
-          : null
-      );
-      return;
-    }
-    if (session.tool === 'none' || session.tool === 'select') {
-      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
-      setHoveredInfo((prev) =>
-        hit
-          ? prev?.id === hit.id && prev.mode === 'move'
-            ? prev
-            : { id: hit.id, mode: 'move' }
-          : null
-      );
-      return;
-    }
-    if (session.tool !== 'crop' && session.tool !== 'eraser' && session.tool !== 'eyedropper') {
-      const edgeHit = hitTestActionEdge(session.actions, pt.x, pt.y, ctx, 11);
-      setHoveredInfo((prev) =>
-        edgeHit
-          ? prev?.id === edgeHit.id && prev.mode === 'edge'
-            ? prev
-            : { id: edgeHit.id, mode: 'edge' }
-          : null
-      );
-      return;
-    }
-    if (hoveredInfo) setHoveredInfo(null);
+    const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+    setHoveredCloneId((prev) => (hit ? (prev === hit.id ? prev : hit.id) : null));
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (emptyVideoResumeDownRef.current) {
+      const down = emptyVideoResumeDownRef.current;
+      emptyVideoResumeDownRef.current = null;
+      const pt = getLocalPoint(e);
+      if (
+        session.tool === 'none' &&
+        !session.spaceHandMode &&
+        !session.editingText &&
+        !session.selectedId &&
+        Math.hypot(pt.x - down.x, pt.y - down.y) < 10
+      ) {
+        e.stopPropagation();
+        session.requestResume();
+        return;
+      }
+    }
+
     if (dragStateRef.current) {
       e.stopPropagation();
       const drag = dragStateRef.current;
@@ -1304,12 +1292,12 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     return getActionBounds(session.selectedAction, session.canvasRef.current?.getContext('2d'));
   }, [session.selectedAction, session.editingText?.id, session.actions]);
 
-  const hoveredBounds = useMemo(() => {
-    if (!hoveredInfo || hoveredInfo.id === session.selectedId) return null;
-    const act = session.actions.find((a) => a.id === hoveredInfo.id);
+  const hoveredCloneBounds = useMemo(() => {
+    if (!session.spaceHandMode || !hoveredCloneId || hoveredCloneId === session.selectedId) return null;
+    const act = session.actions.find((a) => a.id === hoveredCloneId);
     if (!act) return null;
     return getActionBounds(act, session.canvasRef.current?.getContext('2d'));
-  }, [hoveredInfo, session.selectedId, session.actions]);
+  }, [session.spaceHandMode, hoveredCloneId, session.selectedId, session.actions]);
 
   const normalizedCropStyle = session.cropRect
     ? {
@@ -1324,7 +1312,6 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     'pause-paint-canvas',
     `tool-${session.tool}`,
     session.spaceHandMode ? 'is-space-hand' : '',
-    hoveredInfo && !session.spaceHandMode ? 'is-hover-move' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -1347,7 +1334,10 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
-        onPointerLeave={() => setHoveredInfo(null)}
+        onPointerLeave={() => {
+          emptyVideoResumeDownRef.current = null;
+          setHoveredCloneId(null);
+        }}
         onDoubleClick={handleCanvasDoubleClick}
       />
 
@@ -1371,20 +1361,18 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         </div>
       )}
 
-      {/* Subtle Hover Edge / Clone Highlight Preview */}
-      {hoveredBounds && hoveredInfo && (
+      {/* Spacebar Hand-Clone Highlight Preview */}
+      {hoveredCloneBounds && session.spaceHandMode && (
         <div
-          className={`pause-hover-outline ${hoveredInfo.mode === 'clone' ? 'is-clone' : ''}`}
+          className="pause-hover-outline is-clone"
           style={{
-            left: hoveredBounds.x,
-            top: hoveredBounds.y,
-            width: hoveredBounds.w,
-            height: hoveredBounds.h,
+            left: hoveredCloneBounds.x,
+            top: hoveredCloneBounds.y,
+            width: hoveredCloneBounds.w,
+            height: hoveredCloneBounds.h,
           }}
         >
-          <span className="pause-hover-tag">
-            {hoveredInfo.mode === 'clone' ? '+ Grab to Copy' : 'Drag edge to move'}
-          </span>
+          <span className="pause-hover-tag">+ Grab to Copy</span>
         </div>
       )}
 

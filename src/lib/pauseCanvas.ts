@@ -257,43 +257,6 @@ export function hitTestActions(
   return null;
 }
 
-/**
- * Hit-tests specifically the outer border/edge band of any element so hovering near
- * an element's edge lets the user grab & reposition it directly without changing tools.
- */
-export function hitTestActionEdge(
-  actions: PaintAction[],
-  px: number,
-  py: number,
-  ctx?: CanvasRenderingContext2D | null,
-  edgeThickness = 11
-): PaintAction | null {
-  for (let i = actions.length - 1; i >= 0; i--) {
-    const act = actions[i];
-    if (act.kind === 'eraser') continue;
-    const b = getActionBounds(act, ctx);
-    const insideOuter =
-      px >= b.x - edgeThickness &&
-      px <= b.x + b.w + edgeThickness &&
-      py >= b.y - edgeThickness &&
-      py <= b.y + b.h + edgeThickness;
-    if (!insideOuter) continue;
-    // Small elements (< 34px) treat entire bounds as edge-grabbable
-    if (b.w <= edgeThickness * 2.6 || b.h <= edgeThickness * 2.6) {
-      return act;
-    }
-    const insideInner =
-      px > b.x + edgeThickness &&
-      px < b.x + b.w - edgeThickness &&
-      py > b.y + edgeThickness &&
-      py < b.y + b.h - edgeThickness;
-    if (!insideInner) {
-      return act;
-    }
-  }
-  return null;
-}
-
 /** Creates an independent deep clone of any PaintAction with a fresh ID and optional offset. */
 export function cloneAction(action: PaintAction, dx = 0, dy = 0): PaintAction {
   const shifted = translateAction(action, dx, dy);

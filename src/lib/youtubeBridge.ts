@@ -57,15 +57,24 @@ export function loadYouTubeIframeApi(): Promise<YTGlobal | null> {
   if (apiPromise) return apiPromise;
 
   apiPromise = new Promise<YTGlobal | null>((resolve) => {
-    const timeout = window.setTimeout(() => {
-      apiPromise = null;
-      resolve(null);
-    }, 6500);
+    let settled = false;
+    const finish = (val: YTGlobal | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timeout);
+      window.clearInterval(pollReady);
+      if (!val) apiPromise = null;
+      resolve(val);
+    };
+    const timeout = window.setTimeout(() => finish(win.YT && win.YT.Player ? win.YT : null), 9500);
+    // Poll as well in case an existing <script> finished between attempts or another handler replaced onYouTubeIframeAPIReady
+    const pollReady = window.setInterval(() => {
+      if (win.YT && win.YT.Player) finish(win.YT);
+    }, 120);
     const prevReady = win.onYouTubeIframeAPIReady;
     win.onYouTubeIframeAPIReady = () => {
-      window.clearTimeout(timeout);
       prevReady?.();
-      resolve(win.YT ?? null);
+      finish(win.YT ?? null);
     };
 
     const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
@@ -74,9 +83,8 @@ export function loadYouTubeIframeApi(): Promise<YTGlobal | null> {
       script.src = 'https://www.youtube.com/iframe_api';
       script.async = true;
       script.onerror = () => {
-        window.clearTimeout(timeout);
-        apiPromise = null;
-        resolve(null);
+        script.remove();
+        finish(null);
       };
       document.head.appendChild(script);
     }

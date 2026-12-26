@@ -1,5 +1,5 @@
-const CACHE_NAME = 'smart-video-player-pro-v3';
-const PRECACHE_URLS = ['/logo.svg', '/manifest.webmanifest'];
+const CACHE_NAME = 'smart-video-player-pro-v4';
+const PRECACHE_URLS = ['./logo.svg', './manifest.webmanifest'];
 const VIDEO_EXT_RE = /\.(mp4|webm|mkv|mov|ogv|ogg|m4v|avi)$/i;
 
 self.addEventListener('install', (event) => {
@@ -33,10 +33,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first for HTML navigations to prevent stale-deploy deadlocks
-  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('.html')) {
+  // Network-first (bypassing stale HTTP disk cache) for HTML navigations so fresh deploys take effect immediately
+  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname.endsWith('/') || url.pathname.endsWith('.html')) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.status === 200) {
             const copy = res.clone();
