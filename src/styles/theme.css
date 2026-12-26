@@ -10276,13 +10276,15 @@ button.sp-search-cmd-left:hover {
   pointer-events: auto;
   width: 100%;
   max-width: 1420px;
-  min-height: 62px;
+  min-height: 58px;
   padding: 6px 10px;
   border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  column-gap: 8px;
   background: linear-gradient(180deg, rgba(20, 23, 34, 0.95), rgba(12, 15, 24, 0.95));
   border: 1.5px solid rgba(255, 255, 255, 0.18);
   backdrop-filter: blur(20px);
@@ -10305,9 +10307,9 @@ button.sp-search-cmd-left:hover {
 .pause-ribbon-paint-side {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   flex-wrap: nowrap;
 }
 .pause-ribbon-studio-side {
@@ -10315,6 +10317,7 @@ button.sp-search-cmd-left:hover {
   align-items: center;
   gap: 5px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .pause-ribbon-sep {
@@ -11441,18 +11444,22 @@ button.sp-search-cmd-left:hover {
   display: none !important;
 }
 
-/* Keep Top Ribbon + Bottom Bar crisp & non-overflowing when Split-Screen Studio Sidebar is open (even on 1366x768!) */
+/* Keep Top Ribbon + Bottom Bar crisp & non-overlapping when Split-Screen Studio Sidebar is open (even on 1366x768!) */
 .stage-pause-shell.has-split-studio .pause-top-ribbon {
-  padding: 5px 7px;
-  gap: 5px;
-  flex-wrap: wrap;
+  padding: 5px 8px;
+  row-gap: 5px;
+  column-gap: 6px;
 }
 .stage-pause-shell.has-split-studio .pause-ribbon-paint-side {
   gap: 4px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
+.stage-pause-shell.has-split-studio .pause-ribbon-major-split,
 .stage-pause-shell.has-split-studio .pause-ribbon-split-divider {
-  display: none;
+  display: none !important;
+}
+.stage-pause-shell.has-split-studio .pause-ribbon-studio-side {
+  margin-left: 0;
 }
 .stage-pause-shell.has-split-studio .pause-swatch-dot {
   width: 14px;
@@ -11460,6 +11467,32 @@ button.sp-search-cmd-left:hover {
 }
 .stage-pause-shell.has-split-studio .pause-ribbon-group-lbl {
   display: none;
+}
+
+/* Sleek Floating Text Formatting Sub-Bar (Renders cleanly below ribbon ONLY when Text is active — ZERO clutter/collision!) */
+.pause-text-subbar {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 10px;
+  background: rgba(15, 18, 28, 0.94);
+  border: 1.5px solid rgba(129, 140, 248, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.48);
+  color: #f8fafc;
+  animation: textBoxSpring 0.16s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+[data-theme='neobrutalism'] .pause-text-subbar {
+  background: #fef9c3;
+  border: 2.5px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  color: #0f172a;
+}
+[data-theme='alabaster'] .pause-text-subbar {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1.5px solid rgba(15, 23, 42, 0.18);
+  color: #0f172a;
 }
 .stage-pause-shell.has-split-studio .controls-overlay {
   padding: 30px 8px 8px;
