@@ -22,6 +22,7 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (url.protocol === 'blob:') return;
   if (url.origin !== self.location.origin) return;
   // Bypass all audio/video media streams & byte-range requests (prevents broken seeking on WebM/MP4/extensionless streams)
   if (

@@ -22,7 +22,7 @@ export function formatDurationHuman(seconds: number): string {
 
 export function formatBytes(bytes?: number): string {
   if (!bytes || bytes <= 0) return '';
-  const units = ['B', 'KB', 'MB', 'GB'];
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let idx = 0;
   let val = bytes;
   while (val >= 1024 && idx < units.length - 1) {
@@ -341,6 +341,42 @@ export async function probeVideoDurationsPooled(
       const item = items[idx];
       const dur = await probeVideoDuration(item.src);
       if (dur > 0) onResult(item.id, dur);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));
+}
+
+// Concurrency-limited batch duration probing from File objects that creates & IMMEDIATELY revokes
+// short-lived object URLs so zero unused blob: URLs remain in memory across 150GB+ playlists!
+export async function probeFileDurationsPooled(
+  items: { id: string; file: File }[],
+  onResult: (id: string, duration: number) => void,
+  concurrency = 3
+): Promise<void> {
+  if (items.length === 0 || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return;
+  }
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      const item = items[idx];
+      let tempUrl = '';
+      try {
+        tempUrl = URL.createObjectURL(item.file);
+        const dur = await probeVideoDuration(tempUrl);
+        if (dur > 0) onResult(item.id, dur);
+      } catch {
+        // ignore unreadable metadata
+      } finally {
+        if (tempUrl) {
+          try {
+            URL.revokeObjectURL(tempUrl);
+          } catch {
+            // ignore
+          }
+        }
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, () => worker()));

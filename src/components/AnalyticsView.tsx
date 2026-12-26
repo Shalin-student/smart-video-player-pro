@@ -23,7 +23,11 @@ import { calculateStreaks } from '../lib/storage';
 import { computeCourseEtaAndTimeSaved } from '../lib/lectureIntelligence';
 import { countStoredDirectoryHandles } from '../lib/fsHandles';
 import { getBrowserStorageEstimate } from '../lib/idbStore';
-import { clearMediaVault, getMediaVaultStats } from '../lib/mediaVault';
+import {
+  clearMediaVault,
+  countStoredFileHandles,
+  getMediaVaultStats,
+} from '../lib/mediaVault';
 import { formatBytes, formatDurationHuman, toLocalDateKey } from '../utils/format';
 import { ProSelect } from './ProSelect';
 
@@ -36,6 +40,7 @@ interface AnalyticsViewProps {
   onChangeDailyGoal: (mins: number) => void;
   onClearBookmarks: () => void;
   onClearWatchHistory: () => void;
+  onClearCachedVideos: () => Promise<void>;
   onLoadSampleHistory: () => void;
   onResetAllData: () => Promise<boolean>;
   onGoHome: () => void;
@@ -54,6 +59,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   onChangeDailyGoal,
   onClearBookmarks,
   onClearWatchHistory,
+  onClearCachedVideos,
   onLoadSampleHistory,
   onResetAllData,
   onGoHome,
@@ -76,6 +82,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const [hoveredMonthPoint, setHoveredMonthPoint] = useState<number | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [linkedFolderCount, setLinkedFolderCount] = useState(0);
+  const [linkedFileHandleCount, setLinkedFileHandleCount] = useState(0);
   const [storageEstimate, setStorageEstimate] = useState<{ usage: number; quota: number } | null>(null);
   const [vaultStats, setVaultStats] = useState<{ count: number; totalBytes: number; persistent: boolean }>({
     count: 0,
@@ -86,6 +93,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   const refreshStorage = () => {
     countStoredDirectoryHandles().then(setLinkedFolderCount).catch(() => {});
+    countStoredFileHandles().then(setLinkedFileHandleCount).catch(() => {});
     getBrowserStorageEstimate().then(setStorageEstimate).catch(() => {});
     getMediaVaultStats().then(setVaultStats).catch(() => {});
   };
@@ -337,7 +345,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     }));
   }, [dailyStats]);
 
-  // 5. STORAGE BREAKDOWN (Includes Permanent Local Video Vault + IndexedDB State!)
+  // 5. STORAGE BREAKDOWN: Separates Actual Browser Storage Used vs Linked Original Videos on Disk (Requirement 13)
   const storageBreakdown = useMemo(() => {
     const sizeOf = (val: unknown) => new Blob([JSON.stringify(val)]).size;
     const plBytes = sizeOf(state.playlists);
@@ -346,18 +354,28 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     const statsBytes = sizeOf(state.dailyStats);
     const planBytes = sizeOf(state.studyPlan);
     const stateTotal = plBytes + bmBytes + pdfBytes + statsBytes + planBytes;
-    const totalUsed = (storageEstimate?.usage ?? stateTotal + vaultStats.totalBytes);
+    const totalUsed = storageEstimate?.usage ?? stateTotal + vaultStats.totalBytes;
     const quota = storageEstimate?.quota ?? 100 * 1024 * 1024;
+
+    const localVideos = state.playlists.flatMap((p) => p.videos).filter((v) => v.sourceType === 'local');
+    const linkedOriginalBytes = localVideos.reduce((acc, v) => acc + (v.fileSize || 0), 0);
+
     return {
       totalUsed,
       quota,
       pct: Math.min(100, (totalUsed / Math.max(1, quota)) * 100),
+      linkedLocalCount: localVideos.length,
+      linkedOriginalBytes,
       items: [
-        { label: `Video Vault (${vaultStats.count} files)`, bytes: vaultStats.totalBytes, color: '#6366f1' },
         { label: 'Playlists & Progress', bytes: plBytes, color: '#14b8a6' },
         { label: 'Visual Bookmarks', bytes: bmBytes, color: '#f59e0b' },
         { label: `PDF Queue (${state.pdfQueue.length})`, bytes: pdfBytes, color: '#ec4899' },
         { label: 'Watch History & Plan', bytes: statsBytes + planBytes, color: '#38bdf8' },
+        {
+          label: `Cached Video Copies (${vaultStats.count})`,
+          bytes: vaultStats.totalBytes,
+          color: vaultStats.totalBytes > 0 ? '#ef4444' : '#6366f1',
+        },
       ],
     };
   }, [state.playlists, state.bookmarks, state.pdfQueue, state.dailyStats, state.studyPlan, storageEstimate, vaultStats]);
@@ -883,11 +901,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
         {/* 4. STORAGE VAULT & MILESTONES ROW */}
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(280px, 1fr)', gap: 16 }}>
-          {/* Permanent Storage & Local Video Vault Panel */}
+          {/* Direct Folder Playback & Browser Storage Panel (Separates Browser Storage vs Linked Original Disk Size!) */}
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
               <div className="card-title" style={{ margin: 0 }}>
-                <HardDrive size={16} color="var(--accent)" /> Storage &amp; Local Video Vault
+                <HardDrive size={16} color="var(--accent)" /> Storage &amp; Direct Folder Playback
               </div>
               <span
                 style={{
@@ -898,23 +916,76 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   fontWeight: 800,
                   padding: '3px 9px',
                   borderRadius: 99,
-                  background: vaultStats.persistent ? 'var(--success-soft)' : 'var(--bg-subtle)',
-                  color: vaultStats.persistent ? 'var(--success)' : 'var(--text-muted)',
+                  background: vaultStats.totalBytes === 0 ? 'var(--success-soft)' : 'var(--bg-subtle)',
+                  color: vaultStats.totalBytes === 0 ? 'var(--success)' : 'var(--text-muted)',
                   border: '1px solid var(--border-subtle)',
                 }}
               >
                 <ShieldCheck size={12} />
-                {vaultStats.persistent ? 'Persistent Vault Locked' : 'Local IndexedDB'} · {linkedFolderCount} Folder{linkedFolderCount === 1 ? '' : 's'}
+                Direct Folder Mode · {linkedFolderCount} Folder{linkedFolderCount === 1 ? '' : 's'} · {linkedFileHandleCount} Handle{linkedFileHandleCount === 1 ? '' : 's'}
               </span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-muted)', marginBottom: 6, fontWeight: 700 }}>
-              <span>Used: <strong style={{ color: 'var(--text-bright)' }}>{formatBytes(storageBreakdown.totalUsed) || '0 B'}</strong></span>
-              <span>Quota: {formatBytes(storageBreakdown.quota)} ({storageBreakdown.pct.toFixed(1)}%)</span>
+            {/* Distinct Side-by-Side Comparison: Actual Browser Storage Used vs Linked Original Videos on Disk */}
+            <div
+              data-testid="storage-separation-summary"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                gap: 10,
+                marginBottom: 12,
+              }}
+            >
+              <div
+                data-testid="actual-browser-storage-card"
+                style={{
+                  padding: '11px 13px',
+                  borderRadius: 11,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                  borderLeft: '4px solid var(--accent)',
+                }}
+              >
+                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Actual Browser Storage Used
+                </div>
+                <div style={{ fontSize: 18, fontWeight: 900, fontFamily: 'monospace', color: 'var(--text-bright)', marginTop: 3 }}>
+                  {formatBytes(storageBreakdown.totalUsed) || '0 B'}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                  Quota: {formatBytes(storageBreakdown.quota)} ({storageBreakdown.pct.toFixed(2)}%) · Metadata, handles &amp; notes
+                </div>
+              </div>
+
+              <div
+                data-testid="linked-original-videos-card"
+                style={{
+                  padding: '11px 13px',
+                  borderRadius: 11,
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                  borderLeft: '4px solid #14b8a6',
+                }}
+              >
+                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Linked Original Videos on Disk
+                </div>
+                <div style={{ fontSize: 18, fontWeight: 900, fontFamily: 'monospace', color: 'var(--text-bright)', marginTop: 3 }}>
+                  {formatBytes(storageBreakdown.linkedOriginalBytes) || '0 B'}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+                  {storageBreakdown.linkedLocalCount} linked local {storageBreakdown.linkedLocalCount === 1 ? 'video' : 'videos'} ·{' '}
+                  <strong style={{ color: vaultStats.totalBytes === 0 ? 'var(--success)' : 'var(--warning)' }}>
+                    {vaultStats.totalBytes === 0
+                      ? '0 B duplicated in browser'
+                      : `${formatBytes(vaultStats.totalBytes)} legacy cache`}
+                  </strong>
+                </div>
+              </div>
             </div>
 
-            <div className="mini-progress" style={{ height: 10, marginBottom: 14 }}>
-              <div className="mini-progress-fill" style={{ width: `${Math.max(2, storageBreakdown.pct)}%` }} />
+            <div className="mini-progress" style={{ height: 8, marginBottom: 14 }}>
+              <div className="mini-progress-fill" style={{ width: `${Math.max(1.5, storageBreakdown.pct)}%` }} />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 16 }}>
@@ -949,7 +1020,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                       : confirmAction === 'history'
                       ? 'clearing watch history'
                       : confirmAction === 'vault'
-                      ? 'clearing cached local video vault'
+                      ? 'cleaning cached video copies (preserves all folder/file handles, playlists & study progress)'
                       : 'resetting all data'}
                     ?
                     {confirmAction === 'reset'
@@ -964,7 +1035,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                       if (confirmAction === 'bookmarks') onClearBookmarks();
                       if (confirmAction === 'history') onClearWatchHistory();
                       if (confirmAction === 'vault') {
-                        await clearMediaVault();
+                        await onClearCachedVideos();
                         refreshStorage();
                       }
                       if (confirmAction === 'reset') {
@@ -995,11 +1066,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   <button className="btn-secondary" style={{ height: 32, fontSize: 12 }} onClick={() => setConfirmAction('history')}>
                     <Trash2 size={13} /> Clear Watch History
                   </button>
-                  {vaultStats.count > 0 && (
-                    <button className="btn-secondary" style={{ height: 32, fontSize: 12 }} onClick={() => setConfirmAction('vault')}>
-                      <Database size={13} /> Clear Cached Videos
-                    </button>
-                  )}
+                  <button
+                    className="btn-secondary"
+                    data-testid="clean-cached-videos-btn"
+                    style={{ height: 32, fontSize: 12 }}
+                    onClick={() => setConfirmAction('vault')}
+                    title="Deletes only duplicate cached video blobs from browser storage while preserving all folder handles, file handles, playlists, and study progress"
+                  >
+                    <Database size={13} /> Clean Cached Videos{vaultStats.count > 0 ? ` (${formatBytes(vaultStats.totalBytes)})` : ''}
+                  </button>
                   <button className="btn-secondary" style={{ height: 32, fontSize: 12 }} onClick={() => setConfirmAction('reset')}>
                     <RotateCcw size={13} /> Reset All Data
                   </button>

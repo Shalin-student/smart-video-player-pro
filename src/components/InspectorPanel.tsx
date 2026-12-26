@@ -61,6 +61,7 @@ interface InspectorPanelProps {
   onDeletePdfQueueItem: (id: string) => void;
   onExportCombinedPdf: () => void;
   onUpdateSettings: (updater: (prev: PlayerSettings) => PlayerSettings) => void;
+  onToggleSmartAdaptive?: (enabled: boolean) => void;
   onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
   onClose?: () => void;
 }
@@ -93,6 +94,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDeletePdfQueueItem,
   onExportCombinedPdf,
   onUpdateSettings,
+  onToggleSmartAdaptive,
   onNotify,
   onClose,
 }) => {
@@ -573,12 +575,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <input
                     type="checkbox"
                     checked={settings.audioEq.silenceSkip}
-                    onChange={(e) =>
-                      onUpdateSettings((prev) => ({
-                        ...prev,
-                        audioEq: { ...prev.audioEq, enabled: true, silenceSkip: e.target.checked },
-                      }))
-                    }
+                    onChange={(e) => {
+                      if (onToggleSmartAdaptive) {
+                        onToggleSmartAdaptive(e.target.checked);
+                      } else {
+                        onUpdateSettings((prev) => ({
+                          ...prev,
+                          audioEq: { ...prev.audioEq, enabled: true, silenceSkip: e.target.checked },
+                        }));
+                      }
+                    }}
                   />
                 </label>
 

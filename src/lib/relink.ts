@@ -5,6 +5,7 @@ import { naturalCompare, stripExtension } from '../utils/format';
 export interface FoundFile {
   file: File;
   folder: string | null;
+  handle?: FileSystemFileHandle;
 }
 
 export interface RelinkPair {

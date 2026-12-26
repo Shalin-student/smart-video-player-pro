@@ -65,6 +65,7 @@ import {
   PauseBottomStudioBar,
   PausePaintLayer,
   PauseTopStudioRibbon,
+  VideoFrameRect,
   usePauseStudySession,
 } from './PauseStudyOverlay';
 
@@ -130,6 +131,7 @@ interface VideoPlayerStageProps {
   onChooseFolder: () => void;
   reconnectBusy: boolean;
   onUnlockLocalFile?: (videoId: string) => void;
+  onLocalMediaDisconnected?: (videoId: string) => void;
   onExpandFromMini: () => void;
   onCloseMini: () => void;
   onDropFiles: (files: FileList) => void;
@@ -247,6 +249,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   onChooseFolder,
   reconnectBusy,
   onUnlockLocalFile,
+  onLocalMediaDisconnected,
   onExpandFromMini,
   onCloseMini,
   onDropFiles,
@@ -261,12 +264,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   onPauseStudioChange,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ytHostRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
   const ytReadyRef = useRef<boolean>(false);
   const ytFallbackIframeRef = useRef<HTMLIFrameElement | null>(null);
   const desiredRateRef = useRef<number>(settings.playbackRate);
+  const adaptiveRateRef = useRef<number>(settings.playbackRate);
+  const [videoFrameRect, setVideoFrameRect] = useState<VideoFrameRect | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
@@ -717,9 +723,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   );
 
   // Helper to apply playback rate reliably (sets desiredRateRef + defaultPlaybackRate + preservesPitch + YouTube rate snap/fallback)
-  const applyPlaybackRate = useCallback((rate: number) => {
+  const applyPlaybackRate = useCallback((rate: number, isAdaptiveOverride = false) => {
     const clamped = Math.max(0.25, Math.min(4, Math.round(rate * 20) / 20));
-    desiredRateRef.current = clamped;
+    if (isAdaptiveOverride) {
+      adaptiveRateRef.current = clamped;
+    } else {
+      desiredRateRef.current = clamped;
+    }
     const el = videoRef.current;
     if (el) {
       el.defaultPlaybackRate = clamped;
@@ -732,11 +742,38 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if ('preservesPitch' in pitched) pitched.preservesPitch = true;
       if ('webkitPreservesPitch' in pitched) pitched.webkitPreservesPitch = true;
       if ('mozPreservesPitch' in pitched) pitched.mozPreservesPitch = true;
+      // Next-frame invariant guard so browser media pipeline never reverts the rate on play/seek transitions
+      window.requestAnimationFrame(() => {
+        const curEl = videoRef.current;
+        if (!curEl || spaceHeldActiveRef.current || isRecordingClipRef.current) return;
+        const expected = silenceSkipRef.current ? adaptiveRateRef.current : desiredRateRef.current;
+        if (Math.abs(curEl.playbackRate - expected) > 0.02) {
+          curEl.defaultPlaybackRate = expected;
+          curEl.playbackRate = expected;
+        }
+      });
     }
     if (ytPlayerRef.current && ytReadyRef.current) {
       try {
         const ytRate = snapYouTubePlaybackRate(clamped, ytPlayerRef.current.getAvailablePlaybackRates?.());
         ytPlayerRef.current.setPlaybackRate(ytRate);
+        // Delayed YouTube verification retry in case iframe was transitioning out of CUED/BUFFERING
+        window.setTimeout(() => {
+          const yt = ytPlayerRef.current;
+          if (!yt || !ytReadyRef.current || spaceHeldActiveRef.current) return;
+          const want = snapYouTubePlaybackRate(
+            silenceSkipRef.current ? adaptiveRateRef.current : desiredRateRef.current,
+            yt.getAvailablePlaybackRates?.()
+          );
+          try {
+            const actual = yt.getPlaybackRate?.();
+            if (typeof actual === 'number' && Math.abs(actual - want) > 0.01) {
+              yt.setPlaybackRate(want);
+            }
+          } catch {
+            // ignore
+          }
+        }, 180);
       } catch {
         // ignore if YT iframe not ready yet
       }
@@ -753,6 +790,102 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
   }, []);
 
+  // Unified Smart Adaptive toggle (used by Settings Popover + Studio FX Sidebar so Web Audio ALWAYS unlocks in user gesture!)
+  const handleToggleSmartAdaptive = useCallback(
+    (next: boolean) => {
+      silenceSkipRef.current = next;
+      const startRate = next ? 1.4 : desiredRateRef.current;
+      adaptiveTrackerRef.current.reset(startRate);
+      adaptiveRateRef.current = startRate;
+
+      if (next) {
+        if (videoRef.current && video?.sourceType !== 'youtube' && !corsBypass) {
+          const engine = getAudioEngine();
+          engine.attach(videoRef.current);
+          engine.applySettings({ ...latestSettingsRef.current.audioEq, enabled: true, silenceSkip: true });
+          engine.resume();
+        }
+        applyPlaybackRate(startRate, true);
+        setAdaptiveState({
+          active: true,
+          rate: startRate,
+          zone: 'normal',
+          label: `Steady · ${startRate.toFixed(1)}×`,
+        });
+      } else {
+        setAdaptiveState((prev) => ({ ...prev, active: false, rate: desiredRateRef.current }));
+        applyPlaybackRate(desiredRateRef.current, false);
+      }
+
+      onUpdateSettings((prev) => ({
+        ...prev,
+        audioEq: { ...prev.audioEq, enabled: true, silenceSkip: next },
+      }));
+      triggerOsd(
+        next
+          ? video?.sourceType === 'youtube' && !video?.subtitleTracks?.length
+            ? 'Smart Adaptive ON (load .SRT/.VTT or local video for live speech pace)'
+            : 'Smart Adaptive ON (1.0× dense ↔ 2.0× casual)'
+          : `Smart Adaptive OFF (${desiredRateRef.current}×)`
+      );
+    },
+    [video?.sourceType, video?.subtitleTracks?.length, corsBypass, getAudioEngine, applyPlaybackRate, onUpdateSettings, triggerOsd]
+  );
+
+  // Resume Web Audio automatically on the next user click/key if browser autoplay policy started AudioContext suspended
+  useEffect(() => {
+    const unlockAudio = () => {
+      audioEngineRef.current?.resume();
+    };
+    window.addEventListener('pointerdown', unlockAudio, { passive: true });
+    window.addEventListener('keydown', unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+    };
+  }, []);
+
+  // Compute exact rendered video frame box (object-fit: contain rect) so Pause Studio drawings stay 100% locked when sidebar opens!
+  const syncVideoFrameRect = useCallback(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const cw = vp.clientWidth;
+    const ch = vp.clientHeight;
+    if (cw <= 0 || ch <= 0) return;
+    const el = videoRef.current;
+    const aspect =
+      video?.sourceType !== 'youtube' && el && el.videoWidth > 0 && el.videoHeight > 0
+        ? el.videoWidth / el.videoHeight
+        : 16 / 9;
+    let w = cw;
+    let h = cw / aspect;
+    if (h > ch) {
+      h = ch;
+      w = ch * aspect;
+    }
+    const left = (cw - w) / 2;
+    const top = (ch - h) / 2;
+    setVideoFrameRect((prev) =>
+      prev &&
+      Math.abs(prev.left - left) < 0.5 &&
+      Math.abs(prev.top - top) < 0.5 &&
+      Math.abs(prev.width - w) < 0.5 &&
+      Math.abs(prev.height - h) < 0.5 &&
+      Math.abs(prev.aspect - aspect) < 0.002
+        ? prev
+        : { left, top, width: w, height: h, aspect }
+    );
+  }, [video?.sourceType]);
+
+  useEffect(() => {
+    syncVideoFrameRect();
+    const vp = viewportRef.current;
+    if (!vp || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => syncVideoFrameRect());
+    ro.observe(vp);
+    return () => ro.disconnect();
+  }, [syncVideoFrameRect, isFullscreen, leftStudioOpen, video?.id]);
+
   // Synchronous <video> ref callback: applies speed/pitch/volume the exact microsecond <video> mounts (e.g. after folder unlock / rehydration!)
   const bindVideoRef = useCallback(
     (node: HTMLVideoElement | null) => {
@@ -761,7 +894,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       const targetRate = spaceHeldActiveRef.current
         ? 2.0
         : silenceSkipRef.current
-        ? adaptiveTrackerRef.current.getCurrentRate()
+        ? adaptiveRateRef.current
         : desiredRateRef.current;
       const clamped = Math.max(0.25, Math.min(4, targetRate || 1));
       node.defaultPlaybackRate = clamped;
@@ -877,9 +1010,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     setLeftStudioOpen(false);
     const el = videoRef.current;
     setIsPlaying(false);
-    adaptiveTrackerRef.current.reset(settings.playbackRate);
+    adaptiveTrackerRef.current.reset(settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate);
     desiredRateRef.current = settings.playbackRate;
-    setAdaptiveState({ active: false, rate: settings.playbackRate, zone: 'normal', label: 'Steady · 1.4×' });
+    adaptiveRateRef.current = settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate;
+    setAdaptiveState({
+      active: settings.audioEq.silenceSkip,
+      rate: settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate,
+      zone: 'normal',
+      label: 'Steady · 1.4×',
+    });
     setLiveSoundCue(null);
     setEmbeddedCueText(null);
     if (video?.subtitleTracks?.length) {
@@ -1125,27 +1264,37 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
 
     let ambientSubTick = 0;
+    const videoSourceType = video.sourceType;
+    const videoDurationFallback = video.duration || 0;
     const tick = () => {
       const now = Date.now();
       const abActive = abRange.a !== null && abRange.b !== null && abRange.b > abRange.a;
+      const adaptiveOn = silenceSkipRef.current;
 
-      if (video.sourceType === 'youtube') {
+      if (videoSourceType === 'youtube') {
         const yt = ytPlayerRef.current;
         const ytPlaying = yt?.getPlayerState?.() === 1;
-        if (yt && ytPlaying && !isHold2x && !abActive && settings.audioEq.silenceSkip) {
+        if (yt && ytPlaying && !spaceHeldActiveRef.current && !abActive && adaptiveOn) {
           const snap = adaptiveTrackerRef.current.update(now, null, activeCueRef.current);
           const ytRate = snapYouTubePlaybackRate(snap.targetRate, yt.getAvailablePlaybackRates?.());
+          adaptiveRateRef.current = ytRate;
           try {
             if (yt.getPlaybackRate?.() !== ytRate) yt.setPlaybackRate(ytRate);
           } catch {
             // ignore
           }
+          const ytLabel =
+            snap.zone === 'dense'
+              ? `Dense / Fast · ${ytRate.toFixed(1)}×`
+              : snap.zone === 'normal'
+                ? `Steady · ${ytRate.toFixed(1)}×`
+                : `Casual · ${ytRate.toFixed(1)}×`;
           setAdaptiveState((prev) =>
-            prev.active && prev.rate === ytRate && prev.zone === snap.zone
+            prev.active && prev.rate === ytRate && prev.zone === snap.zone && prev.label === ytLabel
               ? prev
-              : { active: true, rate: ytRate, zone: snap.zone, label: snap.label }
+              : { active: true, rate: ytRate, zone: snap.zone, label: ytLabel }
           );
-        } else {
+        } else if (!adaptiveOn) {
           setAdaptiveState((prev) => (prev.active ? { ...prev, active: false } : prev));
         }
 
@@ -1173,7 +1322,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         sampleCtx &&
         el.videoWidth > 0 &&
         !corsBypass &&
-        (!settings.audioEq.silenceSkip || ambientSubTick % 3 === 0)
+        (!adaptiveOn || ambientSubTick % 3 === 0)
       ) {
         try {
           sampleCtx.drawImage(el, 0, 0, 8, 6);
@@ -1189,12 +1338,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if (
         !el.paused &&
         !corsBypass &&
-        (settings.audioEq.silenceSkip || (ccEnabled && soundCuesEnabled && !activeCueRef.current))
+        (adaptiveOn || (ccEnabled && soundCuesEnabled && !activeCueRef.current))
       ) {
         const engine = getAudioEngine();
         if (engine.attach(el)) {
           engine.resume();
-          metrics = engine.getSpeechMetrics();
+          if (engine.isRunning()) {
+            metrics = engine.getSpeechMetrics();
+          }
         }
       }
 
@@ -1214,16 +1365,16 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         setLiveSoundCue((prev) => (prev !== null ? null : prev));
       }
 
-      // Smart Adaptive Pace Engine (Adjust to speech pace: 1.0x fast/dense <-> 2.0x casual/relaxed, zero flicker!)
+      // Smart Adaptive Pace Engine (Adjust to speech pace: 1.0x fast/dense <-> 2.0x casual/relaxed, never overwrites desiredRateRef!)
       if (
         !el.paused &&
-        !isHold2x &&
+        !spaceHeldActiveRef.current &&
         !abActive &&
-        !isRecordingClip &&
-        settings.audioEq.silenceSkip
+        !isRecordingClipRef.current &&
+        adaptiveOn
       ) {
         const snap = adaptiveTrackerRef.current.update(now, metrics, activeCueRef.current);
-        desiredRateRef.current = snap.targetRate;
+        adaptiveRateRef.current = snap.targetRate;
         if (Math.abs(el.playbackRate - snap.targetRate) >= 0.02) {
           el.defaultPlaybackRate = snap.targetRate;
           el.playbackRate = snap.targetRate;
@@ -1232,16 +1383,16 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           }
         }
         setAdaptiveState((prev) =>
-          prev.active && prev.rate === snap.targetRate && prev.zone === snap.zone
+          prev.active && prev.rate === snap.targetRate && prev.zone === snap.zone && prev.label === snap.label
             ? prev
             : { active: true, rate: snap.targetRate, zone: snap.zone, label: snap.label }
         );
-      } else {
+      } else if (!adaptiveOn) {
         setAdaptiveState((prev) => {
           if (!prev.active) return prev;
-          if (!isHold2x && !isRecordingClip) {
-            el.defaultPlaybackRate = settings.playbackRate;
-            el.playbackRate = settings.playbackRate;
+          if (!spaceHeldActiveRef.current && !isRecordingClipRef.current) {
+            el.defaultPlaybackRate = desiredRateRef.current;
+            el.playbackRate = desiredRateRef.current;
           }
           return { ...prev, active: false };
         });
@@ -1250,7 +1401,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       // Live Stats HUD
       if (showStatsHud) {
         const q = typeof el.getVideoPlaybackQuality === 'function' ? el.getVideoPlaybackQuality() : null;
-        const dur = el.duration || 0;
+        const dur = el.duration || videoDurationFallback || 0;
         const bufEnd = el.buffered.length > 0 ? el.buffered.end(el.buffered.length - 1) : 0;
         setStatsSnap({
           res: el.videoWidth ? `${el.videoWidth}×${el.videoHeight}` : '-',
@@ -1269,18 +1420,18 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
 
     return () => window.clearInterval(interval);
   }, [
-    video,
+    video?.id,
+    video?.sourceType,
+    video?.youtubeId,
+    video?.duration,
     corsBypass,
     getAudioEngine,
     settings.ambientGlow,
     settings.audioEq.silenceSkip,
-    settings.playbackRate,
     ccEnabled,
     soundCuesEnabled,
     abRange.a,
     abRange.b,
-    isHold2x,
-    isRecordingClip,
     showStatsHud,
   ]);
 
@@ -1938,9 +2089,19 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       }
 
       // MODE 2 (PAUSE EDITING STUDIO): Lock out disruptive player shortcuts (F, T, M, B, J, L, 0-9, etc.) while editing!
+      // - Tab opens the on-canvas Text Box shortcut right away (Enter = place at exact spot, Shift+Enter = new line)!
       // - Short-tap Spacebar (< 260ms) or 'K' (when idle arrow) seamlessly RESUMES/PLAYS right inside Fullscreen!
       // - Long-press Spacebar (>= 260ms) activates Hand Clone Mode to grab & duplicate elements (unlimited copies)!
       if (showPauseStudio) {
+        if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          e.preventDefault();
+          if (pauseSession.editingText) {
+            pauseSession.commitEditingText();
+          } else {
+            pauseSession.openTextBoxAt();
+          }
+          return;
+        }
         if (e.key === ' ') {
           if (isButtonLike(target)) return;
           e.preventDefault();
@@ -2322,9 +2483,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     if (!el || !video) return;
     setMediaErrorMsg(null);
     setDuration(el.duration || video.duration);
+    syncVideoFrameRect();
     el.volume = settings.volume;
     el.muted = settings.muted;
-    applyPlaybackRate(settings.audioEq.silenceSkip ? adaptiveState.rate : settings.playbackRate);
+    if (silenceSkipRef.current) {
+      applyPlaybackRate(adaptiveRateRef.current, true);
+    } else {
+      applyPlaybackRate(desiredRateRef.current, false);
+    }
     if (pendingSeekRef && pendingSeekRef.current !== null) {
       const target = Math.max(0, Math.min(el.duration || pendingSeekRef.current, pendingSeekRef.current));
       el.currentTime = target;
@@ -2339,6 +2505,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const handleVideoError = () => {
     const el = videoRef.current;
     if (!video) return;
+    // Ignore empty src while on-demand getFile() object URL is resolving
+    if (video.sourceType === 'local' && !video.src) return;
     // Retry external direct URL without crossOrigin="anonymous" if server blocks CORS
     if (!corsBypass && video.sourceType === 'url') {
       setCorsBypass(true);
@@ -2346,10 +2514,19 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       return;
     }
     const code = el?.error?.code;
+    // For local handle-backed videos, check if external SSD/drive was unplugged or file moved (code 1/2/4)
+    if (video.sourceType === 'local' && onLocalMediaDisconnected && (code === 1 || code === 2 || code === 4)) {
+      if (el?.networkState === HTMLMediaElement.NETWORK_NO_SOURCE || code === 2) {
+        onLocalMediaDisconnected(video.id);
+        return;
+      }
+    }
     if (code === 4 || code === 3) {
       setMediaErrorMsg(
         'Browser cannot decode this codec (common with MKV/HEVC/AC-3). Remux quickly with: ffmpeg -i input.mkv -c:v libx264 -c:a aac output.mp4'
       );
+    } else if (video.sourceType === 'local' && onLocalMediaDisconnected) {
+      onLocalMediaDisconnected(video.id);
     } else {
       setMediaErrorMsg('Could not load video source. Check the file/URL or re-import it.');
     }
@@ -2761,7 +2938,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           )}
 
           {/* Video Viewport */}
-          <div className="video-viewport" onDoubleClick={handleStageDoubleClick} onWheel={handleStageWheel}>
+          <div ref={viewportRef} className="video-viewport" onDoubleClick={handleStageDoubleClick} onWheel={handleStageWheel}>
             {!video ? (
               <div style={{ textAlign: 'center', padding: 32, color: '#cecdc3' }}>
                 <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>No Video Selected</div>
@@ -2773,25 +2950,25 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                 </button>
               </div>
             ) : video.isEphemeral ? (
-              <div style={{ textAlign: 'center', padding: 32, color: '#cecdc3', maxWidth: 480 }}>
+              <div style={{ textAlign: 'center', padding: 32, color: '#cecdc3', maxWidth: 500 }}>
                 <div style={{ fontSize: 17, fontWeight: 800, marginBottom: 8, textTransform: 'uppercase' }}>
                   {hasPersistentFolder
-                    ? 'Unlock Saved Local Folder (1 Click)'
+                    ? 'Reconnect Saved Folder (1 Click)'
                     : video.hasFileHandle
-                    ? 'Unlock Saved Local Video (1 Click)'
+                    ? 'Reconnect Saved Video (1 Click)'
                     : 'Connect This Video'}
                 </div>
                 <p style={{ color: '#a3a19b', fontSize: 13.5, lineHeight: 1.55, marginBottom: 16 }}>
                   {hasPersistentFolder
-                    ? `Your folder is saved in this browser with progress (${formatTime(video.lastPosition)}) intact. Click once to resume — no need to search for your folder path.`
+                    ? `Direct Folder Playback is ready with your progress (${formatTime(video.lastPosition)}) intact and 0 B duplicate browser copies. Click once to grant read-only folder access (if using an external SSD, plug it in first).`
                     : video.hasFileHandle
-                    ? `This video handle is saved locally with progress (${formatTime(video.lastPosition)}) intact. Click once to unlock and cache it permanently.`
-                    : `Your progress (${formatTime(video.lastPosition)}) is safe. Choose the folder that has the videos of this playlist. Nothing will be removed.`}
+                    ? `Your saved file handle and progress (${formatTime(video.lastPosition)}) are intact. Click once to grant read-only access and stream directly from disk.`
+                    : `Your progress (${formatTime(video.lastPosition)}) is safe. Choose the folder (or external SSD folder) that holds this playlist's videos. Nothing will be removed.`}
                 </p>
                 <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                   {hasPersistentFolder && (
                     <button className="btn-primary" disabled={reconnectBusy} onClick={onRegrantFolderAccess}>
-                      <FolderKey size={15} /> {reconnectBusy ? 'Looking for your videos…' : 'Unlock Saved Folder (1 Click)'}
+                      <FolderKey size={15} /> {reconnectBusy ? 'Looking for your videos…' : 'Reconnect Folder'}
                     </button>
                   )}
                   {supportsFileSystemAccess() && (
@@ -2805,14 +2982,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   )}
                   {video.hasFileHandle && onUnlockLocalFile && (
                     <button className={hasPersistentFolder ? 'btn-secondary' : 'btn-primary'} onClick={() => onUnlockLocalFile(video.id)}>
-                      <FolderKey size={15} /> Unlock Saved Video (1 Click)
+                      <FolderKey size={15} /> Reconnect Video File
                     </button>
                   )}
                   <button
                     className="btn-secondary"
                     onClick={onOpenImportModal}
                   >
-                    <Upload size={15} /> Import &amp; Save Permanently
+                    <Upload size={15} /> Link Files / Folder
                   </button>
                 </div>
               </div>
@@ -2906,6 +3083,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   onDoubleClick={handleStageDoubleClick}
                 />
               </div>
+            ) : video.sourceType === 'local' && !video.src ? (
+              <div style={{ textAlign: 'center', padding: 32, color: '#94a3b8', fontSize: 13, fontWeight: 700 }}>
+                Opening local file stream…
+              </div>
             ) : (
               <>
                 {mediaErrorMsg && (
@@ -2993,7 +3174,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     const el = videoRef.current;
                     if (!el || spaceHeldActiveRef.current || isRecordingClipRef.current) return;
                     const want = silenceSkipRef.current
-                      ? adaptiveTrackerRef.current.getCurrentRate()
+                      ? adaptiveRateRef.current
                       : desiredRateRef.current;
                     if (Math.abs(el.playbackRate - want) > 0.02) {
                       el.defaultPlaybackRate = want;
@@ -3028,9 +3209,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           {video && !miniMode && controlsVisible && !video.isEphemeral && !showPauseStudio && (
             <div className="sp-video-top-overlay">
               <span className="sp-video-top-title">{video.title}</span>
-              {settings.audioEq.silenceSkip && (
-                <span className="sp-video-top-mode">Smart Adaptive</span>
-              )}
             </div>
           )}
 
@@ -3114,8 +3292,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             />
           )}
 
-          {/* Center Interactive Vector Paint & Text Selection Canvas (Fullscreen-only Pause Studio!) */}
-          {showPauseStudio && video && <PausePaintLayer session={pauseSession} />}
+          {/* Center Interactive Vector Paint & Text Selection Canvas (Pixel-Locked to Rendered Video Frame!) */}
+          {showPauseStudio && video && <PausePaintLayer session={pauseSession} frameRect={videoFrameRect} />}
 
           {/* PRO MS PAINT-STYLE TOP RIBBON BAR (Single-Row with Inline Text Formatting + Screenshot/Crop/Note/Calc) */}
           {isFullscreen && video && !video.isEphemeral && !miniMode && (
@@ -3264,9 +3442,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             </div>
           )}
 
-          {/* Stable Smart Adaptive Pace Pill (never flickers; smooth transition while Smart Adaptive is ON) */}
-          {settings.audioEq.silenceSkip && adaptiveState.active && isPlaying && !miniMode && (
-            <div className={`adaptive-pace-pill zone-${adaptiveState.zone}`}>
+          {/* Stable Smart Adaptive Pace Pill (Top-Right ONLY — shows live actual adaptive speed cleanly without overlap!) */}
+          {settings.audioEq.silenceSkip && !showPauseStudio && !miniMode && (
+            <div className={`adaptive-pace-pill zone-${adaptiveState.zone}`} data-testid="smart-adaptive-pill">
               <Zap size={12} /> Smart Adaptive · {adaptiveState.label}
             </div>
           )}
@@ -4057,31 +4235,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                           <button
                             type="button"
                             className="yt-setting-toggle-row"
-                            onClick={() => {
-                              const next = !settings.audioEq.silenceSkip;
-                              silenceSkipRef.current = next;
-                              adaptiveTrackerRef.current.reset(settings.playbackRate);
-                              if (next && videoRef.current && !corsBypass) {
-                                // Attach & resume Web Audio inside user click gesture so Chrome Autoplay Policy unlocks immediately!
-                                const engine = getAudioEngine();
-                                engine.attach(videoRef.current);
-                                engine.applySettings({ ...settings.audioEq, enabled: true, silenceSkip: true });
-                                engine.resume();
-                              }
-                              if (!next) {
-                                setAdaptiveState((prev) => ({ ...prev, active: false }));
-                                applyPlaybackRate(settings.playbackRate);
-                              }
-                              onUpdateSettings((prev) => ({
-                                ...prev,
-                                audioEq: { ...prev.audioEq, enabled: true, silenceSkip: next },
-                              }));
-                              triggerOsd(
-                                next
-                                  ? 'Smart Adaptive ON (1.0× dense ↔ 2.0× casual)'
-                                  : 'Smart Adaptive OFF'
-                              );
-                            }}
+                            onClick={() => handleToggleSmartAdaptive(!settings.audioEq.silenceSkip)}
                           >
                             <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1 }}>
                               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -4208,13 +4362,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   <span className="pause-split-sidebar-title">STUDIO TOOLS</span>
                   <button
                     type="button"
-                    className="pause-split-close-btn"
+                    className="cgpt-sidebar-btn pause-split-close-circle"
                     onClick={() => setLeftStudioOpen(false)}
-                    title="Close sidebar and return to normal fullscreen pause mode"
+                    title="Close sidebar"
                     aria-label="Close studio sidebar"
                   >
-                    <PanelRightClose size={15} />
-                    <span>Close Sidebar</span>
+                    <PanelRightClose size={18} strokeWidth={2.2} />
+                    <span className="cgpt-tooltip cgpt-tooltip-left">Close sidebar</span>
                   </button>
                 </div>
                 <div className="pause-split-sidebar-body">
@@ -4240,6 +4394,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     onDeletePdfQueueItem={onDeletePdfQueueItem}
                     onExportCombinedPdf={() => onExportCombinedPdf()}
                     onUpdateSettings={onUpdateSettings}
+                    onToggleSmartAdaptive={handleToggleSmartAdaptive}
                     onNotify={onNotify}
                     onClose={() => setLeftStudioOpen(false)}
                   />

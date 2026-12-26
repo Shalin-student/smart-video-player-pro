@@ -7,7 +7,12 @@ import {
   sortLocalFilesSmart,
   stripExtension,
 } from '../utils/format';
-import { saveVideoBlob } from './mediaVault';
+import {
+  acquireVideoObjectUrl,
+  registerSessionVideoFile,
+  requestPersistentStorage,
+  saveFileHandlesBatch,
+} from './mediaVault';
 import { parseSubtitleText } from '../utils/subtitles';
 import { FoundFile, normalizeFolder, normalizeTitle } from './relink';
 
@@ -53,6 +58,7 @@ function openHandlesDb(): Promise<IDBDatabase> {
 
 export async function saveDirectoryHandle(playlistId: string, handle: FileSystemDirectoryHandle): Promise<void> {
   try {
+    void requestPersistentStorage();
     const db = await openHandlesDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -144,6 +150,7 @@ export async function listDirectoryHandleIds(): Promise<Set<string>> {
 
 interface ScannedFileEntry {
   file: File;
+  handle: FileSystemFileHandle;
   folder: string;
   relativePath: string;
 }
@@ -167,9 +174,11 @@ async function walkDirectory(
       // Skip non-video/non-subtitle files before calling getFile() for fast directory scans
       if (!/\.(mp4|webm|ogv|ogg|mkv|mov|m4v|avi|3gp|srt|vtt)$/i.test(name)) continue;
       try {
-        const file = await (handle as FileSystemFileHandle).getFile();
+        const fileHandle = handle as FileSystemFileHandle;
+        const file = await fileHandle.getFile();
         results.push({
           file,
+          handle: fileHandle,
           folder: prefix || dirHandle.name || 'Local Course',
           relativePath: rel,
         });
@@ -184,7 +193,7 @@ async function walkDirectory(
 export async function scanDirectoryHandleToVideos(
   dirHandle: DirectoryHandleWithPermission,
   existingVideos: VideoItem[] = [],
-  persistToVault = true
+  persistToVault = false
 ): Promise<VideoItem[]> {
   const entries = await walkDirectory(dirHandle);
   const rawVideoEntries = entries.filter((e) => isVideoFile(e.file));
@@ -219,26 +228,30 @@ export async function scanDirectoryHandleToVideos(
   });
 
   const now = new Date().toISOString();
+  // Direct Folder Playback (persistToVault disabled by default; never duplicates video blobs in IndexedDB)
+  void persistToVault;
+
   const outVideos = videoEntries.map((ve) => {
     const title = stripExtension(ve.file.name);
     const lookupKey = `${ve.folder.toLowerCase()}::${title.toLowerCase()}`;
     const prev = existingByKey.get(lookupKey);
     const matchedSubs = subMap.get(lookupKey) ?? [];
-    const objectUrl = URL.createObjectURL(ve.file);
 
     if (prev) {
       const mergedSubs = prev.subtitleTracks.length > 0 ? prev.subtitleTracks : matchedSubs;
       return {
         video: {
           ...prev,
-          src: objectUrl,
+          src: '',
           isEphemeral: false,
-          hasVaultBlob: true,
+          hasVaultBlob: Boolean(prev.hasVaultBlob),
+          hasFileHandle: true,
           fileSize: ve.file.size,
           subtitleTracks: mergedSubs,
           activeSubtitleId: prev.activeSubtitleId ?? mergedSubs[0]?.id,
         } as VideoItem,
         file: ve.file,
+        handle: ve.handle,
       };
     }
 
@@ -248,7 +261,7 @@ export async function scanDirectoryHandleToVideos(
         title,
         folder: ve.folder,
         sourceType: 'local' as const,
-        src: objectUrl,
+        src: '',
         duration: 0,
         lastPosition: 0,
         completed: false,
@@ -259,20 +272,28 @@ export async function scanDirectoryHandleToVideos(
         addedAt: now,
         fileSize: ve.file.size,
         isEphemeral: false,
-        hasVaultBlob: true,
+        hasVaultBlob: false,
+        hasFileHandle: true,
       } as VideoItem,
       file: ve.file,
+      handle: ve.handle,
     };
   });
 
-  // Persist local video files in background into IndexedDB Media Vault so they never need re-linking!
-  if (persistToVault) {
-    Promise.resolve().then(async () => {
-      for (const item of outVideos) {
-        const ok = await saveVideoBlob(item.video.id, item.file, item.file.name);
-        if (!ok) break; // Stop if browser quota reached; directory handle remains as fallback
-      }
-    });
+  // Store ONLY lightweight FileSystemFileHandles in IndexedDB + temporary session refs for pooled header duration scan
+  outVideos.forEach((item) => {
+    registerSessionVideoFile(item.video.id, item.file);
+  });
+  await saveFileHandlesBatch(
+    outVideos.map((item) => ({ videoId: item.video.id, handle: item.handle }))
+  );
+
+  // Allocate on-demand object URL strictly for the first video so 150GB+ playlists create 1 URL instead of hundreds
+  if (outVideos.length > 0) {
+    const firstAcquired = await acquireVideoObjectUrl(outVideos[0].video.id);
+    if (firstAcquired) {
+      outVideos[0].video.src = firstAcquired.url;
+    }
   }
 
   return outVideos.map((x) => x.video);
@@ -285,8 +306,12 @@ export async function pickPersistentLocalFolder(): Promise<{
 } | null> {
   if (!supportsFileSystemAccess()) return null;
   try {
-    const picker = (window as unknown as { showDirectoryPicker: () => Promise<DirectoryHandleWithPermission> }).showDirectoryPicker;
-    const handle = await picker();
+    const picker = (
+      window as unknown as {
+        showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<DirectoryHandleWithPermission>;
+      }
+    ).showDirectoryPicker;
+    const handle = await picker({ mode: 'read' });
     const videos = await scanDirectoryHandleToVideos(handle);
     return {
       handle,
@@ -324,8 +349,9 @@ export async function readFolders(handles: DirectoryHandleWithPermission[], ask:
         continue;
       }
       for (const entry of await walkDirectory(handle)) {
-        if (isVideoFile(entry.file)) out.files.push({ file: entry.file, folder: entry.folder });
-        else if (isSubtitleFile(entry.file)) {
+        if (isVideoFile(entry.file)) {
+          out.files.push({ file: entry.file, folder: entry.folder, handle: entry.handle });
+        } else if (isSubtitleFile(entry.file)) {
           try {
             const cues = parseSubtitleText(await entry.file.text());
             if (cues.length === 0) continue;
@@ -344,12 +370,14 @@ export async function readFolders(handles: DirectoryHandleWithPermission[], ask:
   return out;
 }
 
-/** Opens the folder window. Returns null when the student closes it. */
+/** Opens the folder window with read-only access. Returns null when the student closes it. */
 export async function chooseFolder(): Promise<DirectoryHandleWithPermission | null> {
   try {
     return await (
-      window as unknown as { showDirectoryPicker: () => Promise<DirectoryHandleWithPermission> }
-    ).showDirectoryPicker();
+      window as unknown as {
+        showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<DirectoryHandleWithPermission>;
+      }
+    ).showDirectoryPicker({ mode: 'read' });
   } catch {
     return null;
   }

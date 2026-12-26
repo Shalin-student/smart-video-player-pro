@@ -146,9 +146,11 @@ export function usePauseStudySession({
   const [brushStyle, setBrushStyle] = useState<BrushStyle>('pen');
   const [shapeFillMode, setShapeFillMode] = useState<ShapeFillMode>('none');
   const [color, setColor] = useState<string>('#ffe033');
-  const [brushSize, setBrushSize] = useState<number>(4);
-  const [textFormat, setTextFormat] = useState<TextFormatting>(DEFAULT_TEXT_FORMAT);
+  const [brushSize, setBrushSize] = useState<number>(7);
+  const [textFormat, setTextFormat] = useState<TextFormatting>({ ...DEFAULT_TEXT_FORMAT, fontSize: 30 });
   const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const lastCanvasPtRef = useRef<{ x: number; y: number } | null>(null);
+  const logicalSizeRef = useRef<{ w: number; h: number }>({ w: 1920, h: 1080 });
 
   const [actions, setActions] = useState<PaintAction[]>([]);
   const [undoHistory, setUndoHistory] = useState<PaintAction[][]>([]);
@@ -335,6 +337,26 @@ export function usePauseStudySession({
     if (draftAction) drawActionOnContext(ctx, draftAction);
   }, [active, actions, draftAction, editingText?.id]);
 
+  const openTextBoxAt = useCallback((pt?: { x: number; y: number } | null) => {
+    const { w: logicalW, h: logicalH } = logicalSizeRef.current;
+    const defaultW = Math.min(640, Math.max(420, Math.round(logicalW * 0.34)));
+    const anchor = pt ?? lastCanvasPtRef.current ?? {
+      x: Math.round((logicalW - defaultW) / 2),
+      y: Math.round(logicalH * 0.38),
+    };
+    const clampedX = Math.max(24, Math.min(anchor.x, logicalW - defaultW - 24));
+    const clampedY = Math.max(120, Math.min(anchor.y, logicalH - 220));
+    setSelectedId(null);
+    setTool('none');
+    setEditingText({
+      id: null,
+      x: clampedX,
+      y: clampedY,
+      width: defaultW,
+      text: '',
+    });
+  }, [setTool]);
+
   const startEditingExistingText = useCallback((act: TextAction) => {
     setSelectedId(act.id);
     setTextFormat({
@@ -352,7 +374,7 @@ export function usePauseStudySession({
       id: act.id,
       x: act.x,
       y: act.y,
-      width: Math.max(360, act.width ?? bounds.w - 20),
+      width: Math.max(420, act.width ?? bounds.w - 20),
       text: act.text,
     });
   }, []);
@@ -366,6 +388,7 @@ export function usePauseStudySession({
       }
       setEditingText(null);
       setSelectedId(null);
+      setTool('none');
       return;
     }
 
@@ -386,24 +409,24 @@ export function usePauseStudySession({
             : a
         )
       );
-      setSelectedId(targetId);
     } else {
       const newAct: TextAction = {
         id: makeActionId(),
         kind: 'text',
         x: editingText.x,
         y: editingText.y,
-        width: editingText.width,
         text: trimmed,
         color,
         size: brushSize,
         ...textFormat,
       };
       commitActionsChange((prev) => [...prev, newAct]);
-      setSelectedId(newAct.id);
     }
+    // Print text onto screen and return cleanly to unselected state (no editing tool stays active by default!)
     setEditingText(null);
-  }, [editingText, color, brushSize, textFormat, commitActionsChange]);
+    setSelectedId(null);
+    setTool('none');
+  }, [editingText, color, brushSize, textFormat, commitActionsChange, setTool]);
 
   const sampleColorAtPoint = useCallback(
     (x: number, y: number) => {
@@ -737,8 +760,11 @@ export function usePauseStudySession({
     setDraftAction,
     editingText,
     setEditingText,
+    openTextBoxAt,
     startEditingExistingText,
     commitEditingText,
+    lastCanvasPtRef,
+    logicalSizeRef,
     sampleColorAtPoint,
     cropRect,
     setCropRect,
@@ -773,16 +799,33 @@ export function usePauseStudySession({
 
 export type PauseStudySession = ReturnType<typeof usePauseStudySession>;
 
+export interface VideoFrameRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  aspect: number;
+}
+
 // ============================================================================
-// 1. INTERACTIVE VECTOR CANVAS (Default Unselected Arrow + Click Empty Video to Resume,
-//    Long-Press Space Hand Multi-Copy Clone, 4-Corner Resize & Large Text Box!)
+// 1. INTERACTIVE VECTOR CANVAS (Pixel-Locked to Rendered Video Frame via Fixed
+//    Logical Coordinate Space so Split Sidebar Resize NEVER Shifts Drawings!)
 // ============================================================================
-export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ session }) => {
+export const PausePaintLayer: React.FC<{
+  session: PauseStudySession;
+  frameRect?: VideoFrameRect | null;
+}> = ({ session, frameRect }) => {
   const layerRef = useRef<HTMLDivElement | null>(null);
   const inlineTextRef = useRef<HTMLTextAreaElement | null>(null);
   const emptyVideoResumeDownRef = useRef<{ x: number; y: number } | null>(null);
 
   const [hoveredCloneId, setHoveredCloneId] = useState<string | null>(null);
+
+  const logicalW = 1920;
+  const aspect = frameRect && frameRect.aspect > 0.2 ? frameRect.aspect : 16 / 9;
+  const logicalH = Math.max(480, Math.round(logicalW / aspect));
+  session.logicalSizeRef.current = { w: logicalW, h: logicalH };
+  const displayScale = frameRect && frameRect.width > 0 ? frameRect.width / logicalW : 0.72;
 
   const dragStateRef = useRef<{
     mode: 'move' | 'resize' | 'clone';
@@ -796,29 +839,22 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
   } | null>(null);
 
   useEffect(() => {
-    const syncSize = () => {
-      const box = layerRef.current;
-      const canvas = session.canvasRef.current;
-      if (!box || !canvas) return;
-      const rect = box.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
-        canvas.width = Math.round(rect.width);
-        canvas.height = Math.round(rect.height);
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          for (const act of session.actions) {
-            if (session.editingText?.id && act.id === session.editingText.id) continue;
-            drawActionOnContext(ctx, act);
-          }
-        }
+    const canvas = session.canvasRef.current;
+    if (!canvas) return;
+    if (canvas.width !== logicalW || canvas.height !== logicalH) {
+      canvas.width = logicalW;
+      canvas.height = logicalH;
+    }
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      for (const act of session.actions) {
+        if (session.editingText?.id && act.id === session.editingText.id) continue;
+        drawActionOnContext(ctx, act);
       }
-    };
-    syncSize();
-    const ro = new ResizeObserver(syncSize);
-    if (layerRef.current) ro.observe(layerRef.current);
-    return () => ro.disconnect();
-  }, [session.canvasRef, session.actions, session.editingText?.id]);
+      if (session.draftAction) drawActionOnContext(ctx, session.draftAction);
+    }
+  }, [session.canvasRef, session.actions, session.draftAction, session.editingText?.id, logicalW, logicalH]);
 
   useEffect(() => {
     if (session.editingText) {
@@ -836,8 +872,17 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     const box = layerRef.current;
     if (!box) return { x: 0, y: 0 };
     const rect = box.getBoundingClientRect();
-    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const sx = rect.width > 0 ? logicalW / rect.width : 1;
+    const sy = rect.height > 0 ? logicalH / rect.height : 1;
+    return { x: (e.clientX - rect.left) * sx, y: (e.clientY - rect.top) * sy };
   };
+
+  const toPctBox = (x: number, y: number, w: number, h?: number): React.CSSProperties => ({
+    left: `${(x / logicalW) * 100}%`,
+    top: `${(y / logicalH) * 100}%`,
+    width: `${(w / logicalW) * 100}%`,
+    ...(h !== undefined ? { height: `${(h / logicalH) * 100}%` } : {}),
+  });
 
   // Start dragging either an existing item (move) OR cloning an item out (Space-hand clone!)
   const beginObjectDrag = (
@@ -970,26 +1015,15 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
       return;
     }
 
-    // 7. TEXT TOOL — Large, roomy WYSIWYG text box (or click existing text to re-edit!)
+    // 7. TEXT TOOL — Never auto-spawns randomly on empty canvas click;
+    //    clicking an existing text re-edits it, otherwise use the 'T' button or 'Tab' shortcut!
     if (session.tool === 'text') {
       const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
       if (hit && hit.kind === 'text') {
         session.startEditingExistingText(hit);
-        return;
+      } else {
+        session.setTool('none');
       }
-      const boxW = layerRef.current?.clientWidth ?? 900;
-      const boxH = layerRef.current?.clientHeight ?? 600;
-      const defaultW = Math.min(400, Math.max(300, Math.round(boxW * 0.34)));
-      const clampedX = Math.max(16, Math.min(pt.x, boxW - defaultW - 20));
-      const clampedY = Math.max(82, Math.min(pt.y - 24, boxH - 180));
-      session.setSelectedId(null);
-      session.setEditingText({
-        id: null,
-        x: clampedX,
-        y: clampedY,
-        width: defaultW,
-        text: '',
-      });
       return;
     }
 
@@ -1040,6 +1074,7 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
 
   const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = getLocalPoint(e);
+    session.lastCanvasPtRef.current = pt;
 
     // Active drag (move, clone-drag, or resize)
     if (dragStateRef.current) {
@@ -1170,10 +1205,12 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     const box = layerRef.current;
     if (!box) return;
     const rect = box.getBoundingClientRect();
+    const sx = rect.width > 0 ? logicalW / rect.width : 1;
+    const sy = rect.height > 0 ? logicalH / rect.height : 1;
     const hit = hitTestActions(
       session.actions,
-      e.clientX - rect.left,
-      e.clientY - rect.top,
+      (e.clientX - rect.left) * sx,
+      (e.clientY - rect.top) * sy,
       session.canvasRef.current?.getContext('2d')
     );
     if (hit && hit.kind === 'text') {
@@ -1273,8 +1310,8 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         prev
           ? {
               ...prev,
-              x: Math.max(8, startX + (cur.x - startPt.x)),
-              y: Math.max(76, startY + (cur.y - startPt.y)),
+              x: Math.max(12, Math.min(logicalW - 140, startX + (cur.x - startPt.x))),
+              y: Math.max(40, Math.min(logicalH - 90, startY + (cur.y - startPt.y))),
             }
           : null
       );
@@ -1300,9 +1337,15 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
   }, [session.spaceHandMode, hoveredCloneId, session.selectedId, session.actions]);
 
   const normalizedCropStyle = session.cropRect
+    ? toPctBox(
+        Math.min(session.cropRect.x1, session.cropRect.x2),
+        Math.min(session.cropRect.y1, session.cropRect.y2),
+        Math.abs(session.cropRect.x2 - session.cropRect.x1),
+        Math.abs(session.cropRect.y2 - session.cropRect.y1)
+      )
+    : null;
+  const normalizedCropPx = session.cropRect
     ? {
-        left: Math.min(session.cropRect.x1, session.cropRect.x2),
-        top: Math.min(session.cropRect.y1, session.cropRect.y2),
         width: Math.abs(session.cropRect.x2 - session.cropRect.x1),
         height: Math.abs(session.cropRect.y2 - session.cropRect.y1),
       }
@@ -1316,15 +1359,27 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
     .filter(Boolean)
     .join(' ');
 
+  const overlayFrameStyle: React.CSSProperties = frameRect
+    ? {
+        left: `${frameRect.left}px`,
+        top: `${frameRect.top}px`,
+        width: `${frameRect.width}px`,
+        height: `${frameRect.height}px`,
+        right: 'auto',
+        bottom: 'auto',
+        ...(session.zoomLevel !== 1
+          ? { transform: `scale(${session.zoomLevel})`, transformOrigin: 'center center' }
+          : {}),
+      }
+    : session.zoomLevel !== 1
+    ? { transform: `scale(${session.zoomLevel})`, transformOrigin: 'center center' }
+    : {};
+
   return (
     <div
       ref={layerRef}
-      className="pause-studio-overlay"
-      style={
-        session.zoomLevel !== 1
-          ? { transform: `scale(${session.zoomLevel})`, transformOrigin: 'center center' }
-          : undefined
-      }
+      className="pause-studio-overlay is-video-locked"
+      style={overlayFrameStyle}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
@@ -1353,10 +1408,10 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         <div className="pause-crop-banner">Drag a box over any area to screenshot it</div>
       )}
 
-      {normalizedCropStyle && (
+      {normalizedCropStyle && normalizedCropPx && (
         <div className="pause-crop-box" style={normalizedCropStyle}>
           <span className="pause-crop-tag">
-            {Math.round(normalizedCropStyle.width)} × {Math.round(normalizedCropStyle.height)}
+            {Math.round(normalizedCropPx.width)} × {Math.round(normalizedCropPx.height)}
           </span>
         </div>
       )}
@@ -1365,12 +1420,7 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
       {hoveredCloneBounds && session.spaceHandMode && (
         <div
           className="pause-hover-outline is-clone"
-          style={{
-            left: hoveredCloneBounds.x,
-            top: hoveredCloneBounds.y,
-            width: hoveredCloneBounds.w,
-            height: hoveredCloneBounds.h,
-          }}
+          style={toPctBox(hoveredCloneBounds.x, hoveredCloneBounds.y, hoveredCloneBounds.w, hoveredCloneBounds.h)}
         >
           <span className="pause-hover-tag">+ Grab to Copy</span>
         </div>
@@ -1380,12 +1430,7 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
       {selectedBounds && session.selectedAction && (
         <div
           className={`pause-selection-box ${session.spaceHandMode ? 'is-space-hand' : ''}`}
-          style={{
-            left: selectedBounds.x,
-            top: selectedBounds.y,
-            width: selectedBounds.w,
-            height: selectedBounds.h,
-          }}
+          style={toPctBox(selectedBounds.x, selectedBounds.y, selectedBounds.w, selectedBounds.h)}
           onPointerDown={(e) => startSelectionOverlayDrag(e, 'move')}
           onDoubleClick={(e) => {
             e.stopPropagation();
@@ -1471,15 +1516,15 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
         </div>
       )}
 
-      {/* Roomy Large On-Canvas WYSIWYG Text Editor (draggable top bar + 100% shortcut-safe!) */}
+      {/* Exact-Position On-Canvas WYSIWYG Text Editor (Enter = Print at exact position & deselect · Shift+Enter = New Line!) */}
       {session.editingText && (
         <div
-          className="pause-inline-text-box"
-          style={{
-            left: session.editingText.x,
-            top: session.editingText.y,
-            width: Math.max(360, session.editingText.width),
-          }}
+          className="pause-inline-text-box is-exact-place"
+          style={toPctBox(
+            session.editingText.x,
+            session.editingText.y,
+            Math.max(420, session.editingText.width)
+          )}
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
@@ -1488,22 +1533,24 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
           <div
             className="pause-inline-text-dragbar"
             onPointerDown={startInlineTextDrag}
-            title="Drag here to reposition while typing"
+            title="Drag here to position before pressing Enter"
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <Move size={11} /> Text Note ({session.textFormat.fontSize}px)
+              <Move size={11} /> Text Box ({session.textFormat.fontSize}px)
             </span>
-            <span style={{ fontSize: 10, opacity: 0.78 }}>Ctrl+Enter = Done · Drag bar to move</span>
+            <span style={{ fontSize: 10, opacity: 0.85 }}>Enter = Place · Shift+Enter = New line</span>
           </div>
           <textarea
             ref={inlineTextRef}
             className="pause-inline-textarea"
-            rows={Math.max(3, session.editingText.text.split('\n').length + 1)}
-            placeholder="Write your formula, steps, or notes here…&#10;(Press Enter for new line · Ctrl+Enter or ✓ Done to place on screen)"
+            rows={Math.max(2, session.editingText.text.split('\n').length)}
+            placeholder="Type text or formula… (Enter = place here · Shift+Enter = new line)"
             value={session.editingText.text}
             style={{
               width: '100%',
-              fontSize: `${session.textFormat.fontSize}px`,
+              fontSize: `${Math.max(12, session.textFormat.fontSize * displayScale)}px`,
+              lineHeight: 1.32,
+              padding: `${Math.max(4, Math.round(6 * displayScale))}px ${Math.max(6, Math.round(10 * displayScale))}px`,
               fontWeight: session.textFormat.bold ? 700 : 500,
               fontStyle: session.textFormat.italic ? 'italic' : 'normal',
               textDecoration:
@@ -1516,20 +1563,21 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
               textAlign: session.textFormat.align,
               color: session.color,
               background: session.textFormat.bgFill
-                ? 'rgba(10, 12, 20, 0.9)'
-                : 'rgba(10, 12, 20, 0.34)',
+                ? 'rgba(10, 12, 20, 0.82)'
+                : 'rgba(10, 12, 20, 0.3)',
             }}
             onChange={(e) =>
               session.setEditingText((prev) => (prev ? { ...prev, text: e.target.value } : null))
             }
             onKeyDown={(e) => {
               e.stopPropagation();
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 session.commitEditingText();
               } else if (e.key === 'Escape') {
                 e.preventDefault();
                 session.setEditingText(null);
+                session.setTool('none');
               }
             }}
             onKeyUp={(e) => e.stopPropagation()}
@@ -1539,14 +1587,17 @@ export const PausePaintLayer: React.FC<{ session: PauseStudySession }> = ({ sess
               type="button"
               className="pause-inline-done-btn"
               onClick={session.commitEditingText}
-              title="Place text on screen (Ctrl+Enter)"
+              title="Place text on screen (Enter)"
             >
-              <Check size={13} /> Done
+              <Check size={13} /> Place
             </button>
             <button
               type="button"
               className="pause-inline-cancel-btn"
-              onClick={() => session.setEditingText(null)}
+              onClick={() => {
+                session.setEditingText(null);
+                session.setTool('none');
+              }}
               title="Cancel (Esc)"
             >
               <X size={13} />
@@ -1761,9 +1812,15 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
               </button>
               <button
                 type="button"
-                className={`pause-ribbon-tool-btn ${session.tool === 'text' ? 'active' : ''}`}
-                onClick={() => session.setTool((t) => (t === 'text' ? 'none' : 'text'))}
-                title="Text Box (click canvas to write or click existing text to re-edit)"
+                className={`pause-ribbon-tool-btn ${Boolean(session.editingText) || session.tool === 'text' ? 'active' : ''}`}
+                onClick={() => {
+                  if (session.editingText) {
+                    session.commitEditingText();
+                  } else {
+                    session.openTextBoxAt(null);
+                  }
+                }}
+                title="Open Text Box (Shortcut: Tab · Enter = Place · Shift+Enter = New line)"
                 aria-label="Text tool"
               >
                 <Type size={14} />
@@ -1848,7 +1905,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
                   Size ({session.brushSize}px)
                 </div>
                 <div className="pause-drop-sizes">
-                  {[2, 4, 6, 10, 16].map((sz) => (
+                  {[2, 4, 7, 10, 16].map((sz) => (
                     <button
                       key={sz}
                       type="button"
@@ -2052,6 +2109,30 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
             </div>
             <span className="pause-ribbon-group-lbl">History</span>
           </div>
+
+          <div className="pause-ribbon-sep" />
+
+          {/* Export Combined Study PDF Button — Placed in the open slot right of Colors & History (Image 3)! */}
+          <button
+            type="button"
+            className={`pause-ribbon-pdf-btn ${session.queuedCount > 0 || session.hasUnsavedWork() ? 'has-items' : ''}`}
+            disabled={session.queuedCount === 0 && !session.hasUnsavedWork()}
+            onClick={session.handleExportCombinedNow}
+            title={
+              session.queuedCount > 0 || session.hasUnsavedWork()
+                ? `Download 1 Combined Study PDF (${session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)} pages)`
+                : 'Add edits, notes, or screenshots to export Study PDF'
+            }
+            aria-label="Export Study PDF"
+          >
+            <FileDown size={15} />
+            <span>
+              PDF
+              {session.queuedCount > 0 || session.hasUnsavedWork()
+                ? ` (${session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)})`
+                : ''}
+            </span>
+          </button>
         </div>
 
         {/* === VERTICAL DIVIDER === */}
@@ -2337,70 +2418,53 @@ export const PauseBottomStudioBar: React.FC<PauseBottomStudioBarProps> = ({
 }) => {
   return (
     <div
-      className="pause-bottom-studio-dock yt-icon-nest"
+      className="pause-bottom-studio-dock yt-icon-nest is-icon-only"
       role="toolbar"
-      aria-label="Studio Sidebar & Export Controls"
+      aria-label="Studio Sidebar & Save Controls"
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
       <button
         type="button"
-        className={`pause-btm-studio-btn ${studioOpen && studioTab === 'bookmarks' ? 'active' : ''}`}
+        className={`pause-btm-studio-btn is-icon-only ${studioOpen && studioTab === 'bookmarks' ? 'active' : ''}`}
         onClick={() => onToggleStudioTab('bookmarks')}
-        title="Open Notes & Bookmarks Split Sidebar"
+        title={`Notes & Bookmarks${notesCount > 0 ? ` (${notesCount})` : ''}`}
         aria-label="Notes and Bookmarks"
       >
-        <BookmarkIcon size={15} />
-        <span>Notes</span>
+        <BookmarkIcon size={16} />
         {notesCount > 0 && <span className="pause-btm-badge">{notesCount}</span>}
       </button>
 
       <button
         type="button"
-        className={`pause-btm-studio-btn ${studioOpen && studioTab === 'filters' ? 'active' : ''}`}
+        className={`pause-btm-studio-btn is-icon-only ${studioOpen && studioTab === 'filters' ? 'active' : ''}`}
         onClick={() => onToggleStudioTab('filters')}
-        title="Open Video Filters & Audio EQ Split Sidebar"
+        title="Studio FX & Audio EQ"
         aria-label="Video Filters and Audio EQ"
       >
-        <Sliders size={15} />
-        <span>Studio FX</span>
+        <Sliders size={16} />
       </button>
 
       <button
         type="button"
-        className={`pause-btm-studio-btn ${studioOpen && studioTab === 'timer' ? 'active' : ''}`}
+        className={`pause-btm-studio-btn is-icon-only ${studioOpen && studioTab === 'timer' ? 'active' : ''}`}
         onClick={() => onToggleStudioTab('timer')}
-        title="Open Study Timer Split Sidebar"
+        title="Study Timer"
         aria-label="Study Timer"
       >
-        <Timer size={15} />
-        <span>Timer</span>
+        <Timer size={16} />
         {timerRunning && <span className="pause-ribbon-live-dot" />}
       </button>
 
       {session.hasUnsavedWork() && (
         <button
           type="button"
-          className="pause-btm-action-pill save"
+          className="pause-btm-action-pill save is-icon-only"
           onClick={session.handleSaveToQueueAndResume}
           title="Save screenshot & notes to PDF Queue and Resume"
           aria-label="Save to PDF Queue"
         >
-          <Check size={13} strokeWidth={2.8} />
-          <span>Save</span>
-        </button>
-      )}
-
-      {session.queuedCount > 0 && (
-        <button
-          type="button"
-          className="pause-btm-action-pill pdf"
-          onClick={session.handleExportCombinedNow}
-          title={`Download 1 Combined PDF (${session.queuedCount} pages)`}
-          aria-label={`Export 1 Combined PDF (${session.queuedCount} pages)`}
-        >
-          <FileDown size={13} />
-          <span>PDF ({session.queuedCount})</span>
+          <Check size={15} strokeWidth={2.8} />
         </button>
       )}
     </div>

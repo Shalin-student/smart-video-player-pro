@@ -89,4 +89,49 @@ describe('AdaptivePaceTracker', () => {
     expect(snap.zone).toBe('dense');
     expect(snap.targetRate).toBe(1.0);
   });
+
+  it('adapts dynamically across steady (1.4x), casual (2.0x), and dense (1.0x) on continuous normalized lecture audio', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(1.0);
+
+    // 1. Steady moderate teaching speech with subtle room noise -> settles to 1.4x (normal) instead of getting stuck at 1.0x!
+    let steadySnap = tracker.update(0, { rms: 0.08, speechEnergy: 0.14, spectralFlux: 0.038, isMusicLike: false }, null);
+    for (let i = 1; i <= 35; i++) {
+      const t = i * 100;
+      const voiced = i % 5 !== 0; // natural short breath pauses (~80% voiced, moderate flux)
+      steadySnap = tracker.update(
+        t,
+        {
+          rms: voiced ? 0.085 : 0.01,
+          speechEnergy: voiced ? 0.13 : 0.02,
+          spectralFlux: voiced ? 0.036 : 0.01,
+          isMusicLike: false,
+        },
+        null
+      );
+    }
+    expect(steadySnap.zone).toBe('normal');
+    expect(steadySnap.targetRate).toBe(1.4);
+    expect(steadySnap.label).toContain('1.4×');
+
+    // 2. Writing on board / slow casual talk -> ramps smoothly to 2.0x!
+    let casualSnap = steadySnap;
+    for (let i = 36; i <= 115; i++) {
+      const t = i * 100;
+      const briefWord = i % 6 === 0;
+      casualSnap = tracker.update(
+        t,
+        {
+          rms: briefWord ? 0.05 : 0.008,
+          speechEnergy: briefWord ? 0.08 : 0.015,
+          spectralFlux: briefWord ? 0.025 : 0.008,
+          isMusicLike: false,
+        },
+        null
+      );
+    }
+    expect(casualSnap.zone).toBe('relaxed');
+    expect(casualSnap.targetRate).toBe(2.0);
+    expect(casualSnap.label).toContain('2.0×');
+  });
 });

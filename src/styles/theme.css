@@ -6377,15 +6377,19 @@ button:disabled,
   cursor: not-allowed !important;
 }
 
-/* 2. Authentic YouTube-Style Scrubber & Crisp Bottom Player Control Icons */
+/* 2. Authentic Sleek Scrubber (Lowered for More Editing Space + Vibrant Orange Accent!) & Crisp Bottom Player Controls */
 .controls-overlay {
-  padding: 40px 14px 10px;
+  padding: 16px 14px 6px;
   background: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.92) 0%,
-    rgba(0, 0, 0, 0.54) 55%,
+    rgba(0, 0, 0, 0.9) 0%,
+    rgba(0, 0, 0, 0.44) 52%,
     transparent 100%
   );
+}
+.controls-overlay .timeline-wrap {
+  height: 14px;
+  margin-bottom: 3px;
 }
 [data-theme] .controls-overlay .timeline-track {
   height: 4px;
@@ -6399,18 +6403,25 @@ button:disabled,
 }
 [data-theme] .controls-overlay .timeline-played {
   border-radius: 999px !important;
-  background: linear-gradient(90deg, #2563eb, #4452ff, #38bdf8);
+  background: linear-gradient(90deg, #ea580c, #f97316, #fb923c) !important;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.45);
 }
 [data-theme] .controls-overlay .timeline-thumb {
   width: 13px;
   height: 13px;
   border-radius: 999px !important;
-  background: #4452ff;
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 10px rgba(68, 82, 255, 0.75);
+  background: #f97316 !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.85) !important;
+}
+[data-theme] .controls-overlay .wf-bar.played {
+  background: rgba(249, 115, 22, 0.82) !important;
+}
+.mini-scrub-fill {
+  background: linear-gradient(90deg, #ea580c, #f97316) !important;
 }
 [data-theme] .controls-overlay .timeline-wrap.is-scrubbing .timeline-thumb {
-  transform: translate(-50%, -50%) scale(1.15);
+  transform: translate(-50%, -50%) scale(1.18);
 }
 
 .yt-controls-row {
@@ -11508,13 +11519,179 @@ button.sp-search-cmd-left:hover {
 /* Guarantee Fullscreen Bottom Control Bar & Scrubber ALWAYS stack cleanly above Pause Canvas */
 .pause-studio-overlay {
   z-index: 24;
-  inset: 0 0 82px 0;
+  inset: 0 0 64px 0;
+}
+.pause-studio-overlay.is-video-locked {
+  inset: auto;
+  position: absolute;
+  z-index: 24;
+  pointer-events: auto;
+}
+.pause-studio-overlay.is-video-locked .pause-paint-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .controls-overlay {
   z-index: 30;
 }
 .controls-overlay.has-open-popover {
   z-index: 46 !important;
+}
+
+/* Exact-Position On-Canvas Text Box (Dragbar floats ABOVE y so Enter commits text at exact pixel with zero jump!) */
+.pause-inline-text-box.is-exact-place {
+  overflow: visible !important;
+  border-radius: 8px !important;
+  border: 1.5px dashed rgba(249, 115, 22, 0.92) !important;
+  background: transparent !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55) !important;
+  gap: 0 !important;
+}
+.pause-inline-text-box.is-exact-place .pause-inline-text-dragbar {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  left: -2px;
+  right: -2px;
+  border-radius: 9px 9px 4px 4px;
+  border: 1px solid rgba(129, 140, 248, 0.55);
+  background: rgba(15, 18, 30, 0.94);
+  padding: 4px 9px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.pause-inline-text-box.is-exact-place .pause-inline-textarea {
+  min-height: 44px !important;
+  border-radius: 7px !important;
+  resize: none;
+  display: block;
+  overflow: hidden;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+}
+.pause-inline-text-box.is-exact-place .pause-inline-text-actions {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  width: auto;
+  padding: 3px 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(12, 15, 24, 0.94);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+}
+
+/* Top Ribbon PDF Export Button (Placed in the open slot right of Colors & History per Image 3!) */
+.pause-ribbon-pdf-btn {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(249, 115, 22, 0.55);
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(234, 88, 12, 0.34);
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1),
+    filter 0.15s ease,
+    box-shadow 0.18s ease,
+    opacity 0.15s ease;
+}
+.pause-ribbon-pdf-btn:hover:not(:disabled) {
+  transform: translateY(-2px) scale(1.06);
+  filter: brightness(1.08);
+  box-shadow: 0 8px 18px rgba(234, 88, 12, 0.5);
+}
+.pause-ribbon-pdf-btn:disabled {
+  background: rgba(148, 163, 184, 0.16);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: #64748b;
+  box-shadow: none;
+  opacity: 0.72;
+}
+[data-theme='neobrutalism'] .pause-ribbon-pdf-btn:not(:disabled) {
+  border: 2px solid #000000;
+  border-radius: 6px;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+/* Icon-Only Bottom-Center Fullscreen Studio Dock (Zero Text Labels, Never Clips on Split Sidebar!) */
+.pause-bottom-studio-dock.is-icon-only {
+  gap: 4px;
+  padding: 3px 6px !important;
+}
+.pause-btm-studio-btn.is-icon-only {
+  width: 34px;
+  height: 32px;
+  padding: 0 !important;
+  justify-content: center;
+  border-radius: 10px;
+}
+.pause-btm-studio-btn.is-icon-only .pause-btm-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  height: 15px;
+  font-size: 9px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+.pause-btm-action-pill.is-icon-only {
+  width: 34px;
+  height: 32px;
+  padding: 0 !important;
+  justify-content: center;
+  border-radius: 10px;
+}
+
+/* Circular Right-to-Left Fullscreen Studio Sidebar Close Toggle (Exact Opposite of Image 4!) */
+.pause-split-close-circle {
+  background: #ffe033 !important;
+  color: #0d0d0d !important;
+  border: 2.5px solid #000000 !important;
+  box-shadow: 2.5px 2.5px 0 #000000 !important;
+  cursor: pointer;
+  transition:
+    transform 0.18s cubic-bezier(0.22, 1.35, 0.36, 1),
+    background 0.15s ease,
+    box-shadow 0.18s ease !important;
+}
+.pause-split-close-circle:hover {
+  background: #f97316 !important;
+  color: #ffffff !important;
+  transform: translateX(2px) scale(1.08) !important;
+  box-shadow: 3px 3px 0 #000000 !important;
+}
+.cgpt-tooltip.cgpt-tooltip-left {
+  left: auto;
+  right: calc(100% + 10px);
+  transform: translateY(-50%) translateX(6px);
+}
+.cgpt-sidebar-btn:hover .cgpt-tooltip.cgpt-tooltip-left {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
+}
+
+/* Sleeker Upgraded Controller Glass Capsule UI/UX */
+.controls-overlay .yt-icon-nest {
+  background: rgba(12, 14, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(12px);
+  border-radius: 12px;
+  padding: 2px 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.38);
+}
+.stage-pause-shell.has-split-studio .controls-overlay {
+  padding: 10px 8px 5px;
+}
+.stage-pause-shell.has-split-studio .pause-btm-studio-btn.is-icon-only,
+.stage-pause-shell.has-split-studio .pause-btm-action-pill.is-icon-only {
+  width: 30px;
+  height: 29px;
 }
 
 /* Always-Visible Animated Speed Badge on Bottom Control Bar */

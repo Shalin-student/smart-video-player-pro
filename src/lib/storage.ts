@@ -279,8 +279,16 @@ export function sanitizeAppState(
           ...v,
           subtitleTracks: Array.isArray(v.subtitleTracks) ? v.subtitleTracks : [],
           chapters: Array.isArray(v.chapters) ? v.chapters : [],
-          isEphemeral:
+          src:
             markBlobsEphemeral && v.sourceType === 'local' && typeof v.src === 'string' && v.src.startsWith('blob:')
+              ? ''
+              : typeof v.src === 'string'
+              ? v.src
+              : '',
+          isEphemeral:
+            markBlobsEphemeral &&
+            v.sourceType === 'local' &&
+            (!v.src || (typeof v.src === 'string' && v.src.startsWith('blob:')))
               ? true
               : Boolean(v.isEphemeral),
         })),

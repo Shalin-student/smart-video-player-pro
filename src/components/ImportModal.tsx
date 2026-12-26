@@ -396,7 +396,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   gap: 6,
                 }}
               >
-                <ShieldCheck size={14} /> Saved automatically in your Permanent Local Vault — zero re-linking after reload!
+                <ShieldCheck size={14} /> Direct Folder Playback (Read-Only) — streams straight from your disk/SSD with 0 GB duplicate browser copies!
               </div>
 
               {error && <div style={{ color: 'var(--danger)', fontSize: 12.5, marginTop: 12, fontWeight: 600 }}>{error}</div>}

@@ -76,8 +76,9 @@ export function analyzeCueDensity(cue: SubtitleCue | null): { wps: number; techn
  * so speed and UI NEVER flicker every second.
  */
 export class AdaptivePaceTracker {
-  private windowSamples: { t: number; onset: boolean; speech: number; flux: number }[] = [];
+  private windowSamples: { t: number; onset: boolean; speech: number; flux: number; rms: number }[] = [];
   private prevSpeech = 0;
+  private rollingNoiseFloor = 0.015;
   private currentZone: AdaptivePaceZone = 'normal';
   private pendingZone: AdaptivePaceZone | null = null;
   private pendingSinceMs = 0;
@@ -87,6 +88,7 @@ export class AdaptivePaceTracker {
   public reset(initialRate = 1.0): void {
     this.windowSamples = [];
     this.prevSpeech = 0;
+    this.rollingNoiseFloor = 0.015;
     this.currentZone = 'normal';
     this.pendingZone = null;
     this.pendingSinceMs = 0;
@@ -101,19 +103,27 @@ export class AdaptivePaceTracker {
     options: { minDwellMs?: number; confirmMs?: number; windowMs?: number } = {}
   ): AdaptivePaceSnapshot {
     const windowMs = options.windowMs ?? 2600;
-    const minDwellMs = options.minDwellMs ?? 1600;
-    const confirmMs = options.confirmMs ?? 700;
+    const minDwellMs = options.minDwellMs ?? 1500;
+    const confirmMs = options.confirmMs ?? 650;
 
     if (audio) {
+      // Self-calibrating noise floor adapts smoothly to quiet mics and loud normalized tracks alike
+      if (audio.speechEnergy < this.rollingNoiseFloor) {
+        this.rollingNoiseFloor = this.rollingNoiseFloor * 0.88 + audio.speechEnergy * 0.12;
+      } else {
+        this.rollingNoiseFloor = this.rollingNoiseFloor * 0.992 + audio.speechEnergy * 0.008;
+      }
+      const dynamicOnsetFloor = Math.max(0.045, this.rollingNoiseFloor * 1.9);
       const risingEdge =
-        audio.speechEnergy > 0.045 &&
-        (audio.speechEnergy - this.prevSpeech > 0.018 || audio.spectralFlux > 0.14);
+        audio.speechEnergy > dynamicOnsetFloor &&
+        (audio.speechEnergy - this.prevSpeech > 0.02 || audio.spectralFlux > 0.13);
       this.prevSpeech = audio.speechEnergy;
       this.windowSamples.push({
         t: nowMs,
         onset: risingEdge,
         speech: audio.speechEnergy,
         flux: audio.spectralFlux,
+        rms: audio.rms,
       });
       const cutoff = nowMs - windowMs;
       while (this.windowSamples.length > 0 && this.windowSamples[0].t < cutoff) {
@@ -130,8 +140,10 @@ export class AdaptivePaceTracker {
       const spanSec = Math.max(0.6, (nowMs - this.windowSamples[0].t) / 1000);
       const onsetCount = this.windowSamples.filter((s) => s.onset).length;
       syllableRate = onsetCount / spanSec;
+      const speechThreshold = Math.max(0.032, this.rollingNoiseFloor * 1.75);
       activeRatio =
-        this.windowSamples.filter((s) => s.speech > 0.032).length / this.windowSamples.length;
+        this.windowSamples.filter((s) => s.speech > speechThreshold && s.rms > 0.014).length /
+        this.windowSamples.length;
       avgFlux =
         this.windowSamples.reduce((acc, s) => acc + s.flux, 0) / this.windowSamples.length;
       avgSpeech =
@@ -150,12 +162,12 @@ export class AdaptivePaceTracker {
     const hasAudioHistory = this.windowSamples.length >= 4;
     const isAudioFastDense =
       hasAudioHistory &&
-      (syllableRate >= 2.4 ||
-        (activeRatio >= 0.76 && avgFlux >= 0.075) ||
-        (activeRatio >= 0.82 && avgSpeech >= 0.16 && avgFlux >= 0.055));
+      (syllableRate >= 2.6 ||
+        (activeRatio >= 0.8 && avgFlux >= 0.08) ||
+        (activeRatio >= 0.85 && avgSpeech >= 0.18 && avgFlux >= 0.065));
     const isAudioRelaxed =
       hasAudioHistory &&
-      (activeRatio < 0.42 || (syllableRate <= 1.3 && avgFlux < 0.048 && avgSpeech < 0.09));
+      (activeRatio < 0.45 || (syllableRate <= 1.35 && avgFlux < 0.05 && avgSpeech < 0.11));
 
     if (isCueDense || isAudioFastDense) {
       desiredZone = 'dense';
@@ -196,12 +208,13 @@ export class AdaptivePaceTracker {
       this.currentRate = Math.round((this.currentRate + Math.sign(diff) * step) * 20) / 20;
     }
 
+    const liveRateStr = `${this.currentRate.toFixed(1)}×`;
     const label =
       this.currentZone === 'dense'
-        ? 'Dense / Fast · 1.0×'
+        ? `Dense / Fast · ${liveRateStr}`
         : this.currentZone === 'normal'
-          ? 'Steady · 1.4×'
-          : 'Casual · 2.0×';
+          ? `Steady · ${liveRateStr}`
+          : `Casual · ${liveRateStr}`;
 
     return {
       targetRate: this.currentRate,

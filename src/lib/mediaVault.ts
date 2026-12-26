@@ -1,5 +1,9 @@
-// Persistent Local Media Vault (IndexedDB Blob Store + FileSystemFileHandle Fallback + Persistent Storage)
-// Ensures uploaded local videos & folders stay playable across reloads and days of inactivity without re-uploading.
+// Direct Handle-First Local Media Manager (File System Access Handles + On-Demand Object URLs)
+// Default mode: Direct Folder Playback — stores ONLY lightweight directory/file handles in IndexedDB
+// (0 bytes of duplicate video Blobs, File objects, or ArrayBuffers persisted in IndexedDB, Cache Storage, or OPFS).
+
+export type LocalStorageMode = 'direct-handle';
+export const DEFAULT_LOCAL_STORAGE_MODE: LocalStorageMode = 'direct-handle';
 
 const MEDIA_DB_NAME = 'smart-video-player-pro-media';
 const MEDIA_DB_VERSION = 1;
@@ -21,6 +25,72 @@ interface FileHandleWithPermission extends FileSystemFileHandle {
 
 let cachedMediaDb: Promise<IDBDatabase> | null = null;
 let persistenceRequested = false;
+
+// In-memory on-demand Object URL & volatile session-file registry (never persisted to disk/IndexedDB)
+const activeVideoUrls = new Map<string, string>();
+const sessionVideoFiles = new Map<string, File>();
+
+export function registerSessionVideoFile(videoId: string, file: File): void {
+  sessionVideoFiles.set(videoId, file);
+}
+
+export function getSessionVideoFile(videoId: string): File | undefined {
+  return sessionVideoFiles.get(videoId);
+}
+
+export function unregisterSessionVideoFiles(videoIds: Iterable<string>): void {
+  for (const id of videoIds) {
+    sessionVideoFiles.delete(id);
+  }
+}
+
+export function getActiveObjectUrlCount(): number {
+  return activeVideoUrls.size;
+}
+
+export function getActiveObjectUrlForVideo(videoId: string): string | undefined {
+  return activeVideoUrls.get(videoId);
+}
+
+export function revokeVideoObjectUrl(videoId: string): void {
+  const existing = activeVideoUrls.get(videoId);
+  if (!existing) return;
+  activeVideoUrls.delete(videoId);
+  try {
+    URL.revokeObjectURL(existing);
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Safely revokes all tracked video object URLs except those explicitly kept
+ * (e.g. currently playing activeVideoId), preventing blob URL memory leaks across 250GB+ playlists.
+ */
+export function releaseUnusedVideoObjectUrls(keepVideoIds: Iterable<string>): number {
+  const keep = new Set(keepVideoIds);
+  let revoked = 0;
+  for (const [vidId, url] of Array.from(activeVideoUrls.entries())) {
+    if (!keep.has(vidId)) {
+      activeVideoUrls.delete(vidId);
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore
+      }
+      revoked += 1;
+    }
+  }
+  return revoked;
+}
+
+function trackVideoObjectUrl(videoId: string, blobOrFile: Blob): string {
+  const existing = activeVideoUrls.get(videoId);
+  if (existing) return existing;
+  const url = URL.createObjectURL(blobOrFile);
+  activeVideoUrls.set(videoId, url);
+  return url;
+}
 
 export function supportsFilePicker(): boolean {
   return (
@@ -146,6 +216,8 @@ export async function deleteVideoBlob(videoId: string): Promise<void> {
 
 export async function deleteVideoAssets(videoIds: string[]): Promise<void> {
   if (videoIds.length === 0) return;
+  videoIds.forEach((id) => revokeVideoObjectUrl(id));
+  unregisterSessionVideoFiles(videoIds);
   try {
     const db = await openMediaDb();
     await new Promise<void>((resolve, reject) => {
@@ -166,6 +238,7 @@ export async function deleteVideoAssets(videoIds: string[]): Promise<void> {
 
 export async function saveFileHandle(videoId: string, handle: FileSystemFileHandle): Promise<void> {
   try {
+    void requestPersistentStorage();
     const db = await openMediaDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(FILE_HANDLES_STORE, 'readwrite');
@@ -175,6 +248,41 @@ export async function saveFileHandle(videoId: string, handle: FileSystemFileHand
     });
   } catch {
     // ignore
+  }
+}
+
+export async function saveFileHandlesBatch(
+  entries: { videoId: string; handle: FileSystemFileHandle }[]
+): Promise<void> {
+  if (entries.length === 0) return;
+  try {
+    void requestPersistentStorage();
+    const db = await openMediaDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(FILE_HANDLES_STORE, 'readwrite');
+      const store = tx.objectStore(FILE_HANDLES_STORE);
+      for (const { videoId, handle } of entries) {
+        store.put(handle, videoId);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function countStoredFileHandles(): Promise<number> {
+  try {
+    const db = await openMediaDb();
+    return await new Promise<number>((resolve) => {
+      const tx = db.transaction(FILE_HANDLES_STORE, 'readonly');
+      const req = tx.objectStore(FILE_HANDLES_STORE).count();
+      req.onsuccess = () => resolve(req.result ?? 0);
+      req.onerror = () => resolve(0);
+    });
+  } catch {
+    return 0;
   }
 }
 
@@ -192,29 +300,123 @@ export async function getFileHandle(videoId: string): Promise<FileHandleWithPerm
   }
 }
 
-// Silently rehydrate a local video URL from IndexedDB blob vault first (zero prompts!),
-// or from an already-permitted FileSystemFileHandle.
-export async function rehydrateLocalVideoSilently(videoId: string): Promise<string | null> {
-  const blob = await getVideoBlob(videoId);
-  if (blob && blob.size > 0) {
-    return URL.createObjectURL(blob);
+/**
+ * Checks whether a local video is silently readable right now (via granted FileSystemFileHandle
+ * or pre-existing legacy cached blob) WITHOUT creating unnecessary object URLs for 100s of videos.
+ */
+export async function checkLocalVideoAvailabilitySilently(videoId: string): Promise<{
+  available: boolean;
+  hasFileHandle: boolean;
+  hasVaultBlob: boolean;
+  fileSize?: number;
+}> {
+  const handle = await getFileHandle(videoId);
+  if (handle) {
+    try {
+      const perm = (await handle.queryPermission?.({ mode: 'read' })) ?? 'prompt';
+      if (perm === 'granted') {
+        // Verify underlying file is actually present on disk/external SSD!
+        const file = await handle.getFile();
+        return {
+          available: true,
+          hasFileHandle: true,
+          hasVaultBlob: false,
+          fileSize: file.size,
+        };
+      }
+      sessionVideoFiles.delete(videoId);
+    } catch {
+      // File moved or external SSD disconnected -> clear any stale session File snapshot
+      sessionVideoFiles.delete(videoId);
+    }
+  } else {
+    // Non-Chromium <input type="file"> session-only fallback (when no FileSystemFileHandle exists)
+    const sessionFile = sessionVideoFiles.get(videoId);
+    if (sessionFile) {
+      return {
+        available: true,
+        hasFileHandle: false,
+        hasVaultBlob: false,
+        fileSize: sessionFile.size,
+      };
+    }
   }
+
+  // Legacy migration fallback: preserve readability of any pre-existing cached blob without deleting it automatically
+  const legacyBlob = await getVideoBlob(videoId);
+  if (legacyBlob && legacyBlob.size > 0) {
+    return {
+      available: true,
+      hasFileHandle: Boolean(handle),
+      hasVaultBlob: true,
+      fileSize: legacyBlob.size,
+    };
+  }
+
+  return {
+    available: false,
+    hasFileHandle: Boolean(handle),
+    hasVaultBlob: false,
+  };
+}
+
+/**
+ * Loads a local video file strictly ON DEMAND via getFile() + URL.createObjectURL().
+ * Never writes video bytes into IndexedDB, Cache Storage, or OPFS.
+ */
+export async function acquireVideoObjectUrl(videoId: string): Promise<{
+  url: string;
+  fileSize?: number;
+  fromHandle: boolean;
+  fromLegacyVault: boolean;
+} | null> {
+  const existingUrl = activeVideoUrls.get(videoId);
+  if (existingUrl) {
+    return { url: existingUrl, fromHandle: true, fromLegacyVault: false };
+  }
+
   const handle = await getFileHandle(videoId);
   if (handle) {
     try {
       const perm = (await handle.queryPermission?.({ mode: 'read' })) ?? 'prompt';
       if (perm === 'granted') {
         const file = await handle.getFile();
-        return URL.createObjectURL(file);
+        const url = trackVideoObjectUrl(videoId, file);
+        return { url, fileSize: file.size, fromHandle: true, fromLegacyVault: false };
       }
+      sessionVideoFiles.delete(videoId);
     } catch {
-      // ignore
+      // External SSD unplugged or file missing on disk -> clear any stale session File snapshot
+      sessionVideoFiles.delete(videoId);
+    }
+  } else {
+    // Non-Chromium <input type="file"> session-only fallback (when no FileSystemFileHandle exists)
+    const sessionFile = sessionVideoFiles.get(videoId);
+    if (sessionFile) {
+      const url = trackVideoObjectUrl(videoId, sessionFile);
+      return { url, fileSize: sessionFile.size, fromHandle: false, fromLegacyVault: false };
     }
   }
+
+  // Legacy migration fallback (read-only; never writes new blobs)
+  const legacyBlob = await getVideoBlob(videoId);
+  if (legacyBlob && legacyBlob.size > 0) {
+    const url = trackVideoObjectUrl(videoId, legacyBlob);
+    return { url, fileSize: legacyBlob.size, fromHandle: false, fromLegacyVault: true };
+  }
+
   return null;
 }
 
-// Rehydrate via user-gesture permission prompt if the file was stored as a FileSystemFileHandle
+// Silently rehydrate a single local video URL on demand from an already-permitted FileSystemFileHandle
+// (or pre-existing legacy cached blob for seamless migration). Never writes duplicate blobs.
+export async function rehydrateLocalVideoSilently(videoId: string): Promise<string | null> {
+  const acquired = await acquireVideoObjectUrl(videoId);
+  return acquired?.url ?? null;
+}
+
+// Rehydrate via user-gesture read-only permission prompt on a stored FileSystemFileHandle.
+// NEVER calls saveVideoBlob — zero duplicate video copies in IndexedDB!
 export async function rehydrateLocalVideoWithPermission(videoId: string): Promise<string | null> {
   const silent = await rehydrateLocalVideoSilently(videoId);
   if (silent) return silent;
@@ -224,12 +426,10 @@ export async function rehydrateLocalVideoWithPermission(videoId: string): Promis
     const perm = (await handle.requestPermission?.({ mode: 'read' })) ?? 'denied';
     if (perm === 'granted') {
       const file = await handle.getFile();
-      // Opportunistically cache blob for future instant zero-prompt playback
-      saveVideoBlob(videoId, file).catch(() => {});
-      return URL.createObjectURL(file);
+      return trackVideoObjectUrl(videoId, file);
     }
   } catch {
-    // ignore
+    // External drive disconnected or file moved
   }
   return null;
 }
@@ -330,7 +530,30 @@ export async function listStoredMediaIds(): Promise<{
   }
 }
 
+/**
+ * Safe legacy cache cleanup action (Requirement 12):
+ * Deletes ONLY duplicate cached video blobs from BLOBS_STORE while strictly preserving
+ * all FileSystemFileHandles in FILE_HANDLES_STORE, directory handles, playlists, and study progress.
+ */
+export async function clearCachedVideoBlobsOnly(): Promise<{ clearedCount: number; freedBytes: number }> {
+  const before = await getMediaVaultStats();
+  try {
+    const db = await openMediaDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(BLOBS_STORE, 'readwrite');
+      tx.objectStore(BLOBS_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    return { clearedCount: before.count, freedBytes: before.totalBytes };
+  } catch {
+    return { clearedCount: 0, freedBytes: 0 };
+  }
+}
+
 export async function clearMediaVault(): Promise<void> {
+  releaseUnusedVideoObjectUrls([]);
+  sessionVideoFiles.clear();
   try {
     const db = await openMediaDb();
     await new Promise<void>((resolve, reject) => {

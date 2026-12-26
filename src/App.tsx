@@ -89,17 +89,25 @@ import {
   RelinkPair,
 } from './lib/relink';
 import {
+  acquireVideoObjectUrl,
+  checkLocalVideoAvailabilitySilently,
+  clearCachedVideoBlobsOnly,
   deleteVideoAssets,
-  rehydrateLocalVideoSilently,
+  getSessionVideoFile,
+  registerSessionVideoFile,
   rehydrateLocalVideoWithPermission,
-  saveFileHandle,
-  saveVideoBlob,
+  releaseUnusedVideoObjectUrls,
+  revokeVideoObjectUrl,
+  saveFileHandlesBatch,
+  unregisterSessionVideoFiles,
 } from './lib/mediaVault';
 import { downloadStudyPdf, normalizeImageToJpeg, PdfCaptureItem } from './lib/pdfExport';
 import {
+  formatBytes,
   formatTime,
   generateId,
   isVideoFile,
+  probeFileDurationsPooled,
   probeVideoDurationsPooled,
   sortLocalFilesSmart,
   stripExtension,
@@ -189,10 +197,17 @@ function markToastedJournalEpoch(epoch: number): void {
   }
 }
 
-/** Saves copies one after another. Stops when the browser storage is full. */
-async function saveCopies(pairs: RelinkPair[]): Promise<void> {
+/** Stores lightweight FileSystemFileHandles + volatile session references only (NEVER duplicates video blobs in IndexedDB!). */
+async function saveHandlesOnly(pairs: RelinkPair[]): Promise<void> {
+  const handleEntries: { videoId: string; handle: FileSystemFileHandle }[] = [];
   for (const { videoId, found } of pairs) {
-    if (!(await saveVideoBlob(videoId, found.file, found.file.name))) break;
+    registerSessionVideoFile(videoId, found.file);
+    if (found.handle) {
+      handleEntries.push({ videoId, handle: found.handle });
+    }
+  }
+  if (handleEntries.length > 0) {
+    await saveFileHandlesBatch(handleEntries);
   }
 }
 
@@ -289,7 +304,7 @@ export function App() {
     }, 2800);
   }, []);
 
-  // Hydrate full 100MB+ IndexedDB state, verify any pending restore, and rehydrate local videos from Permanent Media Vault
+  // Hydrate full IndexedDB state, verify any pending restore, and silently reconnect saved folders/handles via queryPermission (0 video duplication!)
   useEffect(() => {
     let active = true;
 
@@ -300,40 +315,79 @@ export function App() {
         );
         if (playlistsWithEphemeral.length === 0) return;
 
-        const restoredUrlMap = new Map<string, string>();
+        const connectedMetaMap = new Map<
+          string,
+          { fileSize?: number; hasFileHandle: boolean; hasVaultBlob: boolean; subs?: VideoItem['subtitleTracks'] }
+        >();
+
         for (const pl of playlistsWithEphemeral) {
-          for (const v of pl.videos) {
-            if (v.sourceType === 'local' && v.isEphemeral) {
-              const url = await rehydrateLocalVideoSilently(v.id);
-              if (!active) return;
-              if (url) restoredUrlMap.set(v.id, url);
-            }
-          }
-          // Fallback: check silent directory handle permission if any video in this folder playlist wasn't in blob vault
-          const stillMissing = pl.videos.some(
-            (v) => v.sourceType === 'local' && v.isEphemeral && !restoredUrlMap.has(v.id)
-          );
-          if (stillMissing && pl.hasPersistentFolder) {
+          // 1. Automatically reconnect saved folders using read-only queryPermission (Requirement 9)
+          if (pl.hasPersistentFolder) {
             const read = await readFolders(await getDirectoryHandles(pl.id), false);
             if (!active) return;
-            const plan = planFolderRelink(
-              pl.videos.map((v) => (restoredUrlMap.has(v.id) ? { ...v, isEphemeral: false } : v)),
-              read.files
-            );
-            // Only files of known lectures are used. New files are ignored at start-up.
-            plan.links.forEach((l) => restoredUrlMap.set(l.videoId, URL.createObjectURL(l.found.file)));
-            void saveCopies(plan.links);
+            if (read.files.length > 0) {
+              const plan = planFolderRelink(pl.videos, read.files);
+              // Only files of known lectures are used. New files are ignored at start-up.
+              await saveHandlesOnly(plan.links);
+              if (!active) return;
+              for (const l of plan.links) {
+                const subKey = `${normalizeFolder(l.found.folder ?? '')}::${normalizeTitle(
+                  stripExtension(l.found.file.name)
+                )}`;
+                connectedMetaMap.set(l.videoId, {
+                  fileSize: l.found.file.size,
+                  hasFileHandle: Boolean(l.found.handle),
+                  hasVaultBlob: false,
+                  subs: read.subtitles.get(subKey),
+                });
+              }
+            }
+          }
+
+          // 2. Check individual stored FileSystemFileHandles (or legacy pre-existing cached blobs) without creating 100s of object URLs
+          for (const v of pl.videos) {
+            if (v.sourceType === 'local' && v.isEphemeral && !connectedMetaMap.has(v.id)) {
+              const avail = await checkLocalVideoAvailabilitySilently(v.id);
+              if (!active) return;
+              if (avail.available) {
+                connectedMetaMap.set(v.id, {
+                  fileSize: avail.fileSize ?? v.fileSize,
+                  hasFileHandle: avail.hasFileHandle,
+                  hasVaultBlob: avail.hasVaultBlob,
+                });
+              }
+            }
           }
         }
 
-        if (restoredUrlMap.size > 0 && active) {
+        if (connectedMetaMap.size > 0 && active) {
+          // Allocate on-demand object URL ONLY for the currently active video!
+          const activeId = targetState.activeVideoId;
+          const activeAcquired = connectedMetaMap.has(activeId)
+            ? await acquireVideoObjectUrl(activeId)
+            : null;
+          if (!active) return;
+          releaseUnusedVideoObjectUrls(activeAcquired ? [activeId] : []);
+
           setState((prev) => ({
             ...prev,
             playlists: prev.playlists.map((pl) => ({
               ...pl,
               videos: pl.videos.map((v) => {
-                const freshUrl = restoredUrlMap.get(v.id);
-                return freshUrl ? { ...v, src: freshUrl, isEphemeral: false, hasVaultBlob: true } : v;
+                const meta = connectedMetaMap.get(v.id);
+                if (!meta) return v;
+                const addSubs = v.subtitleTracks.length === 0 && Boolean(meta.subs && meta.subs.length > 0);
+                return {
+                  ...v,
+                  src: v.id === activeId && activeAcquired ? activeAcquired.url : '',
+                  fileSize: meta.fileSize ?? v.fileSize,
+                  isEphemeral: v.id === activeId && !activeAcquired ? true : false,
+                  hasFileHandle: meta.hasFileHandle || Boolean(v.hasFileHandle),
+                  hasVaultBlob: meta.hasVaultBlob,
+                  ...(addSubs && meta.subs
+                    ? { subtitleTracks: meta.subs, activeSubtitleId: v.activeSubtitleId ?? meta.subs[0].id }
+                    : {}),
+                };
               }),
             })),
           }));
@@ -1087,24 +1141,41 @@ export function App() {
     []
   );
 
-  // Probe durations asynchronously with concurrency limit (3 decoders max) so large folders never exhaust RAM
+  // Probe durations asynchronously with concurrency limit (3 decoders max) and immediate temporary object URL revocation!
   const probeAndPatchDurations = useCallback((videos: VideoItem[]) => {
-    const candidates = videos.filter((v) => v.sourceType === 'local' && v.duration <= 0 && Boolean(v.src));
-    if (candidates.length === 0) return;
-    probeVideoDurationsPooled(
-      candidates.map((v) => ({ id: v.id, src: v.src })),
-      (vidId, dur) => {
-        if (dur <= 0) return;
-        setState((prev) => ({
-          ...prev,
-          playlists: prev.playlists.map((pl) => ({
-            ...pl,
-            videos: pl.videos.map((v) => (v.id === vidId && v.duration <= 0 ? { ...v, duration: dur } : v)),
-          })),
-        }));
-      },
-      3
-    ).catch(() => {});
+    const fileCandidates: { id: string; file: File }[] = [];
+    const handleBackedIds: string[] = [];
+    const srcCandidates: { id: string; src: string }[] = [];
+    for (const v of videos) {
+      if (v.sourceType !== 'local' || v.duration > 0) continue;
+      const sessionFile = getSessionVideoFile(v.id);
+      if (sessionFile) {
+        fileCandidates.push({ id: v.id, file: sessionFile });
+        if (v.hasFileHandle) handleBackedIds.push(v.id);
+      } else if (v.src) {
+        srcCandidates.push({ id: v.id, src: v.src });
+      }
+    }
+    const patchDuration = (vidId: string, dur: number) => {
+      if (dur <= 0) return;
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) => ({
+          ...pl,
+          videos: pl.videos.map((v) => (v.id === vidId && v.duration <= 0 ? { ...v, duration: dur } : v)),
+        })),
+      }));
+    };
+    if (fileCandidates.length > 0) {
+      probeFileDurationsPooled(fileCandidates, patchDuration, 3)
+        .catch(() => {})
+        .finally(() => {
+          if (handleBackedIds.length > 0) unregisterSessionVideoFiles(handleBackedIds);
+        });
+    }
+    if (srcCandidates.length > 0) {
+      probeVideoDurationsPooled(srcCandidates, patchDuration, 3).catch(() => {});
+    }
   }, []);
 
   const handleImportPersistentFolder = useCallback(
@@ -1161,7 +1232,7 @@ export function App() {
     [probeAndPatchDurations]
   );
 
-  /** Connects files to lectures that are still missing. Never adds, removes or moves a lecture. */
+  /** Connects files to lectures that are still missing (handle-only, on-demand object URL for active lecture!). */
   const applyLinks = useCallback((playlistId: string, pairs: RelinkPair[], read?: FolderRead): number => {
     const playlist = stateRef.current.playlists.find((p) => p.id === playlistId);
     const missing = new Set(
@@ -1169,15 +1240,24 @@ export function App() {
     );
     const useful = pairs.filter((l) => missing.has(l.videoId));
     if (useful.length === 0) return 0;
+
+    void saveHandlesOnly(useful);
+
+    const activeId = stateRef.current.activeVideoId;
     const byId = new Map(
       useful.map((l) => {
         const key = `${normalizeFolder(l.found.folder ?? '')}::${normalizeTitle(stripExtension(l.found.file.name))}`;
         return [
           l.videoId,
-          { url: URL.createObjectURL(l.found.file), size: l.found.file.size, subs: read?.subtitles.get(key) ?? [] },
+          {
+            size: l.found.file.size,
+            hasHandle: Boolean(l.found.handle),
+            subs: read?.subtitles.get(key) ?? [],
+          },
         ] as const;
       })
     );
+
     setState((prev) => ({
       ...prev,
       playlists: prev.playlists.map((pl) =>
@@ -1191,10 +1271,11 @@ export function App() {
                 const addSubs = v.subtitleTracks.length === 0 && hit.subs.length > 0;
                 return {
                   ...v,
-                  src: hit.url,
+                  src: v.id === activeId ? v.src : '',
                   fileSize: hit.size,
                   isEphemeral: false,
-                  hasVaultBlob: true,
+                  hasVaultBlob: Boolean(v.hasVaultBlob),
+                  hasFileHandle: hit.hasHandle || Boolean(v.hasFileHandle),
                   ...(addSubs
                     ? { subtitleTracks: hit.subs, activeSubtitleId: v.activeSubtitleId ?? hit.subs[0].id }
                     : {}),
@@ -1203,12 +1284,7 @@ export function App() {
             }
       ),
     }));
-    void saveCopies(useful);
-    probeAndPatchDurations(
-      (playlist?.videos ?? [])
-        .filter((v) => byId.has(v.id))
-        .map((v) => ({ ...v, src: byId.get(v.id)!.url }))
-    );
+    probeAndPatchDurations((playlist?.videos ?? []).filter((v) => byId.has(v.id)));
     return useful.length;
   }, [probeAndPatchDurations]);
 
@@ -1282,7 +1358,7 @@ export function App() {
           title,
           folder: f.folder ?? 'Local Imports',
           sourceType: 'local',
-          src: URL.createObjectURL(f.file),
+          src: '',
           duration: 0,
           lastPosition: 0,
           completed: false,
@@ -1293,17 +1369,18 @@ export function App() {
           addedAt: now,
           fileSize: f.file.size,
           isEphemeral: false,
-          hasVaultBlob: true,
+          hasVaultBlob: false,
+          hasFileHandle: Boolean(f.handle),
         };
         return { video, found: f };
       });
+      void saveHandlesOnly(added.map((a) => ({ videoId: a.video.id, found: a.found })));
       setState((prev) => ({
         ...prev,
         playlists: prev.playlists.map((pl) =>
           pl.id === playlistId ? { ...pl, videos: [...pl.videos, ...added.map((a) => a.video)] } : pl
         ),
       }));
-      void saveCopies(added.map((a) => ({ videoId: a.video.id, found: a.found })));
       probeAndPatchDurations(added.map((a) => a.video));
       notify(`Added ${added.length} new lecture${added.length === 1 ? '' : 's'} at the end.`, 'success');
     },
@@ -1362,22 +1439,174 @@ export function App() {
     async (videoId: string) => {
       const url = await rehydrateLocalVideoWithPermission(videoId);
       if (!url) {
-        notify('Could not unlock saved file handle — please import the file once to save it permanently.', 'info');
+        notify('Could not reconnect saved file handle — check if the drive is connected or choose the folder.', 'info');
+        return;
+      }
+      releaseUnusedVideoObjectUrls([videoId]);
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) => ({
+          ...pl,
+          videos: pl.videos.map((v) =>
+            v.id === videoId
+              ? { ...v, src: url, isEphemeral: false, hasFileHandle: true }
+              : v.sourceType === 'local' && v.src
+              ? { ...v, src: '' }
+              : v
+          ),
+        })),
+      }));
+      notify('Local video reconnected for direct playback (0 B duplicated)!', 'success');
+    },
+    [notify]
+  );
+
+  // Gracefully handles external SSD unplugging, moved files, or mid-session revoked permissions (Requirement 14)
+  const handleLocalMediaDisconnected = useCallback(
+    async (videoId: string) => {
+      revokeVideoObjectUrl(videoId);
+      unregisterSessionVideoFiles([videoId]);
+      const retry = await acquireVideoObjectUrl(videoId);
+      if (retry) {
+        setState((prev) => ({
+          ...prev,
+          playlists: prev.playlists.map((pl) => ({
+            ...pl,
+            videos: pl.videos.map((v) => (v.id === videoId ? { ...v, src: retry.url, isEphemeral: false } : v)),
+          })),
+        }));
         return;
       }
       setState((prev) => ({
         ...prev,
         playlists: prev.playlists.map((pl) => ({
           ...pl,
-          videos: pl.videos.map((v) =>
-            v.id === videoId ? { ...v, src: url, isEphemeral: false, hasVaultBlob: true } : v
-          ),
+          videos: pl.videos.map((v) => (v.id === videoId ? { ...v, src: '', isEphemeral: true } : v)),
         })),
       }));
-      notify('Local video unlocked and saved permanently!', 'success');
+      notify('Video folder or external drive disconnected. Reconnect when ready — your progress is safe.', 'info');
     },
     [notify]
   );
+
+  // Safe legacy cache cleanup action: deletes ONLY duplicate cached blobs while preserving all handles & study progress (Requirement 12)
+  const handleClearCachedVideos = useCallback(async () => {
+    const { clearedCount, freedBytes } = await clearCachedVideoBlobsOnly();
+    setState((prev) => ({
+      ...prev,
+      playlists: prev.playlists.map((pl) => ({
+        ...pl,
+        videos: pl.videos.map((v) => {
+          if (v.sourceType !== 'local' || !v.hasVaultBlob) return v;
+          const stillHasSource = Boolean(v.hasFileHandle || pl.hasPersistentFolder || getSessionVideoFile(v.id));
+          if (!stillHasSource) {
+            revokeVideoObjectUrl(v.id);
+          }
+          return {
+            ...v,
+            hasVaultBlob: false,
+            ...(stillHasSource ? {} : { src: '', isEphemeral: true }),
+          };
+        }),
+      })),
+    }));
+    notify(
+      clearedCount > 0
+        ? `Freed ${formatBytes(freedBytes) || '0 B'} of cached video copies (${clearedCount} ${
+            clearedCount === 1 ? 'file' : 'files'
+          }). All handles & progress preserved!`
+        : 'No duplicate cached video copies found — Direct Folder Playback uses 0 B!',
+      'success'
+    );
+  }, [notify]);
+
+  // On-Demand Local Video Object URL Loader + Safe Unused Object URL Revocation (Requirement 8)
+  useEffect(() => {
+    if (!isHydrated) return;
+    let cancelled = false;
+    const currentVid = activeVideo;
+
+    if (!currentVid || currentVid.sourceType !== 'local') {
+      releaseUnusedVideoObjectUrls([]);
+      setState((prev) => {
+        const hasAnyLocalSrc = prev.playlists.some((pl) =>
+          pl.videos.some((v) => v.sourceType === 'local' && Boolean(v.src))
+        );
+        if (!hasAnyLocalSrc) return prev;
+        return {
+          ...prev,
+          playlists: prev.playlists.map((pl) => ({
+            ...pl,
+            videos: pl.videos.map((v) => (v.sourceType === 'local' && v.src ? { ...v, src: '' } : v)),
+          })),
+        };
+      });
+      return;
+    }
+
+    releaseUnusedVideoObjectUrls([currentVid.id]);
+
+    if (currentVid.isEphemeral) {
+      return;
+    }
+
+    if (currentVid.src) {
+      setState((prev) => {
+        const hasInactiveLocalSrc = prev.playlists.some((pl) =>
+          pl.videos.some((v) => v.sourceType === 'local' && v.id !== currentVid.id && Boolean(v.src))
+        );
+        if (!hasInactiveLocalSrc) return prev;
+        return {
+          ...prev,
+          playlists: prev.playlists.map((pl) => ({
+            ...pl,
+            videos: pl.videos.map((v) =>
+              v.sourceType === 'local' && v.id !== currentVid.id && v.src ? { ...v, src: '' } : v
+            ),
+          })),
+        };
+      });
+      return;
+    }
+
+    void acquireVideoObjectUrl(currentVid.id).then((acquired) => {
+      if (cancelled) return;
+      if (acquired) {
+        releaseUnusedVideoObjectUrls([currentVid.id]);
+        setState((prev) => ({
+          ...prev,
+          playlists: prev.playlists.map((pl) => ({
+            ...pl,
+            videos: pl.videos.map((v) => {
+              if (v.id === currentVid.id) {
+                return {
+                  ...v,
+                  src: acquired.url,
+                  isEphemeral: false,
+                  fileSize: acquired.fileSize ?? v.fileSize,
+                };
+              }
+              return v.sourceType === 'local' && v.src ? { ...v, src: '' } : v;
+            }),
+          })),
+        }));
+      } else {
+        setState((prev) => ({
+          ...prev,
+          playlists: prev.playlists.map((pl) => ({
+            ...pl,
+            videos: pl.videos.map((v) =>
+              v.id === currentVid.id ? { ...v, src: '', isEphemeral: true } : v
+            ),
+          })),
+        }));
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isHydrated, activeVideo?.id, activeVideo?.sourceType, activeVideo?.isEphemeral, activeVideo?.src]);
 
   const handleQueuePdfCaptures = useCallback(
     (items: Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>[]) => {
@@ -1591,6 +1820,8 @@ export function App() {
 
   const handleUndoTimeOver = useCallback(() => {
     removedLecturesRef.current.forEach((r) => {
+      revokeVideoObjectUrl(r.video.id);
+      unregisterSessionVideoFiles([r.video.id]);
       if (r.video.src.startsWith('blob:')) URL.revokeObjectURL(r.video.src);
     });
     setRemovedLectures([]);
@@ -1659,10 +1890,9 @@ export function App() {
         videoFiles.map((file) => ({ file, folder: folderOf(file) })),
         stateRef.current.activeVideoId
       );
-      const relinkMap = new Map<string, { url: string; file: File; handle?: FileSystemFileHandle }>();
+      const relinkMap = new Map<string, { file: File; handle?: FileSystemFileHandle }>();
       picked.links.forEach((l) =>
         relinkMap.set(l.videoId, {
-          url: URL.createObjectURL(l.found.file),
           file: l.found.file,
           handle: fileHandles?.get(l.found.file),
         })
@@ -1678,14 +1908,13 @@ export function App() {
         const folder = knownFolder ?? 'Local Imports';
         const base = stripExtension(file.name);
         const handle = fileHandles?.get(file);
-        const objectUrl = URL.createObjectURL(file);
 
         const vid: VideoItem = {
           id: generateId('vid'),
           title: base,
           folder,
           sourceType: 'local',
-          src: objectUrl,
+          src: '',
           duration: 0,
           lastPosition: 0,
           completed: false,
@@ -1695,7 +1924,7 @@ export function App() {
           addedAt: now,
           fileSize: file.size,
           isEphemeral: false,
-          hasVaultBlob: true,
+          hasVaultBlob: false,
           hasFileHandle: Boolean(handle),
         };
         brandNewEntries.push({ video: vid, file, handle });
@@ -1703,18 +1932,19 @@ export function App() {
 
       const newVideos = brandNewEntries.map((x) => x.video);
 
-      // Persist all local files & handles in background into Permanent Media Vault (zero future re-linking!)
-      Promise.resolve().then(async () => {
-        for (const [vidId, entry] of relinkMap.entries()) {
-          if (entry.handle) await saveFileHandle(vidId, entry.handle);
-          await saveVideoBlob(vidId, entry.file, entry.file.name);
-        }
-        for (const entry of brandNewEntries) {
-          if (entry.handle) await saveFileHandle(entry.video.id, entry.handle);
-          const ok = await saveVideoBlob(entry.video.id, entry.file, entry.file.name);
-          if (!ok && !entry.handle) break;
-        }
-      });
+      // Store ONLY lightweight FileSystemFileHandles in IndexedDB (or volatile session File references when handles are unavailable)
+      const handleBatch: { videoId: string; handle: FileSystemFileHandle }[] = [];
+      for (const [vidId, entry] of relinkMap.entries()) {
+        if (entry.handle) handleBatch.push({ videoId: vidId, handle: entry.handle });
+        else registerSessionVideoFile(vidId, entry.file);
+      }
+      for (const entry of brandNewEntries) {
+        if (entry.handle) handleBatch.push({ videoId: entry.video.id, handle: entry.handle });
+        else registerSessionVideoFile(entry.video.id, entry.file);
+      }
+      if (handleBatch.length > 0) {
+        void saveFileHandlesBatch(handleBatch);
+      }
 
       setState((prev) => {
         const shouldCreateNew =
@@ -1746,11 +1976,11 @@ export function App() {
             if (!relinked) return v;
             return {
               ...v,
-              src: relinked.url,
+              src: '',
               fileSize: relinked.file.size,
               isEphemeral: false,
-              hasVaultBlob: true,
-              hasFileHandle: Boolean(relinked.handle) || v.hasFileHandle,
+              hasVaultBlob: Boolean(v.hasVaultBlob),
+              hasFileHandle: Boolean(relinked.handle) || Boolean(v.hasFileHandle),
             };
           });
           const merged = [...updatedExisting, ...newVideos];
@@ -1770,11 +2000,12 @@ export function App() {
         };
       });
 
-      probeAndPatchDurations(newVideos);
+      const relinkedVideosForProbe = (targetExistingPl?.videos ?? []).filter((v) => relinkMap.has(v.id));
+      probeAndPatchDurations([...relinkedVideosForProbe, ...newVideos]);
       notify(
         relinkMap.size > 0 && newVideos.length === 0
-          ? `Reconnected & permanently vaulted ${relinkMap.size} local video${relinkMap.size === 1 ? '' : 's'}!`
-          : `Saved ${newVideos.length + relinkMap.size} video${newVideos.length + relinkMap.size === 1 ? '' : 's'} into Permanent Local Vault!`,
+          ? `Reconnected ${relinkMap.size} local video${relinkMap.size === 1 ? '' : 's'} for direct playback (0 B duplicated)!`
+          : `Linked ${newVideos.length + relinkMap.size} local video${newVideos.length + relinkMap.size === 1 ? '' : 's'} for direct playback (0 B duplicated)!`,
         'success'
       );
       if (picked.unclear.length > 0) notify(unclearText, 'info');
@@ -2186,6 +2417,7 @@ export function App() {
             onChooseFolder={() => reconnect(activePlaylist.id, 'choose')}
             reconnectBusy={reconnectBusy}
             onUnlockLocalFile={handleUnlockLocalFile}
+            onLocalMediaDisconnected={handleLocalMediaDisconnected}
             onExpandFromMini={() => navigateView('player')}
             onCloseMini={() => {
               playerControllerRef.current?.pause();
@@ -2296,6 +2528,7 @@ export function App() {
             onChangeDailyGoal={(mins) => updateSettings((prev) => ({ ...prev, dailyGoalMinutes: mins }))}
             onClearBookmarks={() => setState((prev) => ({ ...prev, bookmarks: [], pdfQueue: [] }))}
             onClearWatchHistory={() => setState((prev) => ({ ...prev, dailyStats: {} }))}
+            onClearCachedVideos={handleClearCachedVideos}
             onLoadSampleHistory={() => {
               setState((prev) => ({ ...prev, dailyStats: buildSampleDailyStats() }));
               notify('Loaded 45-day sample study history', 'info');

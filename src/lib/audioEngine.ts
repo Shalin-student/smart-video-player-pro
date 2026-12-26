@@ -42,6 +42,14 @@ export class VideoAudioEngine {
       }
 
       if (this.connectedEl !== video) {
+        try {
+          this.source?.disconnect();
+          this.filters.forEach((f) => f.disconnect());
+          this.gainNode?.disconnect();
+          this.analyser?.disconnect();
+        } catch {
+          // ignore disconnect cleanup
+        }
         this.source = this.ctx.createMediaElementSource(video);
         this.connectedEl = video;
 
@@ -59,7 +67,11 @@ export class VideoAudioEngine {
 
         this.analyser = this.ctx.createAnalyser();
         this.analyser.fftSize = 2048;
-        this.analyser.smoothingTimeConstant = 0.72;
+        this.analyser.smoothingTimeConstant = 0.65;
+        // Calibrate dB range for real-world lecture speech (-72 dB room floor .. -16 dB peaks)
+        // so quiet pauses don't register as 55%+ speech energy!
+        this.analyser.minDecibels = -72;
+        this.analyser.maxDecibels = -16;
         this.freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
         this.prevFreqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
         this.timeData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
@@ -146,14 +158,21 @@ export class VideoAudioEngine {
     this.prevFreqData.set(this.freqData);
 
     const speechCount = Math.max(1, highBin - lowBin + 1);
-    const speechEnergy = speechSum / speechCount;
-    const spectralFlux = fluxSum / speechCount;
+    const rawSpeechBand = speechSum / speechCount;
+    // Gate FFT speech band by true linear time-domain RMS so background room noise never saturates speechEnergy
+    const rmsGate = Math.min(1, rms * 14);
+    const speechEnergy = rawSpeechBand * rmsGate;
+    const spectralFlux = (fluxSum / speechCount) * Math.max(0.2, rmsGate);
     const bassEnergy = bassSum / Math.max(1, bassEnd - 1);
 
     // Music tends to have steady low-end bass + sustained harmonic energy with lower transient speech flux
-    const isMusicLike = rms > 0.03 && bassEnergy > 0.28 && spectralFlux < 0.065;
+    const isMusicLike = rms > 0.03 && bassEnergy > 0.34 && spectralFlux < 0.055;
 
     return { rms, speechEnergy, spectralFlux, isMusicLike };
+  }
+
+  public isRunning(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running');
   }
 
   public getSpectrumBars(count = 16): number[] {
