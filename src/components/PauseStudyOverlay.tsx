@@ -2109,30 +2109,6 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
             </div>
             <span className="pause-ribbon-group-lbl">History</span>
           </div>
-
-          <div className="pause-ribbon-sep" />
-
-          {/* Export Combined Study PDF Button — Placed in the open slot right of Colors & History (Image 3)! */}
-          <button
-            type="button"
-            className={`pause-ribbon-pdf-btn ${session.queuedCount > 0 || session.hasUnsavedWork() ? 'has-items' : ''}`}
-            disabled={session.queuedCount === 0 && !session.hasUnsavedWork()}
-            onClick={session.handleExportCombinedNow}
-            title={
-              session.queuedCount > 0 || session.hasUnsavedWork()
-                ? `Download 1 Combined Study PDF (${session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)} pages)`
-                : 'Add edits, notes, or screenshots to export Study PDF'
-            }
-            aria-label="Export Study PDF"
-          >
-            <FileDown size={15} />
-            <span>
-              PDF
-              {session.queuedCount > 0 || session.hasUnsavedWork()
-                ? ` (${session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)})`
-                : ''}
-            </span>
-          </button>
         </div>
 
         {/* === VERTICAL DIVIDER === */}
@@ -2151,7 +2127,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
                 aria-label="Text font size"
                 title="Font Size"
               >
-                {[14, 16, 18, 22, 26, 32, 40, 48].map((sz) => (
+                {[14, 16, 18, 22, 26, 30, 32, 40, 48].map((sz) => (
                   <option key={sz} value={sz}>
                     {sz}
                   </option>
@@ -2272,6 +2248,28 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
             aria-label="Toggle Calculator"
           >
             <Calculator size={15} />
+          </button>
+
+          {/* Export Combined Study PDF Button — Placed right beside Calculator in the studio utilities group! */}
+          <button
+            type="button"
+            className={`pause-ribbon-pdf-btn ${session.queuedCount > 0 || session.hasUnsavedWork() ? 'has-items' : ''}`}
+            disabled={session.queuedCount === 0 && !session.hasUnsavedWork()}
+            onClick={session.handleExportCombinedNow}
+            title={
+              session.queuedCount > 0 || session.hasUnsavedWork()
+                ? `Download 1 Combined Study PDF (${session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)} pages)`
+                : 'Add edits, notes, or screenshots to export Study PDF'
+            }
+            aria-label="Export Study PDF"
+          >
+            <FileDown size={15} />
+            <span>
+              PDF
+              {session.queuedCount > 0 || session.hasUnsavedWork()
+                ? ` (${session.queuedCount + (session.hasUnsavedWork() ? Math.max(1, session.captures.length) : 0)})`
+                : ''}
+            </span>
           </button>
         </div>
       </div>
