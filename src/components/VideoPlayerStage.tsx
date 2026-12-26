@@ -3295,9 +3295,25 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           {/* Center Interactive Vector Paint & Text Selection Canvas (Pixel-Locked to Rendered Video Frame!) */}
           {showPauseStudio && video && <PausePaintLayer session={pauseSession} frameRect={videoFrameRect} />}
 
-          {/* PRO MS PAINT-STYLE TOP RIBBON BAR (Single-Row with Inline Text Formatting + Screenshot/Crop/Note/Calc) */}
+          {/* PRO MS PAINT-STYLE TOP RIBBON BAR (Paint Tools + Studio Sidebar Icons + Capture/Calc + PDF) */}
           {isFullscreen && video && !video.isEphemeral && !miniMode && (
-            <PauseTopStudioRibbon session={pauseSession} open={showPauseStudio} />
+            <PauseTopStudioRibbon
+              session={pauseSession}
+              open={showPauseStudio}
+              notesCount={activeVideoTotalNotes}
+              timerRunning={studyTimer.running}
+              studioOpen={leftStudioOpen}
+              studioTab={leftStudioTab === 'fx' ? 'filters' : leftStudioTab}
+              onToggleStudioTab={(tab) => {
+                const mapped: InspectorTab = tab === 'filters' ? 'fx' : tab;
+                if (leftStudioOpen && leftStudioTab === mapped) {
+                  setLeftStudioOpen(false);
+                } else {
+                  setLeftStudioTab(mapped);
+                  setLeftStudioOpen(true);
+                }
+              }}
+            />
           )}
 
           {/* Instant 'B' Large Bookmark Note Overlay (Click outside on video / Ctrl+Enter / Esc to save to Studio Tools & Resume!) */}
@@ -3730,25 +3746,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   </span>
                 </div>
 
-                {/* Bottom-Center Studio Dock in Fullscreen Pause Studio (Bookmarks, Studio FX, Timer + Save / PDF!) */}
-                {showPauseStudio && video && (
-                  <PauseBottomStudioBar
-                    session={pauseSession}
-                    notesCount={activeVideoTotalNotes}
-                    timerRunning={studyTimer.running}
-                    studioOpen={leftStudioOpen}
-                    studioTab={leftStudioTab === 'fx' ? 'filters' : leftStudioTab}
-                    onToggleStudioTab={(tab) => {
-                      const mapped: InspectorTab = tab === 'filters' ? 'fx' : tab;
-                      if (leftStudioOpen && leftStudioTab === mapped) {
-                        setLeftStudioOpen(false);
-                      } else {
-                        setLeftStudioTab(mapped);
-                        setLeftStudioOpen(true);
-                      }
-                    }}
-                  />
-                )}
+                {/* Bottom-Center Text Formatting Dock in Fullscreen Pause Studio (ONLY appears when Text is active!) */}
+                {showPauseStudio && video && <PauseBottomStudioBar session={pauseSession} />}
 
                 {/* Right cluster: Closed Captions (CC) + Bookmarks + Snapshot + Loop + Settings + PiP + Theater + Fullscreen */}
                 <div className="controls-group yt-controls-right yt-icon-nest">

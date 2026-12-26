@@ -1733,16 +1733,24 @@ const SHAPE_GALLERY: { id: ShapeKind; label: string; icon: React.ComponentType<{
 export interface PauseTopStudioRibbonProps {
   session: PauseStudySession;
   open: boolean;
+  notesCount: number;
+  timerRunning: boolean;
+  studioOpen: boolean;
+  studioTab: 'bookmarks' | 'filters' | 'timer';
+  onToggleStudioTab: (tab: 'bookmarks' | 'filters' | 'timer') => void;
 }
 
-export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ session, open }) => {
+export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
+  session,
+  open,
+  notesCount,
+  timerRunning,
+  studioOpen,
+  studioTab,
+  onToggleStudioTab,
+}) => {
   const [showBrushesMenu, setShowBrushesMenu] = useState(false);
   const [showShapesMore, setShowShapesMore] = useState(false);
-
-  const showTextControls =
-    session.tool === 'text' ||
-    Boolean(session.editingText) ||
-    session.selectedAction?.kind === 'text';
 
   useEffect(() => {
     if (!open) {
@@ -2116,8 +2124,53 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
         {/* === VERTICAL DIVIDER === */}
         <div className="pause-ribbon-major-split" />
 
-        {/* === TOP-RIGHT SECTION: Screenshot, Area Crop, Write Note, Calculator + PDF === */}
+        {/* === TOP-RIGHT SECTION: Studio Sidebar Icons (Notes, FX/EQ, Timer, Save) | Screenshot, Crop, Note, Calc | PDF === */}
         <div className="pause-ribbon-studio-side">
+          <div className="pause-ribbon-sidebar-icons" role="group" aria-label="Studio Sidebar & Save">
+            <button
+              type="button"
+              className={`pause-ribbon-studio-btn ${studioOpen && studioTab === 'bookmarks' ? 'accent' : ''}`}
+              onClick={() => onToggleStudioTab('bookmarks')}
+              title={`Notes & Bookmarks${notesCount > 0 ? ` (${notesCount})` : ''}`}
+              aria-label="Notes and Bookmarks"
+            >
+              <BookmarkIcon size={15} />
+              {notesCount > 0 && <span className="pause-top-badge">{notesCount}</span>}
+            </button>
+            <button
+              type="button"
+              className={`pause-ribbon-studio-btn ${studioOpen && studioTab === 'filters' ? 'accent' : ''}`}
+              onClick={() => onToggleStudioTab('filters')}
+              title="Studio FX & Audio EQ"
+              aria-label="Video Filters and Audio EQ"
+            >
+              <Sliders size={15} />
+            </button>
+            <button
+              type="button"
+              className={`pause-ribbon-studio-btn ${studioOpen && studioTab === 'timer' ? 'accent' : ''}`}
+              onClick={() => onToggleStudioTab('timer')}
+              title="Study Timer"
+              aria-label="Study Timer"
+            >
+              <Timer size={15} />
+              {timerRunning && <span className="pause-ribbon-live-dot" />}
+            </button>
+            {session.hasUnsavedWork() && (
+              <button
+                type="button"
+                className="pause-ribbon-save-icon-btn"
+                onClick={session.handleSaveToQueueAndResume}
+                title="Save screenshot & notes to PDF Queue and Resume"
+                aria-label="Save to PDF Queue"
+              >
+                <Check size={15} strokeWidth={2.8} />
+              </button>
+            )}
+          </div>
+
+          <div className="pause-ribbon-sep" />
+
           <button
             type="button"
             className="pause-ribbon-studio-btn"
@@ -2158,7 +2211,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
             <Calculator size={15} />
           </button>
 
-          {/* Export Combined Study PDF Button — Cleanly docked beside Calculator, never overlaps! */}
+          {/* Export Combined Study PDF Button — Cleanly docked at top-right! */}
           <button
             type="button"
             className={`pause-ribbon-pdf-btn ${session.queuedCount > 0 || session.hasUnsavedWork() ? 'has-items' : ''}`}
@@ -2181,98 +2234,6 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
           </button>
         </div>
       </div>
-
-      {/* Dedicated Sleek Text Formatting Sub-Pill (Only visible while Text Box is open/selected — ZERO ribbon collision!) */}
-      {open && showTextControls && (
-        <div className="pause-text-subbar" role="group" aria-label="Text Formatting Bar">
-          <select
-            className="pause-text-size-select"
-            value={session.textFormat.fontSize}
-            onChange={(e) => session.updateTextFormat({ fontSize: Number(e.target.value) })}
-            aria-label="Text font size"
-            title="Font Size"
-          >
-            {[14, 16, 18, 22, 26, 30, 32, 40, 48].map((sz) => (
-              <option key={sz} value={sz}>
-                {sz}px
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className={`pause-fmt-btn ${session.textFormat.bold ? 'active' : ''}`}
-            onClick={() => session.updateTextFormat({ bold: !session.textFormat.bold })}
-            title="Bold"
-            aria-label="Bold"
-          >
-            <Bold size={13} />
-          </button>
-          <button
-            type="button"
-            className={`pause-fmt-btn ${session.textFormat.italic ? 'active' : ''}`}
-            onClick={() => session.updateTextFormat({ italic: !session.textFormat.italic })}
-            title="Italic"
-            aria-label="Italic"
-          >
-            <Italic size={13} />
-          </button>
-          <button
-            type="button"
-            className={`pause-fmt-btn ${session.textFormat.underline ? 'active' : ''}`}
-            onClick={() => session.updateTextFormat({ underline: !session.textFormat.underline })}
-            title="Underline"
-            aria-label="Underline"
-          >
-            <Underline size={13} />
-          </button>
-          <button
-            type="button"
-            className={`pause-fmt-btn ${session.textFormat.strikethrough ? 'active' : ''}`}
-            onClick={() =>
-              session.updateTextFormat({ strikethrough: !session.textFormat.strikethrough })
-            }
-            title="Strikethrough"
-            aria-label="Strikethrough"
-          >
-            <Strikethrough size={13} />
-          </button>
-          <button
-            type="button"
-            className={`pause-fmt-btn ${session.textFormat.align === 'left' ? 'active' : ''}`}
-            onClick={() => session.updateTextFormat({ align: 'left' })}
-            title="Align Left"
-            aria-label="Align Left"
-          >
-            <AlignLeft size={13} />
-          </button>
-          <button
-            type="button"
-            className={`pause-fmt-btn ${session.textFormat.align === 'center' ? 'active' : ''}`}
-            onClick={() => session.updateTextFormat({ align: 'center' })}
-            title="Align Center"
-            aria-label="Align Center"
-          >
-            <AlignCenter size={13} />
-          </button>
-          <button
-            type="button"
-            className={`pause-fmt-btn ${session.textFormat.align === 'right' ? 'active' : ''}`}
-            onClick={() => session.updateTextFormat({ align: 'right' })}
-            title="Align Right"
-            aria-label="Align Right"
-          >
-            <AlignRight size={13} />
-          </button>
-          <label className="pause-bgfill-check" title="Toggle text background fill">
-            <input
-              type="checkbox"
-              checked={session.textFormat.bgFill}
-              onChange={(e) => session.updateTextFormat({ bgFill: e.target.checked })}
-            />
-            <span>Fill</span>
-          </label>
-        </div>
-      )}
 
       {/* On-Demand Top-Right Floating Write Note & Calculator Popovers */}
       {open && session.showNoteBox && (
@@ -2394,77 +2355,116 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
 };
 
 // ============================================================================
-// 3. BOTTOM-CENTER PAUSE STUDIO DOCK (Exact Red Arrow Target on Image 1!)
-//    Holds the 3 Split-Screen Studio Buttons (Bookmarks, Filters/EQ, Timer) + Save + PDF (N)
+// 3. BOTTOM-CENTER TEXT FORMATTING DOCK (Renders cleanly in bottom-center ONLY
+//    when Text tool / Text Box / Text element is active — zero top clutter!)
 // ============================================================================
 export interface PauseBottomStudioBarProps {
   session: PauseStudySession;
-  notesCount: number;
-  timerRunning: boolean;
-  studioOpen: boolean;
-  studioTab: 'bookmarks' | 'filters' | 'timer';
-  onToggleStudioTab: (tab: 'bookmarks' | 'filters' | 'timer') => void;
 }
 
-export const PauseBottomStudioBar: React.FC<PauseBottomStudioBarProps> = ({
-  session,
-  notesCount,
-  timerRunning,
-  studioOpen,
-  studioTab,
-  onToggleStudioTab,
-}) => {
+export const PauseBottomStudioBar: React.FC<PauseBottomStudioBarProps> = ({ session }) => {
+  const showTextControls =
+    session.tool === 'text' ||
+    Boolean(session.editingText) ||
+    session.selectedAction?.kind === 'text';
+
+  if (!showTextControls) return null;
+
   return (
     <div
-      className="pause-bottom-studio-dock yt-icon-nest is-icon-only"
+      className="pause-bottom-text-dock yt-icon-nest"
       role="toolbar"
-      aria-label="Studio Sidebar & Save Controls"
+      aria-label="Text Formatting Bar"
       onPointerDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >
+      <select
+        className="pause-text-size-select"
+        value={session.textFormat.fontSize}
+        onChange={(e) => session.updateTextFormat({ fontSize: Number(e.target.value) })}
+        aria-label="Text font size"
+        title="Font Size"
+      >
+        {[14, 16, 18, 22, 26, 30, 32, 40, 48].map((sz) => (
+          <option key={sz} value={sz}>
+            {sz}px
+          </option>
+        ))}
+      </select>
       <button
         type="button"
-        className={`pause-btm-studio-btn is-icon-only ${studioOpen && studioTab === 'bookmarks' ? 'active' : ''}`}
-        onClick={() => onToggleStudioTab('bookmarks')}
-        title={`Notes & Bookmarks${notesCount > 0 ? ` (${notesCount})` : ''}`}
-        aria-label="Notes and Bookmarks"
+        className={`pause-fmt-btn ${session.textFormat.bold ? 'active' : ''}`}
+        onClick={() => session.updateTextFormat({ bold: !session.textFormat.bold })}
+        title="Bold"
+        aria-label="Bold"
       >
-        <BookmarkIcon size={16} />
-        {notesCount > 0 && <span className="pause-btm-badge">{notesCount}</span>}
+        <Bold size={13} />
       </button>
-
       <button
         type="button"
-        className={`pause-btm-studio-btn is-icon-only ${studioOpen && studioTab === 'filters' ? 'active' : ''}`}
-        onClick={() => onToggleStudioTab('filters')}
-        title="Studio FX & Audio EQ"
-        aria-label="Video Filters and Audio EQ"
+        className={`pause-fmt-btn ${session.textFormat.italic ? 'active' : ''}`}
+        onClick={() => session.updateTextFormat({ italic: !session.textFormat.italic })}
+        title="Italic"
+        aria-label="Italic"
       >
-        <Sliders size={16} />
+        <Italic size={13} />
       </button>
-
       <button
         type="button"
-        className={`pause-btm-studio-btn is-icon-only ${studioOpen && studioTab === 'timer' ? 'active' : ''}`}
-        onClick={() => onToggleStudioTab('timer')}
-        title="Study Timer"
-        aria-label="Study Timer"
+        className={`pause-fmt-btn ${session.textFormat.underline ? 'active' : ''}`}
+        onClick={() => session.updateTextFormat({ underline: !session.textFormat.underline })}
+        title="Underline"
+        aria-label="Underline"
       >
-        <Timer size={16} />
-        {timerRunning && <span className="pause-ribbon-live-dot" />}
+        <Underline size={13} />
       </button>
-
-      {session.hasUnsavedWork() && (
-        <button
-          type="button"
-          className="pause-btm-action-pill save is-icon-only"
-          onClick={session.handleSaveToQueueAndResume}
-          title="Save screenshot & notes to PDF Queue and Resume"
-          aria-label="Save to PDF Queue"
-        >
-          <Check size={15} strokeWidth={2.8} />
-        </button>
-      )}
+      <button
+        type="button"
+        className={`pause-fmt-btn ${session.textFormat.strikethrough ? 'active' : ''}`}
+        onClick={() =>
+          session.updateTextFormat({ strikethrough: !session.textFormat.strikethrough })
+        }
+        title="Strikethrough"
+        aria-label="Strikethrough"
+      >
+        <Strikethrough size={13} />
+      </button>
+      <button
+        type="button"
+        className={`pause-fmt-btn ${session.textFormat.align === 'left' ? 'active' : ''}`}
+        onClick={() => session.updateTextFormat({ align: 'left' })}
+        title="Align Left"
+        aria-label="Align Left"
+      >
+        <AlignLeft size={13} />
+      </button>
+      <button
+        type="button"
+        className={`pause-fmt-btn ${session.textFormat.align === 'center' ? 'active' : ''}`}
+        onClick={() => session.updateTextFormat({ align: 'center' })}
+        title="Align Center"
+        aria-label="Align Center"
+      >
+        <AlignCenter size={13} />
+      </button>
+      <button
+        type="button"
+        className={`pause-fmt-btn ${session.textFormat.align === 'right' ? 'active' : ''}`}
+        onClick={() => session.updateTextFormat({ align: 'right' })}
+        title="Align Right"
+        aria-label="Align Right"
+      >
+        <AlignRight size={13} />
+      </button>
+      <label className="pause-bgfill-check" title="Toggle text background fill">
+        <input
+          type="checkbox"
+          checked={session.textFormat.bgFill}
+          onChange={(e) => session.updateTextFormat({ bgFill: e.target.checked })}
+        />
+        <span>Fill</span>
+      </label>
     </div>
   );
 };
