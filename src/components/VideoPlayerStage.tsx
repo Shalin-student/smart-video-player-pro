@@ -61,6 +61,7 @@ import { findActiveCue, parseSubtitleText } from '../utils/subtitles';
 import { CaptionOverlay } from './CaptionOverlay';
 import { DigitalClock } from './DigitalClock';
 import { InspectorPanel, InspectorTab, StudyTimerState } from './InspectorPanel';
+import { SleepBreakOverlay } from './SleepBreakOverlay';
 import {
   PauseBottomStudioBar,
   PausePaintLayer,
@@ -72,6 +73,7 @@ import {
 export interface VideoPlayerController {
   seekTo: (seconds: number) => void;
   togglePlay: () => void;
+  play: () => void;
   pause: () => void;
   getCurrentTime: () => number;
   captureThumbnail: () => string | undefined;
@@ -107,6 +109,10 @@ interface VideoPlayerStageProps {
   onResetTimer: () => void;
   onSelectTimerMinutes: (minutes: number) => void;
   onToggleTimerPauseOnEnd: (pauseOnEnd: boolean) => void;
+  sleepBreakDurationMin?: number | null;
+  onSleepBreakStayPaused?: () => void;
+  onSleepBreakResume?: () => void;
+  onSleepBreakExtend15?: () => void;
   controllerRef: React.MutableRefObject<VideoPlayerController | null>;
   onUpdateSettings: (updater: (prev: PlayerSettings) => PlayerSettings) => void;
   onToggleTheater: () => void;
@@ -225,6 +231,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   onResetTimer,
   onSelectTimerMinutes,
   onToggleTimerPauseOnEnd,
+  sleepBreakDurationMin = null,
+  onSleepBreakStayPaused,
+  onSleepBreakResume,
+  onSleepBreakExtend15,
   controllerRef,
   onUpdateSettings,
   onToggleTheater,
@@ -1446,7 +1456,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       !video.isEphemeral &&
       !isPlaying &&
       !quickNoteOverlay &&
-      !mediaErrorMsg
+      !mediaErrorMsg &&
+      sleepBreakDurationMin === null
   );
   const [showPauseStudio, setShowPauseStudio] = useState(false);
   const pauseRevealTimerRef = useRef<number | null>(null);
@@ -2043,9 +2054,20 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     controllerRef.current = {
       seekTo,
       togglePlay,
+      play: () => {
+        resumeDirect();
+      },
       pause: () => {
         videoRef.current?.pause();
         ytPlayerRef.current?.pauseVideo();
+        try {
+          ytFallbackIframeRef.current?.contentWindow?.postMessage(
+            JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }),
+            '*'
+          );
+        } catch {
+          // ignore
+        }
       },
       getCurrentTime: () => ytPlayerRef.current?.getCurrentTime() ?? videoRef.current?.currentTime ?? currentTime,
       captureThumbnail: () => captureFrameDataUrl(420),
@@ -2054,7 +2076,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       getAudioBars: () => audioEngineRef.current?.getSpectrumBars(16) ?? Array(16).fill(0.05),
       exportAbClip,
     };
-  }, [controllerRef, seekTo, togglePlay, captureFrameDataUrl, takeScreenshot, onSetAbRange, exportAbClip]);
+  }, [controllerRef, seekTo, togglePlay, resumeDirect, captureFrameDataUrl, takeScreenshot, onSetAbRange, exportAbClip]);
 
   // Bind OS Media Session hardware keys & lock-screen controls
   useEffect(() => {
@@ -4486,6 +4508,22 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             )}
           </aside>
         )}
+
+        {/* Sleep Timer Complete — Inside Native Fullscreen Top-Layer (Root App handles non-fullscreen for full-window coverage!) */}
+        {isNativeFullscreen &&
+          !miniMode &&
+          sleepBreakDurationMin !== null &&
+          onSleepBreakStayPaused &&
+          onSleepBreakResume &&
+          onSleepBreakExtend15 && (
+            <SleepBreakOverlay
+              durationMin={sleepBreakDurationMin}
+              containedInStage={true}
+              onStayPaused={onSleepBreakStayPaused}
+              onResumeVideo={onSleepBreakResume}
+              onExtend15Min={onSleepBreakExtend15}
+            />
+          )}
       </div>
     </div>
   );

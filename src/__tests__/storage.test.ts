@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { buildSampleDailyStats, createDefaultState, sanitizeAppState } from '../lib/storage';
 
 describe('Storage Sanitizer & Honest Day-1 Defaults', () => {
-  it('starts fresh users with clean empty playlists, studyPlan, and dailyStats', () => {
+  it('starts fresh users with clean empty playlists, studyPlan, dailyStats, and Neobrutalism default theme', () => {
     const fresh = createDefaultState();
     expect(fresh.playlists).toHaveLength(0);
     expect(fresh.studyPlan).toHaveLength(0);
     expect(Object.keys(fresh.dailyStats)).toHaveLength(0);
+    expect(fresh.settings.theme).toBe('neobrutalism');
     const sample = buildSampleDailyStats();
     expect(Object.keys(sample).length).toBeGreaterThanOrEqual(20);
   });

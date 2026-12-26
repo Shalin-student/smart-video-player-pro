@@ -28,9 +28,9 @@ interface CustomizeModalProps {
 }
 
 const THEME_SWATCHES: { id: ThemeMode; label: string; desc: string; colors: [string, string, string] }[] = [
+  { id: 'neobrutalism', label: 'Neobrutalism', desc: 'Default · Bold electric blocks', colors: ['#f5f0e4', '#4452ff', '#ffe033'] },
   { id: 'obsidian', label: 'Studio Obsidian', desc: 'Cinema dark glass', colors: ['#0c0d10', '#6366f1', '#f59e0b'] },
   { id: 'alabaster', label: 'Swiss Alabaster', desc: 'Crisp editorial light', colors: ['#f7f7f5', '#2563eb', '#0f172a'] },
-  { id: 'neobrutalism', label: 'Neobrutalism', desc: 'Bold electric blocks', colors: ['#f5f0e4', '#4452ff', '#ffe033'] },
   { id: 'oled', label: 'Midnight OLED', desc: 'Pure #000 black', colors: ['#000000', '#38bdf8', '#34d399'] },
 ];
 

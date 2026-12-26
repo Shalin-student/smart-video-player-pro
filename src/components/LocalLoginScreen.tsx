@@ -12,9 +12,9 @@ interface LocalLoginScreenProps {
 }
 
 const THEMES: { id: ThemeMode; label: string }[] = [
+  { id: 'neobrutalism', label: 'Neo' },
   { id: 'obsidian', label: 'Obsidian' },
   { id: 'alabaster', label: 'Alabaster' },
-  { id: 'neobrutalism', label: 'Neo' },
   { id: 'oled', label: 'OLED' },
 ];
 

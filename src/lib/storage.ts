@@ -100,7 +100,7 @@ export const DEFAULT_HUB_CUSTOMIZATION: HubCustomization = {
 };
 
 export const DEFAULT_SETTINGS: PlayerSettings = {
-  theme: 'obsidian',
+  theme: 'neobrutalism',
   playbackRate: 1.0,
   volume: 0.85,
   muted: false,
@@ -312,7 +312,7 @@ export function sanitizeAppState(
     rawTheme === 'dark' ? 'obsidian' : rawTheme === 'light' ? 'alabaster' : rawTheme;
   const validThemes = new Set(['obsidian', 'alabaster', 'neobrutalism', 'oled']);
   const resolvedTheme = (
-    normalizedTheme && validThemes.has(normalizedTheme) ? normalizedTheme : 'obsidian'
+    normalizedTheme && validThemes.has(normalizedTheme) ? normalizedTheme : DEFAULT_SETTINGS.theme
   ) as PlayerSettings['theme'];
 
   const cleanBookmarks = Array.isArray(parsed.bookmarks)

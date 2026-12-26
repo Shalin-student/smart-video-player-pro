@@ -114,6 +114,7 @@ import {
   toLocalDateKey,
 } from './utils/format';
 import { VideoPlayerController, VideoPlayerStage } from './components/VideoPlayerStage';
+import { SleepBreakOverlay } from './components/SleepBreakOverlay';
 import { PlaylistSidebar } from './components/PlaylistSidebar';
 import { StudyTimerState } from './components/InspectorPanel';
 import { HomeView } from './components/HomeView';
@@ -172,9 +173,9 @@ const CONFETTI_PIECES = [
 ];
 
 const THEME_OPTIONS: { id: ThemeMode; label: string; swatches: [string, string, string] }[] = [
+  { id: 'neobrutalism', label: 'Neo', swatches: ['#f5f0e4', '#4452ff', '#ffe033'] },
   { id: 'obsidian', label: 'Obsidian', swatches: ['#0c0d10', '#6366f1', '#f59e0b'] },
   { id: 'alabaster', label: 'Alabaster', swatches: ['#f7f7f5', '#2563eb', '#0f172a'] },
-  { id: 'neobrutalism', label: 'Neo', swatches: ['#f5f0e4', '#4452ff', '#ffe033'] },
   { id: 'oled', label: 'OLED', swatches: ['#000000', '#38bdf8', '#34d399'] },
 ];
 
@@ -294,7 +295,17 @@ export function App() {
     running: false,
     pauseOnEnd: true,
   });
+  const [sleepBreakOverlay, setSleepBreakOverlay] = useState<{ durationMin: number } | null>(null);
+  const [isDocFullscreen, setIsDocFullscreen] = useState(false);
   const timerTargetEndRef = useRef<number | null>(null);
+  const studyTimerRef = useRef(studyTimer);
+  studyTimerRef.current = studyTimer;
+
+  useEffect(() => {
+    const onFsChange = () => setIsDocFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   const notify = useCallback((text: string, tone: 'default' | 'success' | 'info' = 'default') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -941,7 +952,7 @@ export function App() {
     }
   }, [restoreNotice]);
 
-  // Wall-clock Study Timer ticker (immune to video playback renders & drawer collapse)
+  // Wall-clock Study / Sleep Timer ticker (immune to video playback renders & drawer collapse)
   useEffect(() => {
     if (!studyTimer.running) {
       timerTargetEndRef.current = null;
@@ -955,23 +966,31 @@ export function App() {
       const left = Math.max(0, Math.ceil((timerTargetEndRef.current - Date.now()) / 1000));
       if (left <= 0) {
         timerTargetEndRef.current = null;
-        setStudyTimer((prev) => {
-          if (prev.pauseOnEnd) {
-            playerControllerRef.current?.pause();
-          }
-          return { ...prev, running: false, remainingSec: 0 };
-        });
-        notify('Study timer complete! Take a short breather.', 'success');
+        const completedMin = studyTimerRef.current.durationMin;
+        // Pause screen completely & erupt inside-out Break Reveal immediately in front of the user
+        playerControllerRef.current?.pause();
+        setStudyTimer((prev) => ({ ...prev, running: false, remainingSec: 0 }));
+        setSleepBreakOverlay({ durationMin: completedMin });
       } else {
         setStudyTimer((prev) => (prev.remainingSec === left ? prev : { ...prev, remainingSec: left }));
       }
-    }, 500);
+    }, 250);
     return () => window.clearInterval(id);
-  }, [studyTimer.running, notify]);
+  }, [studyTimer.running]);
 
-  // Sync theme attribute to <html>
+  // Sync theme attribute & browser theme-color meta to <html>
   useEffect(() => {
     document.documentElement.dataset.theme = state.settings.theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      const colorMap: Record<ThemeMode, string> = {
+        neobrutalism: '#4452ff',
+        obsidian: '#0c0d10',
+        alabaster: '#f7f7f5',
+        oled: '#000000',
+      };
+      meta.setAttribute('content', colorMap[state.settings.theme] ?? '#4452ff');
+    }
   }, [state.settings.theme]);
 
   // Global Ctrl+K Command Palette, Escape overlay dismissal, & Alt+1..5 view switch
@@ -2132,6 +2151,32 @@ export function App() {
     setStudyTimer((prev) => ({ ...prev, pauseOnEnd }));
   }, []);
 
+  const handleSleepBreakStayPaused = useCallback(() => {
+    setSleepBreakOverlay(null);
+    timerTargetEndRef.current = null;
+    setStudyTimer((prev) => ({ ...prev, running: false, remainingSec: prev.durationMin * 60 }));
+  }, []);
+
+  const handleSleepBreakResume = useCallback(() => {
+    setSleepBreakOverlay(null);
+    timerTargetEndRef.current = null;
+    setStudyTimer((prev) => ({ ...prev, running: false, remainingSec: prev.durationMin * 60 }));
+    playerControllerRef.current?.play();
+  }, []);
+
+  const handleSleepBreakExtend15 = useCallback(() => {
+    setSleepBreakOverlay(null);
+    timerTargetEndRef.current = Date.now() + 15 * 60 * 1000;
+    setStudyTimer((prev) => ({
+      ...prev,
+      durationMin: 15,
+      remainingSec: 15 * 60,
+      running: true,
+    }));
+    playerControllerRef.current?.play();
+    notify('Sleep timer extended by +15 min', 'info');
+  }, [notify]);
+
   const handleDeletePlaylist = useCallback(
     (plId: string) => {
       const curr = stateRef.current;
@@ -2247,7 +2292,8 @@ export function App() {
       showSignInScreen ||
       backupDialogOpen ||
       reconnectResult !== null ||
-      tabNotice !== null
+      tabNotice !== null ||
+      sleepBreakOverlay !== null
   );
 
   const activeThemeId = state.settings.theme;
@@ -2381,6 +2427,10 @@ export function App() {
             onResetTimer={handleResetTimer}
             onSelectTimerMinutes={handleSelectTimerMinutes}
             onToggleTimerPauseOnEnd={handleToggleTimerPauseOnEnd}
+            sleepBreakDurationMin={sleepBreakOverlay?.durationMin ?? null}
+            onSleepBreakStayPaused={handleSleepBreakStayPaused}
+            onSleepBreakResume={handleSleepBreakResume}
+            onSleepBreakExtend15={handleSleepBreakExtend15}
             shortcutsDisabled={anyModalOpen}
             pendingSeekRef={pendingSeekRef}
             controllerRef={playerControllerRef}
@@ -2857,6 +2907,16 @@ export function App() {
           onUnlockNext={() => void reconnect(reconnectResult.playlistId, 'saved')}
           onChooseFolder={() => void reconnect(reconnectResult.playlistId, 'choose')}
           onClose={closeReconnect}
+        />
+      )}
+
+      {sleepBreakOverlay && !(isDocFullscreen && view === 'player' && Boolean(activePlaylist)) && (
+        <SleepBreakOverlay
+          durationMin={sleepBreakOverlay.durationMin}
+          containedInStage={false}
+          onStayPaused={handleSleepBreakStayPaused}
+          onResumeVideo={handleSleepBreakResume}
+          onExtend15Min={handleSleepBreakExtend15}
         />
       )}
 

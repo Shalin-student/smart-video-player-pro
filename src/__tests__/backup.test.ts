@@ -394,7 +394,7 @@ describe('S1 Backup & Validation Engine', () => {
         ...base.settings,
         playbackRate: 99, // out of range -> default
         volume: -5, // out of range -> default
-        theme: 'invalid-theme', // repaired to obsidian
+        theme: 'invalid-theme', // repaired to neobrutalism
       },
     };
 
@@ -447,7 +447,7 @@ describe('S1 Backup & Validation Engine', () => {
     expect(parsed.data.flashcards[0].status).toBe('new');
     expect(parsed.data.settings.playbackRate).toBe(1);
     expect(parsed.data.settings.volume).toBe(0.85);
-    expect(parsed.data.settings.theme).toBe('obsidian');
+    expect(parsed.data.settings.theme).toBe('neobrutalism');
     expect((parsed.data.playlists[0].videos[0] as Record<string, unknown>).extraUnknownField).toBeUndefined();
   });
 

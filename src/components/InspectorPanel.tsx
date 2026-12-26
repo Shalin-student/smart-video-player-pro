@@ -871,7 +871,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   checked={studyTimer.pauseOnEnd}
                   onChange={(e) => onToggleTimerPauseOnEnd(e.target.checked)}
                 />
-                Auto-pause video when timer reaches 0:00
+                Pause screen &amp; show Break Reminder at 0:00
               </label>
             </div>
           </div>
