@@ -340,12 +340,15 @@ export function usePauseStudySession({
   const openTextBoxAt = useCallback((pt?: { x: number; y: number } | null) => {
     const { w: logicalW, h: logicalH } = logicalSizeRef.current;
     const defaultW = Math.min(640, Math.max(420, Math.round(logicalW * 0.34)));
-    const anchor = pt ?? lastCanvasPtRef.current ?? {
-      x: Math.round((logicalW - defaultW) / 2),
-      y: Math.round(logicalH * 0.38),
-    };
+    const anchor = pt ?? lastCanvasPtRef.current;
+    if (!anchor) {
+      // No cursor position on canvas yet -> arm Text tool so the user's click picks the exact spot!
+      setSelectedId(null);
+      setTool('text');
+      return;
+    }
     const clampedX = Math.max(24, Math.min(anchor.x, logicalW - defaultW - 24));
-    const clampedY = Math.max(120, Math.min(anchor.y, logicalH - 220));
+    const clampedY = Math.max(88, Math.min(anchor.y - 16, logicalH - 160));
     setSelectedId(null);
     setTool('none');
     setEditingText({
@@ -1015,14 +1018,13 @@ export const PausePaintLayer: React.FC<{
       return;
     }
 
-    // 7. TEXT TOOL — Never auto-spawns randomly on empty canvas click;
-    //    clicking an existing text re-edits it, otherwise use the 'T' button or 'Tab' shortcut!
+    // 7. TEXT TOOL — Only active after clicking 'T' button; opens Text Box at the EXACT clicked point (or re-edits existing text)!
     if (session.tool === 'text') {
       const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
       if (hit && hit.kind === 'text') {
         session.startEditingExistingText(hit);
       } else {
-        session.setTool('none');
+        session.openTextBoxAt(pt);
       }
       return;
     }
@@ -1817,10 +1819,10 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({ sess
                   if (session.editingText) {
                     session.commitEditingText();
                   } else {
-                    session.openTextBoxAt(null);
+                    session.setTool((t) => (t === 'text' ? 'none' : 'text'));
                   }
                 }}
-                title="Open Text Box (Shortcut: Tab · Enter = Place · Shift+Enter = New line)"
+                title="Text Box — Click anywhere on video to place (or press Tab at cursor · Enter = Place · Shift+Enter = New line)"
                 aria-label="Text tool"
               >
                 <Type size={14} />
