@@ -134,4 +134,78 @@ describe('AdaptivePaceTracker', () => {
     expect(casualSnap.targetRate).toBe(2.0);
     expect(casualSnap.label).toContain('2.0×');
   });
+
+  it('accelerates smoothly to 2.0x when teacher writes silently on board even with loud studio AC/mic hum (P15/P90 calibration)', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(1.0);
+
+    // 1. Teacher speaks actively (speech ~0.54, rms ~0.22) with brief breath gaps at mic hum floor (speech ~0.22, rms ~0.04)
+    let snap = tracker.update(0, { rms: 0.22, speechEnergy: 0.54, spectralFlux: 0.09, isMusicLike: false }, null, {
+      playbackRate: 1.0,
+    });
+    for (let i = 1; i <= 40; i++) {
+      const t = i * 100;
+      const isBreathGap = i % 5 === 0;
+      snap = tracker.update(
+        t,
+        {
+          rms: isBreathGap ? 0.04 : 0.22,
+          speechEnergy: isBreathGap ? 0.22 : 0.54,
+          spectralFlux: isBreathGap ? 0.015 : 0.095,
+          isMusicLike: false,
+        },
+        null,
+        { playbackRate: 1.0 }
+      );
+    }
+
+    // 2. Now teacher stops talking to write formulas on the board — loud studio mic hum (~0.22–0.24) + stylus jitter remains!
+    for (let i = 41; i <= 75; i++) {
+      const t = i * 100;
+      const jitter = (i % 2 === 0 ? 0.012 : -0.008);
+      snap = tracker.update(
+        t,
+        {
+          rms: 0.042,
+          speechEnergy: 0.225 + jitter,
+          spectralFlux: 0.018,
+          isMusicLike: false,
+        },
+        null,
+        { playbackRate: snap.targetRate }
+      );
+    }
+    expect(snap.zone).toBe('relaxed');
+    expect(snap.targetRate).toBe(2.0);
+    expect(snap.label).toContain('Writing / Pause');
+  });
+
+  it('prevents 2.0x playback-rate feedback loops from falsely slamming slow speech back down to 1.0x', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(2.0);
+
+    // Casual slow talk (~1.5 syllables per VIDEO second) played at 2.0x arrives at 3.0 wall-clock peaks/sec!
+    // Rate compensation MUST divide by playbackRate = 2.0 so it stays relaxed/steady instead of braking to 1.0x.
+    let snap = tracker.update(0, { rms: 0.02, speechEnergy: 0.03, spectralFlux: 0.01, isMusicLike: false }, null, {
+      playbackRate: 2.0,
+    });
+    for (let i = 1; i <= 45; i++) {
+      const t = i * 100;
+      // Peak every 330ms wall-clock (= 3.0/s wall-clock, which is only 1.5/s in video time at 2.0x!)
+      const isPeak = i % 3 === 0;
+      snap = tracker.update(
+        t,
+        {
+          rms: isPeak ? 0.09 : 0.012,
+          speechEnergy: isPeak ? 0.16 : 0.02,
+          spectralFlux: isPeak ? 0.045 : 0.01,
+          isMusicLike: false,
+        },
+        null,
+        { playbackRate: 2.0 }
+      );
+    }
+    expect(snap.zone).not.toBe('dense');
+    expect(snap.targetRate).toBeGreaterThanOrEqual(1.4);
+  });
 });

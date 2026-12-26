@@ -100,6 +100,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 }) => {
   const [editingBmId, setEditingBmId] = useState<string | null>(null);
   const [editBmNote, setEditBmNote] = useState('');
+  const [customTimerInput, setCustomTimerInput] = useState('');
 
   // Audio Spectrum visualizer bars (when FX tab is open)
   const [bars, setBars] = useState<number[]>(() => Array(16).fill(0.08));
@@ -782,7 +783,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 6, marginBottom: 10, flexWrap: 'wrap' }}>
                 {[5, 15, 25, 45, 60].map((m) => (
                   <button
                     key={m}
@@ -802,6 +803,57 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Unlimited Custom Minutes Input (No 60-min ceiling — e.g. 90, 120, 180, up to 1440 min!) */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const mins = Math.round(Number(customTimerInput));
+                  if (!Number.isFinite(mins) || mins < 1) {
+                    onNotify('Enter a custom duration in minutes (e.g. 75, 90, 120)', 'info');
+                    return;
+                  }
+                  const clamped = Math.min(1440, mins);
+                  onSelectTimerMinutes(clamped);
+                  setCustomTimerInput('');
+                  onNotify(`Focus timer set to ${clamped} min`, 'success');
+                }}
+                style={{ display: 'flex', gap: 6, justifyContent: 'center', marginBottom: 14 }}
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={1440}
+                  step={1}
+                  value={customTimerInput}
+                  onChange={(e) => setCustomTimerInput(e.target.value)}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onKeyUp={(e) => e.stopPropagation()}
+                  placeholder="Custom min (e.g. 90, 120…)"
+                  aria-label="Custom focus timer minutes"
+                  data-testid="custom-timer-input"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    height: 32,
+                    padding: '0 10px',
+                    borderRadius: 8,
+                    border: '1.5px solid var(--border-strong)',
+                    background: 'var(--bg-canvas)',
+                    color: 'var(--text-bright)',
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                />
+                <button
+                  type="submit"
+                  className="btn-secondary"
+                  data-testid="custom-timer-set-btn"
+                  style={{ height: 32, padding: '0 12px', fontSize: 11.5, fontWeight: 800, flexShrink: 0 }}
+                >
+                  Set
+                </button>
+              </form>
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 12 }}>
                 <button className="btn-primary" style={{ height: 36, flex: 1 }} onClick={onToggleTimerRun}>

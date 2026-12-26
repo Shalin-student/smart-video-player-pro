@@ -1740,6 +1740,109 @@ export interface PauseTopStudioRibbonProps {
   onToggleStudioTab: (tab: 'bookmarks' | 'filters' | 'timer') => void;
 }
 
+// Reusable Text Formatting Bar (Renders at Bottom-Center when Studio Sidebar is CLOSED,
+// and moves automatically into Top Ribbon Row 2 beside PDF when ANY Studio Sidebar tab opens — Image 1 & 3!)
+const PauseTextFormatControls: React.FC<{ session: PauseStudySession; variant: 'top' | 'bottom' }> = ({
+  session,
+  variant,
+}) => (
+  <div
+    className={variant === 'top' ? 'pause-top-text-dock' : 'pause-bottom-text-dock yt-icon-nest'}
+    role="toolbar"
+    aria-label="Text Formatting Bar"
+    onPointerDown={(e) => e.stopPropagation()}
+    onMouseDown={(e) => e.stopPropagation()}
+    onClick={(e) => e.stopPropagation()}
+  >
+    <select
+      className="pause-text-size-select"
+      value={session.textFormat.fontSize}
+      onChange={(e) => session.updateTextFormat({ fontSize: Number(e.target.value) })}
+      aria-label="Text font size"
+      title="Font Size"
+    >
+      {[14, 16, 18, 22, 26, 30, 32, 40, 48].map((sz) => (
+        <option key={sz} value={sz}>
+          {sz}px
+        </option>
+      ))}
+    </select>
+    <button
+      type="button"
+      className={`pause-fmt-btn ${session.textFormat.bold ? 'active' : ''}`}
+      onClick={() => session.updateTextFormat({ bold: !session.textFormat.bold })}
+      title="Bold"
+      aria-label="Bold"
+    >
+      <Bold size={13} />
+    </button>
+    <button
+      type="button"
+      className={`pause-fmt-btn ${session.textFormat.italic ? 'active' : ''}`}
+      onClick={() => session.updateTextFormat({ italic: !session.textFormat.italic })}
+      title="Italic"
+      aria-label="Italic"
+    >
+      <Italic size={13} />
+    </button>
+    <button
+      type="button"
+      className={`pause-fmt-btn ${session.textFormat.underline ? 'active' : ''}`}
+      onClick={() => session.updateTextFormat({ underline: !session.textFormat.underline })}
+      title="Underline"
+      aria-label="Underline"
+    >
+      <Underline size={13} />
+    </button>
+    <button
+      type="button"
+      className={`pause-fmt-btn ${session.textFormat.strikethrough ? 'active' : ''}`}
+      onClick={() =>
+        session.updateTextFormat({ strikethrough: !session.textFormat.strikethrough })
+      }
+      title="Strikethrough"
+      aria-label="Strikethrough"
+    >
+      <Strikethrough size={13} />
+    </button>
+    <button
+      type="button"
+      className={`pause-fmt-btn ${session.textFormat.align === 'left' ? 'active' : ''}`}
+      onClick={() => session.updateTextFormat({ align: 'left' })}
+      title="Align Left"
+      aria-label="Align Left"
+    >
+      <AlignLeft size={13} />
+    </button>
+    <button
+      type="button"
+      className={`pause-fmt-btn ${session.textFormat.align === 'center' ? 'active' : ''}`}
+      onClick={() => session.updateTextFormat({ align: 'center' })}
+      title="Align Center"
+      aria-label="Align Center"
+    >
+      <AlignCenter size={13} />
+    </button>
+    <button
+      type="button"
+      className={`pause-fmt-btn ${session.textFormat.align === 'right' ? 'active' : ''}`}
+      onClick={() => session.updateTextFormat({ align: 'right' })}
+      title="Align Right"
+      aria-label="Align Right"
+    >
+      <AlignRight size={13} />
+    </button>
+    <label className="pause-bgfill-check" title="Toggle text background fill">
+      <input
+        type="checkbox"
+        checked={session.textFormat.bgFill}
+        onChange={(e) => session.updateTextFormat({ bgFill: e.target.checked })}
+      />
+      <span>Fill</span>
+    </label>
+  </div>
+);
+
 export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
   session,
   open,
@@ -1751,6 +1854,11 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
 }) => {
   const [showBrushesMenu, setShowBrushesMenu] = useState(false);
   const [showShapesMore, setShowShapesMore] = useState(false);
+
+  const showTextControls =
+    session.tool === 'text' ||
+    Boolean(session.editingText) ||
+    session.selectedAction?.kind === 'text';
 
   useEffect(() => {
     if (!open) {
@@ -2232,6 +2340,11 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
                 : ''}
             </span>
           </button>
+
+          {/* When Studio Sidebar is OPEN, Text Formatting Bar moves cleanly here beside PDF (Image 3) so bottom controls never clip! */}
+          {studioOpen && showTextControls && (
+            <PauseTextFormatControls session={session} variant="top" />
+          )}
         </div>
       </div>
 
@@ -2355,116 +2468,21 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
 };
 
 // ============================================================================
-// 3. BOTTOM-CENTER TEXT FORMATTING DOCK (Renders cleanly in bottom-center ONLY
-//    when Text tool / Text Box / Text element is active — zero top clutter!)
+// 3. BOTTOM-CENTER TEXT FORMATTING DOCK (Renders at bottom-center ONLY when
+//    Studio Sidebar is CLOSED & Text is active; moves to Top Ribbon when sidebar opens!)
 // ============================================================================
 export interface PauseBottomStudioBarProps {
   session: PauseStudySession;
+  studioOpen: boolean;
 }
 
-export const PauseBottomStudioBar: React.FC<PauseBottomStudioBarProps> = ({ session }) => {
+export const PauseBottomStudioBar: React.FC<PauseBottomStudioBarProps> = ({ session, studioOpen }) => {
   const showTextControls =
     session.tool === 'text' ||
     Boolean(session.editingText) ||
     session.selectedAction?.kind === 'text';
 
-  if (!showTextControls) return null;
+  if (studioOpen || !showTextControls) return null;
 
-  return (
-    <div
-      className="pause-bottom-text-dock yt-icon-nest"
-      role="toolbar"
-      aria-label="Text Formatting Bar"
-      onPointerDown={(e) => e.stopPropagation()}
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-    >
-      <select
-        className="pause-text-size-select"
-        value={session.textFormat.fontSize}
-        onChange={(e) => session.updateTextFormat({ fontSize: Number(e.target.value) })}
-        aria-label="Text font size"
-        title="Font Size"
-      >
-        {[14, 16, 18, 22, 26, 30, 32, 40, 48].map((sz) => (
-          <option key={sz} value={sz}>
-            {sz}px
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className={`pause-fmt-btn ${session.textFormat.bold ? 'active' : ''}`}
-        onClick={() => session.updateTextFormat({ bold: !session.textFormat.bold })}
-        title="Bold"
-        aria-label="Bold"
-      >
-        <Bold size={13} />
-      </button>
-      <button
-        type="button"
-        className={`pause-fmt-btn ${session.textFormat.italic ? 'active' : ''}`}
-        onClick={() => session.updateTextFormat({ italic: !session.textFormat.italic })}
-        title="Italic"
-        aria-label="Italic"
-      >
-        <Italic size={13} />
-      </button>
-      <button
-        type="button"
-        className={`pause-fmt-btn ${session.textFormat.underline ? 'active' : ''}`}
-        onClick={() => session.updateTextFormat({ underline: !session.textFormat.underline })}
-        title="Underline"
-        aria-label="Underline"
-      >
-        <Underline size={13} />
-      </button>
-      <button
-        type="button"
-        className={`pause-fmt-btn ${session.textFormat.strikethrough ? 'active' : ''}`}
-        onClick={() =>
-          session.updateTextFormat({ strikethrough: !session.textFormat.strikethrough })
-        }
-        title="Strikethrough"
-        aria-label="Strikethrough"
-      >
-        <Strikethrough size={13} />
-      </button>
-      <button
-        type="button"
-        className={`pause-fmt-btn ${session.textFormat.align === 'left' ? 'active' : ''}`}
-        onClick={() => session.updateTextFormat({ align: 'left' })}
-        title="Align Left"
-        aria-label="Align Left"
-      >
-        <AlignLeft size={13} />
-      </button>
-      <button
-        type="button"
-        className={`pause-fmt-btn ${session.textFormat.align === 'center' ? 'active' : ''}`}
-        onClick={() => session.updateTextFormat({ align: 'center' })}
-        title="Align Center"
-        aria-label="Align Center"
-      >
-        <AlignCenter size={13} />
-      </button>
-      <button
-        type="button"
-        className={`pause-fmt-btn ${session.textFormat.align === 'right' ? 'active' : ''}`}
-        onClick={() => session.updateTextFormat({ align: 'right' })}
-        title="Align Right"
-        aria-label="Align Right"
-      >
-        <AlignRight size={13} />
-      </button>
-      <label className="pause-bgfill-check" title="Toggle text background fill">
-        <input
-          type="checkbox"
-          checked={session.textFormat.bgFill}
-          onChange={(e) => session.updateTextFormat({ bgFill: e.target.checked })}
-        />
-        <span>Fill</span>
-      </label>
-    </div>
-  );
+  return <PauseTextFormatControls session={session} variant="bottom" />;
 };

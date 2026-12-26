@@ -6489,16 +6489,33 @@ button:disabled,
   background: #4ade80;
 }
 
+/* Hover-Reveal Volume Slider (Hidden by default for clean bar & extra space; expands smoothly on hover/focus!) */
 .yt-vol-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding-right: 4px;
+  gap: 0;
+  padding-right: 0;
 }
 .yt-vol-slider {
-  width: 64px;
+  width: 0 !important;
+  opacity: 0;
+  margin: 0;
+  padding: 0;
+  pointer-events: none;
   height: 4px;
-  accent-color: #ffffff;
+  accent-color: #f97316;
+  transition:
+    width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease,
+    margin-left 0.22s ease;
+}
+.yt-vol-group:hover .yt-vol-slider,
+.yt-vol-group:focus-within .yt-vol-slider {
+  width: 64px !important;
+  opacity: 1;
+  margin-left: 4px;
+  margin-right: 4px;
+  pointer-events: auto;
 }
 .yt-ctrl-time {
   font-family: 'Plus Jakarta Sans', 'Roboto', Arial, sans-serif;
@@ -11580,12 +11597,72 @@ button.sp-search-cmd-left:hover {
   height: 31px;
   padding: 0 4px;
 }
-.stage-pause-shell.has-split-studio .yt-vol-slider {
-  width: 44px;
+/* Compact split-studio layout guarantees Theater + Exit Fullscreen ALWAYS stay 100% visible & unclipped (Image 4!) */
+.stage-pause-shell.has-split-studio .yt-vol-group:hover .yt-vol-slider,
+.stage-pause-shell.has-split-studio .yt-vol-group:focus-within .yt-vol-slider {
+  width: 46px !important;
+}
+.stage-pause-shell.has-split-studio .yt-controls-row {
+  gap: 4px;
+  justify-content: space-between;
+}
+.stage-pause-shell.has-split-studio .yt-controls-left,
+.stage-pause-shell.has-split-studio .yt-controls-right {
+  gap: 1px;
+  padding: 2px 4px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+.stage-pause-shell.has-split-studio .yt-icon-btn {
+  min-width: 28px;
+  height: 30px;
+  padding: 0 4px;
 }
 .stage-pause-shell.has-split-studio .yt-ctrl-time {
-  font-size: 11.5px;
-  padding: 0 5px;
+  font-size: 11px;
+  padding: 0 4px;
+}
+.stage-pause-shell.has-split-studio .pause-ribbon-studio-side {
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+/* Top Ribbon Docked Text Formatting Bar (Appears beside PDF on Row 2 ONLY when Studio Sidebar is open — Image 3!) */
+.pause-top-text-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  margin-left: auto;
+  border-radius: 9px;
+  background: rgba(99, 102, 241, 0.16);
+  border: 1.5px solid rgba(129, 140, 248, 0.45);
+  animation: inlineTextIn 0.18s cubic-bezier(0.22, 1.25, 0.36, 1);
+}
+[data-theme='neobrutalism'] .pause-top-text-dock {
+  background: #fef9c3;
+  border: 2px solid #000000;
+  box-shadow: 2px 2px 0 #000000;
+  color: #0f172a;
+}
+[data-theme='alabaster'] .pause-top-text-dock {
+  background: #f1f5f9;
+  border: 1.5px solid rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+}
+.pause-top-text-dock .pause-text-size-select {
+  height: 24px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+.pause-top-text-dock .pause-fmt-btn {
+  width: 24px;
+  height: 24px;
+}
+.pause-top-text-dock .pause-bgfill-check {
+  font-size: 11px;
+  gap: 3px;
+  padding: 0 3px;
 }
 .stage-pause-shell.has-split-studio .pause-bottom-studio-dock {
   gap: 3px;

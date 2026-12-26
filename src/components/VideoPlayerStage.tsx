@@ -1373,7 +1373,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         !isRecordingClipRef.current &&
         adaptiveOn
       ) {
-        const snap = adaptiveTrackerRef.current.update(now, metrics, activeCueRef.current);
+        const snap = adaptiveTrackerRef.current.update(now, metrics, activeCueRef.current, {
+          playbackRate: el.playbackRate || 1,
+        });
         adaptiveRateRef.current = snap.targetRate;
         if (Math.abs(el.playbackRate - snap.targetRate) >= 0.02) {
           el.defaultPlaybackRate = snap.targetRate;
@@ -3746,8 +3748,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   </span>
                 </div>
 
-                {/* Bottom-Center Text Formatting Dock in Fullscreen Pause Studio (ONLY appears when Text is active!) */}
-                {showPauseStudio && video && <PauseBottomStudioBar session={pauseSession} />}
+                {/* Bottom-Center Text Formatting Dock — ONLY shown at bottom when Studio Sidebar is CLOSED (moves to Top Ribbon when Studio Sidebar opens per Image 3!) */}
+                {showPauseStudio && video && (
+                  <PauseBottomStudioBar session={pauseSession} studioOpen={leftStudioOpen} />
+                )}
 
                 {/* Right cluster: Closed Captions (CC) + Bookmarks + Snapshot + Loop + Settings + PiP + Theater + Fullscreen */}
                 <div className="controls-group yt-controls-right yt-icon-nest">
