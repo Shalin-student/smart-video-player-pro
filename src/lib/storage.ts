@@ -216,7 +216,7 @@ export function buildStressTest50Playlists(): Playlist[] {
   });
 }
 
-export function buildSampleDailyStats(): Record<string, DailyWatchStats> {
+export function buildSampleDailyStats(playlists: Playlist[] = []): Record<string, DailyWatchStats> {
   const stats: Record<string, DailyWatchStats> = {};
   const today = new Date();
   const pattern = [0, 1400, 2200, 950, 0, 3100, 1850, 2700, 1200, 0, 0, 2400, 3600, 1900, 1500, 2900, 800, 0, 2100, 3300, 2600, 1750];
@@ -226,13 +226,29 @@ export function buildSampleDailyStats(): Record<string, DailyWatchStats> {
     const secs = pattern[i % pattern.length];
     if (secs > 0) {
       const key = toLocalDateKey(d);
+      const completed = secs > 2500 ? 2 : 1;
+      const sessions = secs > 2000 ? 2 : 1;
+      let byPlaylist: DailyWatchStats['byPlaylist'];
+      if (playlists.length > 0) {
+        const target = playlists[i % playlists.length];
+        byPlaylist = {
+          [target.id]: {
+            seconds: secs,
+            videosCompleted: completed,
+            sessions,
+            speedSum: 1.25 * 4,
+            speedSamples: 4,
+          },
+        };
+      }
       stats[key] = {
         date: key,
         seconds: secs,
-        videosCompleted: secs > 2500 ? 2 : 1,
-        sessions: secs > 2000 ? 2 : 1,
+        videosCompleted: completed,
+        sessions,
         speedSum: 1.25 * 4,
         speedSamples: 4,
+        ...(byPlaylist ? { byPlaylist } : {}),
       };
     }
   }

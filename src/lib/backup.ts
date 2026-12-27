@@ -12,6 +12,7 @@ import {
   PlayerAppState,
   PlayerSettings,
   Playlist,
+  PlaylistDayStats,
   StudioProfile,
   StudyPlanItem,
   SubtitleCue,
@@ -174,6 +175,7 @@ export const DAILY_STATS_FIELD_POLICY = {
   sessions: 'transform',
   speedSum: 'transform',
   speedSamples: 'transform',
+  byPlaylist: 'transform',
 } as const satisfies Record<keyof DailyWatchStats, FieldPolicy>;
 
 export const SETTINGS_FIELD_POLICY = {
@@ -754,6 +756,28 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
   if (state.dailyStats && typeof state.dailyStats === 'object' && !Array.isArray(state.dailyStats)) {
     for (const [key, val] of Object.entries(state.dailyStats)) {
       if (!DATE_KEY_RE.test(key) || !val || typeof val !== 'object') continue;
+      let cleanByPlaylist: Record<string, PlaylistDayStats> | undefined;
+      if (val.byPlaylist && typeof val.byPlaylist === 'object' && !Array.isArray(val.byPlaylist)) {
+        const mapped: Record<string, PlaylistDayStats> = {};
+        for (const [plId, plStat] of Object.entries(val.byPlaylist)) {
+          if (!plId || !plStat || typeof plStat !== 'object') continue;
+          const sec = safeNonNegNumber(plStat.seconds, 0);
+          const comp = safeNonNegNumber(plStat.videosCompleted, 0);
+          const sess = safeNonNegNumber(plStat.sessions, 0);
+          const spSum = safeNonNegNumber(plStat.speedSum, 0);
+          const spSamples = safeNonNegNumber(plStat.speedSamples, 0);
+          if (sec > 0 || comp > 0 || sess > 0) {
+            mapped[plId] = {
+              seconds: sec,
+              videosCompleted: comp,
+              sessions: sess,
+              speedSum: spSum,
+              speedSamples: spSamples,
+            };
+          }
+        }
+        if (Object.keys(mapped).length > 0) cleanByPlaylist = mapped;
+      }
       dailyStats[key] = {
         date: typeof val.date === 'string' && DATE_KEY_RE.test(val.date) ? val.date : key,
         seconds: safeNonNegNumber(val.seconds, 0),
@@ -761,6 +785,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
         sessions: safeNonNegNumber(val.sessions, 0),
         speedSum: safeNonNegNumber(val.speedSum, 0),
         speedSamples: safeNonNegNumber(val.speedSamples, 0),
+        ...(cleanByPlaylist ? { byPlaylist: cleanByPlaylist } : {}),
       };
     }
   }
@@ -1236,6 +1261,24 @@ function validateAndRepairData(
         issues.push(`dailyStats.${key}.${f}`);
       }
     }
+    if (val.byPlaylist !== undefined) {
+      if (!isPlainObject(val.byPlaylist)) {
+        issues.push(`dailyStats.${key}.byPlaylist`);
+      } else {
+        for (const [plId, plVal] of Object.entries(val.byPlaylist)) {
+          if (!isPlainObject(plVal)) {
+            issues.push(`dailyStats.${key}.byPlaylist.${plId}`);
+            continue;
+          }
+          for (const f of numericFields) {
+            const n = plVal[f];
+            if (typeof n !== 'number' || !Number.isFinite(n) || n < 0) {
+              issues.push(`dailyStats.${key}.byPlaylist.${plId}.${f}`);
+            }
+          }
+        }
+      }
+    }
   }
 
   if (issues.length > 0) {
@@ -1628,6 +1671,21 @@ function validateAndRepairData(
   const dailyStats: Record<string, DailyWatchStats> = {};
   for (const [key, rawVal] of Object.entries(rawDailyStats)) {
     const val = rawVal as Record<string, unknown>;
+    let cleanByPlaylist: Record<string, PlaylistDayStats> | undefined;
+    if (isPlainObject(val.byPlaylist)) {
+      const mapped: Record<string, PlaylistDayStats> = {};
+      for (const [plId, rawPlVal] of Object.entries(val.byPlaylist)) {
+        if (!seenPlaylistIds.has(plId) || !isPlainObject(rawPlVal)) continue;
+        mapped[plId] = {
+          seconds: rawPlVal.seconds as number,
+          videosCompleted: rawPlVal.videosCompleted as number,
+          sessions: rawPlVal.sessions as number,
+          speedSum: rawPlVal.speedSum as number,
+          speedSamples: rawPlVal.speedSamples as number,
+        };
+      }
+      if (Object.keys(mapped).length > 0) cleanByPlaylist = mapped;
+    }
     dailyStats[key] = {
       date: typeof val.date === 'string' && DATE_KEY_RE.test(val.date) ? val.date : key,
       seconds: val.seconds as number,
@@ -1635,6 +1693,7 @@ function validateAndRepairData(
       sessions: val.sessions as number,
       speedSum: val.speedSum as number,
       speedSamples: val.speedSamples as number,
+      ...(cleanByPlaylist ? { byPlaylist: cleanByPlaylist } : {}),
     };
   }
 

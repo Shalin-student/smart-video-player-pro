@@ -11,16 +11,23 @@ import {
   Database,
   Flame,
   HardDrive,
+  Layers,
   Menu,
   PieChart,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Trash2,
   TrendingUp,
 } from 'lucide-react';
 import { Bookmark, DailyWatchStats, PlayerAppState, Playlist } from '../types/player';
 import { calculateStreaks } from '../lib/storage';
 import { computeCourseEtaAndTimeSaved } from '../lib/lectureIntelligence';
+import {
+  extractPlaylistDailyStats,
+  getPlaylistTimelineMeta,
+  parseLocalDateKey,
+} from '../lib/playlistAnalytics';
 import { countStoredDirectoryHandles } from '../lib/fsHandles';
 import { getBrowserStorageEstimate } from '../lib/idbStore';
 import {
@@ -37,6 +44,8 @@ interface AnalyticsViewProps {
   bookmarks: Bookmark[];
   dailyStats: Record<string, DailyWatchStats>;
   dailyGoalMinutes: number;
+  selectedPlaylistId?: string;
+  onSelectPlaylistId?: (playlistId: string) => void;
   onChangeDailyGoal: (mins: number) => void;
   onClearBookmarks: () => void;
   onClearWatchHistory: () => void;
@@ -56,6 +65,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   bookmarks,
   dailyStats,
   dailyGoalMinutes,
+  selectedPlaylistId = 'all',
+  onSelectPlaylistId,
   onChangeDailyGoal,
   onClearBookmarks,
   onClearWatchHistory,
@@ -66,6 +77,72 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   onOpenQuickMenu,
   backupSection,
 }) => {
+  const [internalScopeId, setInternalScopeId] = useState<string>(selectedPlaylistId);
+  useEffect(() => {
+    setInternalScopeId(selectedPlaylistId);
+  }, [selectedPlaylistId]);
+
+  const effectiveScopeId = useMemo(() => {
+    if (internalScopeId === 'all') return 'all';
+    return playlists.some((p) => p.id === internalScopeId) ? internalScopeId : 'all';
+  }, [internalScopeId, playlists]);
+
+  const handleSelectScope = (nextId: string) => {
+    setInternalScopeId(nextId);
+    onSelectPlaylistId?.(nextId);
+    setHoveredCell(null);
+    setHoveredMonthPoint(null);
+  };
+
+  const selectedPlaylist = useMemo(
+    () => (effectiveScopeId === 'all' ? null : playlists.find((p) => p.id === effectiveScopeId) ?? null),
+    [effectiveScopeId, playlists]
+  );
+
+  const scopedPlaylists = useMemo(
+    () => (selectedPlaylist ? [selectedPlaylist] : playlists),
+    [selectedPlaylist, playlists]
+  );
+
+  const scopedDailyStats = useMemo(
+    () => (selectedPlaylist ? extractPlaylistDailyStats(selectedPlaylist.id, dailyStats) : dailyStats),
+    [selectedPlaylist, dailyStats]
+  );
+
+  const scopedBookmarks = useMemo(
+    () => (selectedPlaylist ? bookmarks.filter((b) => b.playlistId === selectedPlaylist.id) : bookmarks),
+    [selectedPlaylist, bookmarks]
+  );
+
+  const playlistTimelineMeta = useMemo(
+    () => (selectedPlaylist ? getPlaylistTimelineMeta(selectedPlaylist, scopedDailyStats) : null),
+    [selectedPlaylist, scopedDailyStats]
+  );
+
+  // Quick summary chips for every playlist in the top Personal Playlist Scope Selector
+  const playlistScopeCards = useMemo(() => {
+    return playlists.map((pl, idx) => {
+      const plStats = extractPlaylistDailyStats(pl.id, dailyStats);
+      const plStreaks = calculateStreaks(plStats);
+      const plMeta = getPlaylistTimelineMeta(pl, plStats);
+      const done = pl.videos.filter((v) => v.completed).length;
+      const total = pl.videos.length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+      return {
+        id: pl.id,
+        name: pl.name,
+        color: pl.accentColor || DONUT_PALETTE[idx % DONUT_PALETTE.length],
+        done,
+        total,
+        pct,
+        streak: plStreaks.current,
+        startedDateLabel: plMeta.startedDateLabel,
+        daysSinceStart: plMeta.daysSinceStart,
+        consistencyPct: plMeta.consistencyPct,
+      };
+    });
+  }, [playlists, dailyStats]);
+
   const [heatmapMode, setHeatmapMode] = useState<'monthly' | 'yearly'>('monthly');
   const [monthCursor, setMonthCursor] = useState(() => {
     const d = new Date();
@@ -77,6 +154,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     seconds: number;
     completed: number;
     sessions: number;
+    isPreStart?: boolean;
+    isStartDay?: boolean;
   } | null>(null);
   const [hoveredDonutIdx, setHoveredDonutIdx] = useState<number | null>(null);
   const [hoveredMonthPoint, setHoveredMonthPoint] = useState<number | null>(null);
@@ -102,28 +181,41 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     refreshStorage();
   }, [playlists.length, bookmarks.length, state.pdfQueue.length]);
 
-  const streaks = useMemo(() => calculateStreaks(dailyStats), [dailyStats]);
-  const courseEta = useMemo(() => computeCourseEtaAndTimeSaved(playlists, dailyStats), [playlists, dailyStats]);
+  const streaks = useMemo(() => calculateStreaks(scopedDailyStats), [scopedDailyStats]);
+  const courseEta = useMemo(
+    () => computeCourseEtaAndTimeSaved(scopedPlaylists, scopedDailyStats),
+    [scopedPlaylists, scopedDailyStats]
+  );
 
   const totals = useMemo(() => {
-    const allVideos = playlists.flatMap((p) => p.videos);
-    const totalSeconds = Object.values(dailyStats).reduce((s, d) => s + d.seconds, 0);
+    const allVideos = scopedPlaylists.flatMap((p) => p.videos);
+    const dailySeconds = Object.values(scopedDailyStats).reduce((s, d) => s + d.seconds, 0);
+    const totalSeconds = playlistTimelineMeta
+      ? playlistTimelineMeta.effectiveWatchSeconds
+      : dailySeconds;
     const completed = allVideos.filter((v) => v.completed).length;
     const totalVideos = allVideos.length;
     const rate = totalVideos > 0 ? Math.round((completed / totalVideos) * 100) : 0;
-    const speedSum = Object.values(dailyStats).reduce((s, d) => s + (d.speedSum || 0), 0);
-    const speedSamples = Object.values(dailyStats).reduce((s, d) => s + (d.speedSamples || 0), 0);
+    const speedSum = Object.values(scopedDailyStats).reduce((s, d) => s + (d.speedSum || 0), 0);
+    const speedSamples = Object.values(scopedDailyStats).reduce((s, d) => s + (d.speedSamples || 0), 0);
     const avgSpeed = speedSamples > 0 ? speedSum / speedSamples : 1.0;
     const totalCourseSeconds = allVideos.reduce((s, v) => s + (v.duration || 0), 0);
-    return { totalSeconds, completed, totalVideos, rate, avgSpeed, totalCourseSeconds };
-  }, [playlists, dailyStats]);
+    return { totalSeconds, dailySeconds, completed, totalVideos, rate, avgSpeed, totalCourseSeconds };
+  }, [scopedPlaylists, scopedDailyStats, playlistTimelineMeta]);
 
-  // 1. YEARLY 365-DAY HEATMAP
+  const globalRate = useMemo(() => {
+    const allVids = playlists.flatMap((p) => p.videos);
+    const done = allVids.filter((v) => v.completed).length;
+    return allVids.length > 0 ? Math.round((done / allVids.length) * 100) : 0;
+  }, [playlists]);
+
+  // 1. YEARLY 365-DAY HEATMAP (Scoped to Global OR Selected Playlist with Pre-Start Awareness!)
   const { heatmapWeeks, monthLabels, activeDaysCount, yearSeconds } = useMemo(() => {
     const today = new Date();
     const start = new Date(today);
     start.setDate(today.getDate() - 364);
     start.setDate(start.getDate() - start.getDay());
+    const startKey = playlistTimelineMeta?.startDateKey ?? null;
 
     const weeks: {
       date: string;
@@ -133,6 +225,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       sessions: number;
       level: number;
       isFuture: boolean;
+      isPreStart: boolean;
+      isStartDay: boolean;
     }[][] = [];
     const months: { label: string; col: number }[] = [];
     let lastMonth = -1;
@@ -147,11 +241,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       for (let d = 0; d < 7; d++) {
         const key = toLocalDateKey(cursor);
         const isFuture = cursor > today;
-        const stat = dailyStats[key];
-        const seconds = isFuture ? 0 : stat?.seconds ?? 0;
-        const completed = isFuture ? 0 : stat?.videosCompleted ?? 0;
-        const sessions = isFuture ? 0 : stat?.sessions ?? 0;
-        if (!isFuture && seconds > 0) {
+        const isPreStart = Boolean(startKey && !isFuture && key < startKey);
+        const isStartDay = Boolean(startKey && key === startKey);
+        const stat = scopedDailyStats[key];
+        const seconds = isFuture || isPreStart ? 0 : stat?.seconds ?? 0;
+        const completed = isFuture || isPreStart ? 0 : stat?.videosCompleted ?? 0;
+        const sessions = isFuture || isPreStart ? 0 : stat?.sessions ?? 0;
+        if (!isFuture && !isPreStart && seconds > 0) {
           activeDays += 1;
           totalSec += seconds;
         }
@@ -164,7 +260,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           day: 'numeric',
           year: 'numeric',
         });
-        week.push({ date: key, label, seconds, completed, sessions, level, isFuture });
+        week.push({ date: key, label, seconds, completed, sessions, level, isFuture, isPreStart, isStartDay });
         cursor.setDate(cursor.getDate() + 1);
       }
       if (weekMonth !== lastMonth && col > 0) {
@@ -180,15 +276,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       col += 1;
     }
     return { heatmapWeeks: weeks, monthLabels: months, activeDaysCount: activeDays, yearSeconds: totalSec };
-  }, [dailyStats]);
+  }, [scopedDailyStats, playlistTimelineMeta?.startDateKey]);
 
-  // 2. MONTHLY CALENDAR HEATMAP
+  // 2. MONTHLY CALENDAR HEATMAP (Scoped to Global OR Selected Playlist with START & Pre-Start markers!)
   const monthlyHeatmap = useMemo(() => {
     const year = monthCursor.getFullYear();
     const month = monthCursor.getMonth();
     const firstDow = new Date(year, month, 1).getDay();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const todayKey = toLocalDateKey();
+    const startKey = playlistTimelineMeta?.startDateKey ?? null;
 
     const cells: {
       key: string;
@@ -200,6 +297,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       level: number;
       isToday: boolean;
       isFuture: boolean;
+      isPreStart: boolean;
+      isStartDay: boolean;
     }[] = [];
 
     for (let i = 0; i < firstDow; i++) {
@@ -213,6 +312,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         level: 0,
         isToday: false,
         isFuture: false,
+        isPreStart: false,
+        isStartDay: false,
       });
     }
 
@@ -225,10 +326,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       const dt = new Date(year, month, d);
       const key = toLocalDateKey(dt);
       const isFuture = key > todayKey;
-      const stat = dailyStats[key];
-      const seconds = isFuture ? 0 : stat?.seconds ?? 0;
-      const completed = isFuture ? 0 : stat?.videosCompleted ?? 0;
-      const sessions = isFuture ? 0 : stat?.sessions ?? 0;
+      const isPreStart = Boolean(startKey && !isFuture && key < startKey);
+      const isStartDay = Boolean(startKey && key === startKey);
+      const stat = scopedDailyStats[key];
+      const seconds = isFuture || isPreStart ? 0 : stat?.seconds ?? 0;
+      const completed = isFuture || isPreStart ? 0 : stat?.videosCompleted ?? 0;
+      const sessions = isFuture || isPreStart ? 0 : stat?.sessions ?? 0;
       if (seconds > 0) {
         monthSeconds += seconds;
         monthActiveDays += 1;
@@ -249,6 +352,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         level,
         isToday: key === todayKey,
         isFuture,
+        isPreStart,
+        isStartDay,
       });
     }
 
@@ -261,7 +366,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       peakDay,
       peakSeconds,
     };
-  }, [monthCursor, dailyStats]);
+  }, [monthCursor, scopedDailyStats, playlistTimelineMeta?.startDateKey]);
 
   // 3. DONUT CHART: Watch Time & Mastery Distribution Across Playlists
   const playlistDonut = useMemo(() => {
@@ -303,7 +408,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     return { segments, basis, sumWatch };
   }, [playlists]);
 
-  // 4. 6-MONTH WATCH TIME TREND AREA CHART + DAY-OF-WEEK FOCUS DISTRIBUTION
+  // 4. 6-MONTH WATCH TIME TREND AREA CHART + DAY-OF-WEEK FOCUS DISTRIBUTION (Scoped to Global OR Selected Playlist)
   const sixMonthTrend = useMemo(() => {
     const now = new Date();
     const buckets: { key: string; label: string; minutes: number; sessions: number }[] = [];
@@ -312,7 +417,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       let secs = 0;
       let sess = 0;
-      Object.values(dailyStats).forEach((st) => {
+      Object.values(scopedDailyStats).forEach((st) => {
         if (st.date.startsWith(ym)) {
           secs += st.seconds;
           sess += st.sessions || 0;
@@ -326,12 +431,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       });
     }
     return buckets;
-  }, [dailyStats]);
+  }, [scopedDailyStats]);
 
   const weekdayDist = useMemo(() => {
     const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const mins = Array(7).fill(0) as number[];
-    Object.values(dailyStats).forEach((st) => {
+    Object.values(scopedDailyStats).forEach((st) => {
       const dt = new Date(`${st.date}T00:00:00`);
       if (!Number.isNaN(dt.getTime())) {
         mins[dt.getDay()] += Math.round(st.seconds / 60);
@@ -343,7 +448,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       minutes: mins[idx],
       pct: Math.round((mins[idx] / maxM) * 100),
     }));
-  }, [dailyStats]);
+  }, [scopedDailyStats]);
 
   // 5. STORAGE BREAKDOWN: Separates Actual Browser Storage Used vs Linked Original Videos on Disk (Requirement 13)
   const storageBreakdown = useMemo(() => {
@@ -386,7 +491,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const achievements = [
     { title: 'Privacy Pioneer', desc: '100% local learning vault active', unlocked: true },
     { title: 'Deep Focus Streak', desc: 'Maintain a 3+ day learning streak', unlocked: streaks.best >= 3 },
-    { title: 'Visual Note Taker', desc: 'Capture 3+ timestamped bookmarks', unlocked: bookmarks.length >= 3 },
+    { title: 'Visual Note Taker', desc: 'Capture 3+ timestamped bookmarks', unlocked: scopedBookmarks.length >= 3 },
     { title: 'Course Finisher', desc: 'Complete at least 1 lesson', unlocked: totals.completed >= 1 },
     { title: 'Marathon Learner', desc: 'Accumulate 5+ hours of study', unlocked: totals.totalSeconds >= 5 * 3600 },
   ];
@@ -448,14 +553,139 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         )}
 
+        {/* 0. PERSONAL PLAYLIST SCOPE TRACKER — Switch seamlessly between Global & Any Individual Playlist! */}
+        {playlists.length > 0 && (
+          <div className="card sp-analytics-scope-card" data-testid="analytics-scope-bar" style={{ marginBottom: 18 }}>
+            <div className="sp-scope-header">
+              <div>
+                <div className="card-title" style={{ margin: 0 }}>
+                  <Layers size={16} color="var(--accent)" />
+                  {selectedPlaylist ? `Personal Tracker · ${selectedPlaylist.name}` : 'Personal Tracker · All Playlists'}
+                </div>
+                <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 3 }}>
+                  {selectedPlaylist && playlistTimelineMeta ? (
+                    <>
+                      Added <strong>{playlistTimelineMeta.startedDateLabel}</strong> (Day{' '}
+                      <strong>{playlistTimelineMeta.daysSinceStart}</strong>) ·{' '}
+                      <strong>{playlistTimelineMeta.consistencyPct}%</strong> consistency since start (
+                      {playlistTimelineMeta.activeDaysSinceStart}/{playlistTimelineMeta.daysSinceStart} days)
+                    </>
+                  ) : (
+                    <>
+                      Inspect overall progress across all <strong>{playlists.length}</strong> playlists, or click any playlist below for its own personal progress, monthly &amp; yearly heatmaps, and ETA from the day it was added.
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {playlists.length >= 4 && (
+                <div style={{ minWidth: 220 }}>
+                  <ProSelect
+                    size="sm"
+                    value={effectiveScopeId}
+                    onChange={handleSelectScope}
+                    ariaLabel="Filter progress by playlist"
+                    options={[
+                      { value: 'all', label: `All Playlists (${playlists.length})`, badge: `${globalRate}%` },
+                      ...playlistScopeCards.map((c) => ({
+                        value: c.id,
+                        label: c.name,
+                        badge: `${c.pct}%`,
+                      })),
+                    ]}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="sp-scope-pills" role="tablist" aria-label="Playlist Progress Scope">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={effectiveScopeId === 'all'}
+                data-testid="scope-pill-all"
+                className={`sp-scope-pill ${effectiveScopeId === 'all' ? 'active' : ''}`}
+                onClick={() => handleSelectScope('all')}
+              >
+                <span className="sp-scope-dot" style={{ background: 'var(--accent)' }} />
+                <span className="sp-scope-pill-name">All Playlists</span>
+                <span className="sp-scope-pill-pct">{globalRate}%</span>
+              </button>
+
+              {playlistScopeCards.map((card) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={effectiveScopeId === card.id}
+                  data-testid={`scope-pill-${card.id}`}
+                  className={`sp-scope-pill ${effectiveScopeId === card.id ? 'active' : ''}`}
+                  onClick={() => handleSelectScope(card.id)}
+                  title={`${card.name} — Started ${card.startedDateLabel} · ${card.done}/${card.total} done (${card.pct}%)`}
+                >
+                  <span className="sp-scope-dot" style={{ background: card.color }} />
+                  <span className="sp-scope-pill-name">{card.name}</span>
+                  <span className="sp-scope-pill-pct">{card.pct}%</span>
+                  {card.streak > 0 && (
+                    <span className="sp-scope-pill-streak">🔥{card.streak}d</span>
+                  )}
+                </button>
+              ))}
+            </div>
+
+            {selectedPlaylist && playlistTimelineMeta && (
+              <div className="sp-scope-meta-strip" data-testid="playlist-timeline-meta">
+                <div className="sp-scope-meta-items">
+                  <span className="sp-scope-meta-badge">
+                    <Sparkles size={12} /> Started <strong>{playlistTimelineMeta.startedDateLabel}</strong>
+                  </span>
+                  <span className="sp-scope-meta-badge">
+                    Day <strong>{playlistTimelineMeta.daysSinceStart}</strong> of this playlist
+                  </span>
+                  <span className="sp-scope-meta-badge">
+                    Consistency <strong>{playlistTimelineMeta.consistencyPct}%</strong> ({playlistTimelineMeta.activeDaysSinceStart}/{playlistTimelineMeta.daysSinceStart}d)
+                  </span>
+                  <span className="sp-scope-meta-badge">
+                    Remaining <strong>{Math.max(0, totals.totalVideos - totals.completed)}</strong>{' '}
+                    {totals.totalVideos - totals.completed === 1 ? 'lesson' : 'lessons'}
+                    {courseEta.remainingSeconds > 0 ? ` (${formatDurationHuman(courseEta.remainingSeconds)})` : ''}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ height: 28, fontSize: 11.5 }}
+                    onClick={() => {
+                      const d = parseLocalDateKey(playlistTimelineMeta.startDateKey);
+                      setMonthCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+                      setHeatmapMode('monthly');
+                    }}
+                  >
+                    <Calendar size={12} /> Jump to Start Month
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    style={{ height: 28, fontSize: 11.5 }}
+                    onClick={() => handleSelectScope('all')}
+                  >
+                    All Playlists
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* 1. PRO KPI ROW */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 20 }}>
           <div className="sp-kpi-card pastel-white">
             <div className="sp-kpi-top">
-              <span className="sp-kpi-label">TOTAL WATCH TIME</span>
+              <span className="sp-kpi-label">{selectedPlaylist ? 'PLAYLIST WATCH TIME' : 'TOTAL WATCH TIME'}</span>
               <span className="sp-kpi-icon blue"><Clock size={16} /></span>
             </div>
-            <div className="sp-kpi-val">{formatDurationHuman(totals.totalSeconds)}</div>
+            <div className="sp-kpi-val" data-testid="kpi-watch-time">{formatDurationHuman(totals.totalSeconds)}</div>
             <div className="sp-kpi-sub">
               Avg {totals.avgSpeed.toFixed(2)}× · Saved {formatDurationHuman(courseEta.timeSavedSeconds)}
             </div>
@@ -463,10 +693,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
           <div className="sp-kpi-card pastel-mint">
             <div className="sp-kpi-top">
-              <span className="sp-kpi-label">COURSE MASTERY &amp; ETA</span>
+              <span className="sp-kpi-label">{selectedPlaylist ? 'PLAYLIST MASTERY & ETA' : 'COURSE MASTERY & ETA'}</span>
               <span className="sp-kpi-icon"><CheckCircle2 size={16} /></span>
             </div>
-            <div className="sp-kpi-val">{totals.rate}%</div>
+            <div className="sp-kpi-val" data-testid="kpi-mastery-rate">{totals.rate}%</div>
             <div className="sp-kpi-sub">
               {totals.completed}/{totals.totalVideos} lessons · ETA: {courseEta.targetDateLabel}
             </div>
@@ -474,18 +704,22 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
           <div className="sp-kpi-card pastel-yellow">
             <div className="sp-kpi-top">
-              <span className="sp-kpi-label">CONSISTENCY STREAK</span>
+              <span className="sp-kpi-label">{selectedPlaylist ? 'PLAYLIST STREAK' : 'CONSISTENCY STREAK'}</span>
               <span className="sp-kpi-icon"><Flame size={16} /></span>
             </div>
-            <div className="sp-kpi-val">{streaks.current} days</div>
+            <div className="sp-kpi-val" data-testid="kpi-streak">{streaks.current} days</div>
             <div className="sp-kpi-sub">
-              Best: {streaks.best}d · {activeDaysCount} active days/yr
+              {playlistTimelineMeta ? (
+                <>Best: {streaks.best}d · {playlistTimelineMeta.consistencyPct}% since {playlistTimelineMeta.startedDateLabel}</>
+              ) : (
+                <>Best: {streaks.best}d · {activeDaysCount} active days/yr</>
+              )}
             </div>
           </div>
 
           <div className="sp-kpi-card pastel-lavender">
             <div className="sp-kpi-top" style={{ alignItems: 'center' }}>
-              <span className="sp-kpi-label">DAILY GOAL</span>
+              <span className="sp-kpi-label">{selectedPlaylist ? 'TODAY ON PLAYLIST' : 'DAILY GOAL'}</span>
               <div style={{ width: 108 }}>
                 <ProSelect
                   size="sm"
@@ -508,12 +742,13 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           </div>
         </div>
 
-        {/* 2. INTERACTIVE HEATMAP STUDIO (MONTHLY + YEARLY SWITCHER) */}
+        {/* 2. INTERACTIVE HEATMAP STUDIO (MONTHLY + YEARLY SWITCHER — PERSONAL PER PLAYLIST & GLOBAL) */}
         <div className="card gh-heatmap-card" style={{ marginBottom: 20 }}>
           <div className="gh-heatmap-head">
             <div>
               <div className="card-title" style={{ margin: 0 }}>
-                <Calendar size={16} color="var(--teal)" /> Study Activity Heatmap
+                <Calendar size={16} color="var(--teal)" />{' '}
+                {selectedPlaylist ? `${selectedPlaylist.name} — Activity Heatmap` : 'Study Activity Heatmap'}
               </div>
               <div className="gh-heatmap-sub">
                 {heatmapMode === 'monthly' ? (
@@ -521,6 +756,16 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     <strong>{monthlyHeatmap.monthActiveDays}</strong> active days in {monthlyHeatmap.title} ·{' '}
                     <strong>{formatDurationHuman(monthlyHeatmap.monthSeconds)}</strong> watched · Peak:{' '}
                     <strong>{monthlyHeatmap.peakDay}</strong>
+                  </>
+                ) : selectedPlaylist && playlistTimelineMeta ? (
+                  <>
+                    Started <strong>{playlistTimelineMeta.startedDateLabel}</strong> (Day{' '}
+                    <strong>{playlistTimelineMeta.daysSinceStart}</strong>) ·{' '}
+                    <strong>{playlistTimelineMeta.activeDaysSinceStart}</strong> active{' '}
+                    {playlistTimelineMeta.activeDaysSinceStart === 1 ? 'day' : 'days'} (
+                    <strong>{playlistTimelineMeta.consistencyPct}%</strong> consistency) ·{' '}
+                    <strong>{formatDurationHuman(yearSeconds)}</strong> tracked · Best streak:{' '}
+                    <strong>{streaks.best}d</strong>
                   </>
                 ) : (
                   <>
@@ -530,6 +775,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   </>
                 )}
               </div>
+              {playlistTimelineMeta?.hasLegacyUntrackedTime && (
+                <div style={{ fontSize: 11.5, color: 'var(--accent-ink)', marginTop: 4, fontWeight: 600 }}>
+                  Per-playlist daily log tracks every session automatically from today forward; earlier total watch time ({formatDurationHuman(playlistTimelineMeta.videoWatchSeconds)}) is preserved above.
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -598,7 +848,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                       key={cell.key}
                       className={`pro-month-cell level-${cell.level} ${cell.isToday ? 'is-today' : ''} ${
                         cell.isFuture ? 'is-future' : ''
-                      }`}
+                      } ${cell.isPreStart ? 'is-prestart' : ''} ${cell.isStartDay ? 'is-start-day' : ''}`}
                       onMouseEnter={() =>
                         !cell.isFuture &&
                         setHoveredCell({
@@ -607,14 +857,29 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                           seconds: cell.seconds,
                           completed: cell.completed,
                           sessions: cell.sessions,
+                          isPreStart: cell.isPreStart,
+                          isStartDay: cell.isStartDay,
                         })
                       }
                       onMouseLeave={() => setHoveredCell(null)}
-                      title={`${cell.label}: ${cell.seconds > 0 ? formatDurationHuman(cell.seconds) : 'No study'}`}
+                      title={
+                        cell.isPreStart
+                          ? `${cell.label}: Before this playlist was added`
+                          : `${cell.label}: ${cell.seconds > 0 ? formatDurationHuman(cell.seconds) : 'No study'}${cell.isStartDay ? ' (Playlist Added)' : ''}`
+                      }
                     >
-                      <span className="pro-month-daynum">{cell.day}</span>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                        <span className="pro-month-daynum">{cell.day}</span>
+                        {cell.isStartDay && <span className="pro-month-start-tag">START</span>}
+                      </div>
                       <span className="pro-month-mins">
-                        {cell.seconds > 0 ? formatDurationHuman(cell.seconds) : cell.isFuture ? '' : '—'}
+                        {cell.isPreStart
+                          ? ''
+                          : cell.seconds > 0
+                          ? formatDurationHuman(cell.seconds)
+                          : cell.isFuture
+                          ? ''
+                          : '—'}
                       </span>
                       {cell.completed > 0 && (
                         <span className="pro-month-done">✓{cell.completed}</span>
@@ -653,8 +918,14 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                         {week.map((cell) => (
                           <div
                             key={cell.date}
-                            className={`gh-cell level-${cell.level} ${cell.isFuture ? 'is-future' : ''}`}
-                            title={`${cell.label}: ${cell.seconds > 0 ? formatDurationHuman(cell.seconds) : '0m'}`}
+                            className={`gh-cell level-${cell.level} ${cell.isFuture ? 'is-future' : ''} ${
+                              cell.isPreStart ? 'is-prestart' : ''
+                            } ${cell.isStartDay ? 'is-start-day' : ''}`}
+                            title={
+                              cell.isPreStart
+                                ? `${cell.label}: Before this playlist was added`
+                                : `${cell.label}: ${cell.seconds > 0 ? formatDurationHuman(cell.seconds) : '0m'}${cell.isStartDay ? ' · Playlist Started' : ''}`
+                            }
                             onMouseEnter={() =>
                               !cell.isFuture &&
                               setHoveredCell({
@@ -663,6 +934,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                                 seconds: cell.seconds,
                                 completed: cell.completed,
                                 sessions: cell.sessions,
+                                isPreStart: cell.isPreStart,
+                                isStartDay: cell.isStartDay,
                               })
                             }
                             onMouseLeave={() => setHoveredCell(null)}
@@ -679,16 +952,31 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
           <div className="gh-heatmap-footer">
             <div className="gh-tooltip-inline" role="status" aria-live="polite">
               {hoveredCell ? (
-                <>
-                  <strong>{hoveredCell.label}</strong> ·{' '}
-                  {hoveredCell.seconds > 0 ? formatDurationHuman(hoveredCell.seconds) : 'No study'}
-                  {hoveredCell.completed > 0 ? ` · ${hoveredCell.completed} done` : ''}
-                </>
+                hoveredCell.isPreStart ? (
+                  <>
+                    <strong>{hoveredCell.label}</strong> · Before this playlist was added
+                  </>
+                ) : (
+                  <>
+                    <strong>{hoveredCell.label}</strong>
+                    {hoveredCell.isStartDay ? ' (Start Day)' : ''} ·{' '}
+                    {hoveredCell.seconds > 0 ? formatDurationHuman(hoveredCell.seconds) : 'No study'}
+                    {hoveredCell.completed > 0 ? ` · ${hoveredCell.completed} done` : ''}
+                  </>
+                )
+              ) : selectedPlaylist ? (
+                `Hover any day to inspect ${selectedPlaylist.name} study minutes & completed lessons`
               ) : (
                 'Hover any day to inspect exact study minutes & completed lessons'
               )}
             </div>
             <div className="gh-legend">
+              {selectedPlaylist && (
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginRight: 8 }}>
+                  <span className="gh-cell is-prestart" aria-hidden="true" />
+                  <span>Before added</span>
+                </span>
+              )}
               <span>Less</span>
               {[0, 1, 2, 3, 4].map((lvl) => (
                 <span key={lvl} className={`gh-cell level-${lvl}`} aria-hidden="true" />
@@ -729,6 +1017,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                           strokeDasharray={`${dash} ${donutC}`}
                           strokeDashoffset={-seg.startFrac * donutC}
                           style={{ transition: 'stroke-width 0.18s ease', cursor: 'pointer' }}
+                          onClick={() => handleSelectScope(effectiveScopeId === seg.id ? 'all' : seg.id)}
                           onMouseEnter={() => setHoveredDonutIdx(i)}
                           onMouseLeave={() => setHoveredDonutIdx(null)}
                         />
@@ -753,13 +1042,23 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   {playlistDonut.segments.slice(0, 6).map((seg, i) => (
                     <div
                       key={seg.id}
-                      className={`pro-donut-row ${hoveredDonutIdx === i ? 'is-active' : ''}`}
+                      className={`pro-donut-row ${hoveredDonutIdx === i || effectiveScopeId === seg.id ? 'is-active' : ''}`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => handleSelectScope(effectiveScopeId === seg.id ? 'all' : seg.id)}
                       onMouseEnter={() => setHoveredDonutIdx(i)}
                       onMouseLeave={() => setHoveredDonutIdx(null)}
+                      title="Click to inspect this playlist's personal progress & heatmaps"
                     >
                       <span className="pro-donut-swatch" style={{ background: seg.color }} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="pro-donut-name">{seg.name}</div>
+                        <div className="pro-donut-name">
+                          {seg.name}
+                          {effectiveScopeId === seg.id && (
+                            <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 900, color: 'var(--accent-ink)' }}>
+                              ● VIEWING
+                            </span>
+                          )}
+                        </div>
                         <div className="pro-donut-meta">
                           {seg.done}/{seg.total} done ({seg.pctDone}%) · {formatDurationHuman(seg.watchSec)} watched
                         </div>
@@ -774,9 +1073,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
           {/* 6-Month Watch Trend Area Chart + Weekday Focus Strip */}
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
               <div className="card-title" style={{ margin: 0 }}>
-                <TrendingUp size={16} color="var(--teal)" /> 6-Month Watch Velocity
+                <TrendingUp size={16} color="var(--teal)" />{' '}
+                {selectedPlaylist ? `6-Month Velocity · ${selectedPlaylist.name}` : '6-Month Watch Velocity'}
               </div>
               <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
                 {hoveredMonthPoint !== null && sixMonthTrend[hoveredMonthPoint]

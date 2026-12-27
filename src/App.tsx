@@ -119,6 +119,7 @@ import {
   pickSubtitleFolderEntries,
   SubtitleFileEntry,
 } from './lib/subtitleMatcher';
+import { recordDailyPlaylistActivity } from './lib/playlistAnalytics';
 import { VideoPlayerController, VideoPlayerStage } from './components/VideoPlayerStage';
 import { SleepBreakOverlay } from './components/SleepBreakOverlay';
 import { PlaylistSidebar } from './components/PlaylistSidebar';
@@ -247,6 +248,7 @@ export function App() {
     return loaded;
   });
   const [view, setView] = useState<AppView>(() => parseHashRoute().view);
+  const [analyticsPlaylistId, setAnalyticsPlaylistId] = useState<string>('all');
   const [theaterMode, setTheaterMode] = useState(false);
   const [showLeftPanel, setShowLeftPanel] = useState(true);
   const [miniPos, setMiniPos] = useState<{ x: number; y: number } | null>(null);
@@ -1079,10 +1081,12 @@ export function App() {
       const todayKey = toLocalDateKey();
       setState((prev) => {
         let newlyCompleted = false;
+        let ownerPlaylistId: string | undefined;
         const playlists = prev.playlists.map((pl) => ({
           ...pl,
           videos: pl.videos.map((v) => {
             if (v.id !== videoId) return v;
+            ownerPlaylistId = pl.id;
             const effectiveDur = duration > 0 ? duration : v.duration;
             const autoDone =
               effectiveDur > 0 && position / effectiveDur >= prev.settings.autoCompleteThreshold;
@@ -1097,28 +1101,14 @@ export function App() {
           }),
         }));
 
-        const existingDay = prev.dailyStats[todayKey] ?? {
-          date: todayKey,
-          seconds: 0,
-          videosCompleted: 0,
-          sessions: 1,
-          speedSum: 0,
-          speedSamples: 0,
-        };
-
-        const dailyStats =
-          deltaWatchSec > 0 || newlyCompleted
-            ? {
-                ...prev.dailyStats,
-                [todayKey]: {
-                  ...existingDay,
-                  seconds: existingDay.seconds + deltaWatchSec,
-                  videosCompleted: existingDay.videosCompleted + (newlyCompleted ? 1 : 0),
-                  speedSum: existingDay.speedSum + (deltaWatchSec > 0 ? speed : 0),
-                  speedSamples: existingDay.speedSamples + (deltaWatchSec > 0 ? 1 : 0),
-                },
-              }
-            : prev.dailyStats;
+        const dailyStats = recordDailyPlaylistActivity(
+          prev.dailyStats,
+          todayKey,
+          ownerPlaylistId,
+          deltaWatchSec,
+          newlyCompleted ? 1 : 0,
+          speed
+        );
 
         const studyPlan = newlyCompleted
           ? prev.studyPlan.map((item) =>
@@ -1420,29 +1410,18 @@ export function App() {
     const willBeCompleted = targetVideo ? !targetVideo.completed : false;
 
     setState((prev) => {
+      let ownerPlaylistId: string | undefined;
       const playlists = prev.playlists.map((pl) => ({
         ...pl,
-        videos: pl.videos.map((v) =>
-          v.id === videoId ? { ...v, completed: !v.completed } : v
-        ),
+        videos: pl.videos.map((v) => {
+          if (v.id !== videoId) return v;
+          ownerPlaylistId = pl.id;
+          return { ...v, completed: !v.completed };
+        }),
       }));
 
-      const existingDay = prev.dailyStats[todayKey] ?? {
-        date: todayKey,
-        seconds: 0,
-        videosCompleted: 0,
-        sessions: 1,
-        speedSum: 0,
-        speedSamples: 0,
-      };
       const dailyStats = willBeCompleted
-        ? {
-            ...prev.dailyStats,
-            [todayKey]: {
-              ...existingDay,
-              videosCompleted: existingDay.videosCompleted + 1,
-            },
-          }
+        ? recordDailyPlaylistActivity(prev.dailyStats, todayKey, ownerPlaylistId, 0, 1, 1)
         : prev.dailyStats;
 
       const studyPlan = prev.studyPlan.map((item) =>
@@ -2682,6 +2661,10 @@ export function App() {
             profile={state.settings.profile}
             hub={state.settings.hub}
             onOpenVideo={(plId, vidId) => selectVideo(plId, vidId)}
+            onOpenPlaylistAnalytics={(plId) => {
+              setAnalyticsPlaylistId(plId);
+              navigateView('analytics');
+            }}
             onEditPlaylist={(plId) => setEditingPlaylistId(plId)}
             onDeletePlaylist={handleDeletePlaylist}
             onOpenImport={() => setImportTarget('new')}
@@ -2709,12 +2692,14 @@ export function App() {
             bookmarks={state.bookmarks}
             dailyStats={state.dailyStats}
             dailyGoalMinutes={state.settings.dailyGoalMinutes}
+            selectedPlaylistId={analyticsPlaylistId}
+            onSelectPlaylistId={setAnalyticsPlaylistId}
             onChangeDailyGoal={(mins) => updateSettings((prev) => ({ ...prev, dailyGoalMinutes: mins }))}
             onClearBookmarks={() => setState((prev) => ({ ...prev, bookmarks: [], pdfQueue: [] }))}
             onClearWatchHistory={() => setState((prev) => ({ ...prev, dailyStats: {} }))}
             onClearCachedVideos={handleClearCachedVideos}
             onLoadSampleHistory={() => {
-              setState((prev) => ({ ...prev, dailyStats: buildSampleDailyStats() }));
+              setState((prev) => ({ ...prev, dailyStats: buildSampleDailyStats(prev.playlists) }));
               notify('Loaded 45-day sample study history', 'info');
             }}
             onResetAllData={async () => {

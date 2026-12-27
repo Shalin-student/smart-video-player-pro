@@ -103,6 +103,14 @@ export interface Playlist {
   skipOutroSeconds?: number;
 }
 
+export interface PlaylistDayStats {
+  seconds: number;
+  videosCompleted: number;
+  sessions: number;
+  speedSum: number;
+  speedSamples: number;
+}
+
 export interface DailyWatchStats {
   date: string; // YYYY-MM-DD
   seconds: number;
@@ -110,6 +118,8 @@ export interface DailyWatchStats {
   sessions: number;
   speedSum: number;
   speedSamples: number;
+  /** Per-playlist daily breakdown — tracked automatically for every playlist from its start date */
+  byPlaylist?: Record<string, PlaylistDayStats>;
 }
 
 export type PlanStatus = 'scheduled' | 'in_progress' | 'completed' | 'missed';

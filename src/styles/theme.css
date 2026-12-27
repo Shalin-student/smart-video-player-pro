@@ -12782,6 +12782,192 @@ button:active:not(:disabled),
   }
 }
 
+/* ==========================================================================
+   PER-PLAYLIST PERSONAL PROGRESS TRACKER & ADAPTIVE PRE-START HEATMAP CELLS
+   ========================================================================== */
+
+.sp-analytics-scope-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sp-scope-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.sp-scope-pills {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-height: 112px;
+  overflow-y: auto;
+  padding: 2px 1px;
+}
+
+.sp-scope-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 12.2px;
+  font-weight: 700;
+  cursor: pointer;
+  max-width: 260px;
+  transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.sp-scope-pill:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.sp-scope-pill.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+  box-shadow: 0 4px 12px rgba(68, 82, 255, 0.28);
+}
+
+[data-theme='neobrutalism'] .sp-scope-pill {
+  border: 2px solid #000000;
+  border-radius: 10px !important;
+  background: #ffffff;
+  color: #000000;
+  box-shadow: 2px 2px 0 #000000;
+}
+
+[data-theme='neobrutalism'] .sp-scope-pill.active {
+  background: #ffe033;
+  color: #000000;
+  border-color: #000000;
+  box-shadow: 3px 3px 0 #000000;
+}
+
+.sp-scope-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px !important;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+.sp-scope-pill-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sp-scope-pill-pct {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.sp-scope-pill.active .sp-scope-pill-pct {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+[data-theme='neobrutalism'] .sp-scope-pill.active .sp-scope-pill-pct {
+  background: #000000;
+  color: #ffe033;
+}
+
+.sp-scope-pill-streak {
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.sp-scope-meta-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.sp-scope-meta-items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sp-scope-meta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Pre-start days (before a playlist was added) vs active timeline days */
+.pro-month-cell.is-prestart {
+  opacity: 0.36;
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    rgba(148, 163, 184, 0.14) 4px,
+    rgba(148, 163, 184, 0.14) 8px
+  ) !important;
+  border-style: dashed !important;
+}
+
+.pro-month-cell.is-start-day {
+  box-shadow: inset 0 0 0 2px #f59e0b;
+}
+
+.pro-month-start-tag {
+  font-size: 8.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #ffe033;
+  color: #000000;
+  border: 1px solid #000000;
+  line-height: 1.1;
+}
+
+.gh-cell.is-prestart {
+  opacity: 0.24 !important;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(148, 163, 184, 0.25),
+    rgba(148, 163, 184, 0.25) 2px,
+    transparent 2px,
+    transparent 4px
+  ) !important;
+}
+
+.gh-cell.is-start-day {
+  outline: 2px solid #f59e0b;
+  outline-offset: -1px;
+}
+
 
 
 

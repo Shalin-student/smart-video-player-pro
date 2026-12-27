@@ -46,6 +46,7 @@ interface HomeViewProps {
   profile: StudioProfile;
   hub: HubCustomization;
   onOpenVideo: (playlistId: string, videoId: string) => void;
+  onOpenPlaylistAnalytics?: (playlistId: string) => void;
   onEditPlaylist: (playlistId: string) => void;
   onDeletePlaylist: (playlistId: string) => void;
   onOpenImport: () => void;
@@ -94,6 +95,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   profile,
   hub,
   onOpenVideo,
+  onOpenPlaylistAnalytics,
   onEditPlaylist,
   onDeletePlaylist,
   onOpenImport,
@@ -509,6 +511,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       )}
 
                       <div className="sp-card-hover-tools" onClick={(e) => e.stopPropagation()}>
+                        {onOpenPlaylistAnalytics && (
+                          <button
+                            type="button"
+                            className="sp-card-hover-btn tactile-press"
+                            data-testid={`card-progress-btn-${pl.id}`}
+                            onClick={() => onOpenPlaylistAnalytics(pl.id)}
+                            title="Personal Progress, Monthly & Yearly Heatmaps for this Playlist"
+                            aria-label={`Progress for ${pl.name}`}
+                          >
+                            <BarChart3 size={13} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="sp-card-hover-btn tactile-press"
