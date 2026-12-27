@@ -106,6 +106,7 @@ import {
   formatBytes,
   formatTime,
   generateId,
+  isSubtitleFile,
   isVideoFile,
   probeFileDurationsPooled,
   probeVideoDurationsPooled,
@@ -113,6 +114,11 @@ import {
   stripExtension,
   toLocalDateKey,
 } from './utils/format';
+import {
+  parseAndMatchSubtitleEntries,
+  pickSubtitleFolderEntries,
+  SubtitleFileEntry,
+} from './lib/subtitleMatcher';
 import { VideoPlayerController, VideoPlayerStage } from './components/VideoPlayerStage';
 import { SleepBreakOverlay } from './components/SleepBreakOverlay';
 import { PlaylistSidebar } from './components/PlaylistSidebar';
@@ -1881,6 +1887,94 @@ export function App() {
     [activeVideo, activePlaylist]
   );
 
+  const handleBulkImportSubtitles = useCallback(
+    async (
+      rawEntries: SubtitleFileEntry[] | FileList | File[],
+      targetPlaylistId?: string
+    ) => {
+      const curr = stateRef.current;
+      const targetPl =
+        (targetPlaylistId && targetPlaylistId !== 'new'
+          ? curr.playlists.find((p) => p.id === targetPlaylistId)
+          : undefined) ??
+        curr.playlists.find((p) => p.id === curr.activePlaylistId) ??
+        curr.playlists[0];
+
+      if (!targetPl || targetPl.videos.length === 0) {
+        notify('Load a video playlist first before attaching .SRT / .VTT captions.', 'info');
+        return;
+      }
+
+      const entries: SubtitleFileEntry[] = Array.isArray(rawEntries) && rawEntries.length > 0 && 'file' in rawEntries[0]
+        ? (rawEntries as SubtitleFileEntry[])
+        : Array.from(rawEntries as FileList | File[])
+            .filter(isSubtitleFile)
+            .map((file) => ({ file }));
+
+      if (entries.length === 0) {
+        notify('No .SRT or .VTT subtitle files found.', 'info');
+        return;
+      }
+
+      const result = await parseAndMatchSubtitleEntries(targetPl.videos, entries);
+      if (result.matchedTracksCount === 0) {
+        notify(
+          `Could not match ${entries.length} subtitle ${entries.length === 1 ? 'file' : 'files'} to videos in "${targetPl.name}". Check numbering or titles.`,
+          'info'
+        );
+        return;
+      }
+
+      setState((prev) => ({
+        ...prev,
+        playlists: prev.playlists.map((pl) => {
+          if (pl.id !== targetPl.id) return pl;
+          // Re-run pure merge against latest playlist videos so concurrent duration probes are never overwritten
+          return {
+            ...pl,
+            videos: pl.videos.map((v) => {
+              const updated = result.updatedVideos.find((uv) => uv.id === v.id);
+              return updated
+                ? {
+                    ...v,
+                    subtitleTracks: updated.subtitleTracks,
+                    activeSubtitleId: updated.activeSubtitleId,
+                  }
+                : v;
+            }),
+          };
+        }),
+      }));
+
+      const unmatchedNote =
+        result.unmatchedFileNames.length > 0
+          ? ` (${result.unmatchedFileNames.length} unmatched)`
+          : '';
+      notify(
+        `Attached ${result.matchedTracksCount} caption ${result.matchedTracksCount === 1 ? 'track' : 'tracks'} across ${result.matchedVideosCount}/${targetPl.videos.length} videos!${unmatchedNote}`,
+        'success'
+      );
+    },
+    [notify]
+  );
+
+  const handleQuickPickSubtitleFolder = useCallback(
+    async (targetPlaylistId?: string) => {
+      if (!supportsFileSystemAccess()) {
+        setImportTarget(targetPlaylistId ?? (stateRef.current.activePlaylistId || 'new'));
+        return;
+      }
+      const picked = await pickSubtitleFolderEntries();
+      if (!picked) return;
+      if (picked.entries.length === 0) {
+        notify(`No .SRT or .VTT files found in "${picked.folderName}".`, 'info');
+        return;
+      }
+      await handleBulkImportSubtitles(picked.entries, targetPlaylistId);
+    },
+    [handleBulkImportSubtitles, notify]
+  );
+
   const handleImportLocalFiles = useCallback(
     async (
       files: FileList | File[],
@@ -1889,9 +1983,18 @@ export function App() {
       fileHandles?: Map<File, FileSystemFileHandle>
     ) => {
       const fileArray = Array.from(files);
+      const subtitleFiles = fileArray.filter(isSubtitleFile);
       // Smart ordering: numbered files sort numerically; random-named files keep EXACT user selection order!
       const videoFiles = sortLocalFilesSmart(fileArray.filter(isVideoFile));
-      if (videoFiles.length === 0) return;
+      if (videoFiles.length === 0) {
+        if (subtitleFiles.length > 0) {
+          await handleBulkImportSubtitles(
+            subtitleFiles,
+            targetPlaylistId !== 'new' ? targetPlaylistId : undefined
+          );
+        }
+        return;
+      }
 
       const now = new Date().toISOString();
       const targetExistingPl =
@@ -1949,7 +2052,29 @@ export function App() {
         brandNewEntries.push({ video: vid, file, handle });
       });
 
-      const newVideos = brandNewEntries.map((x) => x.video);
+      let newVideos = brandNewEntries.map((x) => x.video);
+      let preMatchedExistingMap: Map<string, { subtitleTracks: VideoItem['subtitleTracks']; activeSubtitleId?: string }> | null = null;
+      if (subtitleFiles.length > 0) {
+        const candidatePool = [...(targetExistingPl?.videos ?? []), ...newVideos];
+        const subResult = await parseAndMatchSubtitleEntries(
+          candidatePool,
+          subtitleFiles.map((file) => ({ file }))
+        );
+        if (subResult.matchedTracksCount > 0) {
+          const updatedById = new Map(subResult.updatedVideos.map((v) => [v.id, v]));
+          newVideos = newVideos.map((nv) => updatedById.get(nv.id) ?? nv);
+          preMatchedExistingMap = new Map();
+          for (const ev of targetExistingPl?.videos ?? []) {
+            const u = updatedById.get(ev.id);
+            if (u && u.subtitleTracks !== ev.subtitleTracks) {
+              preMatchedExistingMap.set(ev.id, {
+                subtitleTracks: u.subtitleTracks,
+                activeSubtitleId: u.activeSubtitleId,
+              });
+            }
+          }
+        }
+      }
 
       // Store ONLY lightweight FileSystemFileHandles in IndexedDB (or volatile session File references when handles are unavailable)
       const handleBatch: { videoId: string; handle: FileSystemFileHandle }[] = [];
@@ -1992,14 +2117,20 @@ export function App() {
           if (pl.id !== targetPlaylistId) return pl;
           const updatedExisting = pl.videos.map((v) => {
             const relinked = relinkMap.get(v.id);
-            if (!relinked) return v;
+            const subPatch = preMatchedExistingMap?.get(v.id);
+            if (!relinked && !subPatch) return v;
             return {
               ...v,
-              src: '',
-              fileSize: relinked.file.size,
-              isEphemeral: false,
-              hasVaultBlob: Boolean(v.hasVaultBlob),
-              hasFileHandle: Boolean(relinked.handle) || Boolean(v.hasFileHandle),
+              ...(relinked
+                ? {
+                    src: '',
+                    fileSize: relinked.file.size,
+                    isEphemeral: false,
+                    hasVaultBlob: Boolean(v.hasVaultBlob),
+                    hasFileHandle: Boolean(relinked.handle) || Boolean(v.hasFileHandle),
+                  }
+                : {}),
+              ...(subPatch ?? {}),
             };
           });
           const merged = [...updatedExisting, ...newVideos];
@@ -2030,7 +2161,7 @@ export function App() {
       if (picked.unclear.length > 0) notify(unclearText, 'info');
       setView('player');
     },
-    [probeAndPatchDurations, notify]
+    [probeAndPatchDurations, notify, handleBulkImportSubtitles]
   );
 
   const handleImportUrls = useCallback(
@@ -2397,6 +2528,7 @@ export function App() {
                 onToggleComplete={handleToggleComplete}
                 onDeleteVideo={handleDeleteVideo}
                 onOpenImportModal={() => setImportTarget(activePlaylist.id)}
+                onBulkLoadSubtitleFolder={() => void handleQuickPickSubtitleFolder(activePlaylist.id)}
                 onDropFiles={(files) => handleImportLocalFiles(files, activePlaylist.id)}
               />
             </div>
@@ -2514,6 +2646,8 @@ export function App() {
                 })),
               }));
             }}
+            onBulkImportSubtitles={(files) => void handleBulkImportSubtitles(files, activePlaylist.id)}
+            onPickBulkSubtitleFolder={() => void handleQuickPickSubtitleFolder(activePlaylist.id)}
             onNotify={notify}
             playlistStats={{
               index: Math.max(0, activePlaylist.videos.findIndex((v) => v.id === activeVideo?.id)),
@@ -2804,6 +2938,7 @@ export function App() {
           onImportLocalFiles={handleImportLocalFiles}
           onImportPersistentFolder={handleImportPersistentFolder}
           onImportUrls={handleImportUrls}
+          onBulkImportSubtitles={handleBulkImportSubtitles}
         />
       )}
 

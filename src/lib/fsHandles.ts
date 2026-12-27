@@ -15,6 +15,7 @@ import {
 } from './mediaVault';
 import { parseSubtitleText } from '../utils/subtitles';
 import { FoundFile, normalizeFolder, normalizeTitle } from './relink';
+import { parseAndMatchSubtitleEntries, parseSubtitleFilename } from './subtitleMatcher';
 
 const DB_NAME = 'smart-video-player-pro-fs';
 const STORE_NAME = 'directoryHandles';
@@ -204,23 +205,6 @@ export async function scanDirectoryHandleToVideos(
   );
   const subEntries = entries.filter((e) => isSubtitleFile(e.file));
 
-  // Auto-match subtitle files by folder + normalized basename
-  const subMap = new Map<string, SubtitleTrack[]>();
-  for (const se of subEntries) {
-    try {
-      const text = await se.file.text();
-      const cues = parseSubtitleText(text);
-      if (cues.length > 0) {
-        const key = `${se.folder.toLowerCase()}::${stripExtension(se.file.name).toLowerCase()}`;
-        const list = subMap.get(key) ?? [];
-        list.push({ id: generateId('sub'), label: se.file.name, lang: 'local', cues });
-        subMap.set(key, list);
-      }
-    } catch {
-      // Skip invalid subtitle
-    }
-  }
-
   // Match existing video metadata (watch position, completion, id) by relative path or title
   const existingByKey = new Map<string, VideoItem>();
   existingVideos.forEach((v) => {
@@ -235,10 +219,8 @@ export async function scanDirectoryHandleToVideos(
     const title = stripExtension(ve.file.name);
     const lookupKey = `${ve.folder.toLowerCase()}::${title.toLowerCase()}`;
     const prev = existingByKey.get(lookupKey);
-    const matchedSubs = subMap.get(lookupKey) ?? [];
 
     if (prev) {
-      const mergedSubs = prev.subtitleTracks.length > 0 ? prev.subtitleTracks : matchedSubs;
       return {
         video: {
           ...prev,
@@ -247,8 +229,6 @@ export async function scanDirectoryHandleToVideos(
           hasVaultBlob: Boolean(prev.hasVaultBlob),
           hasFileHandle: true,
           fileSize: ve.file.size,
-          subtitleTracks: mergedSubs,
-          activeSubtitleId: prev.activeSubtitleId ?? mergedSubs[0]?.id,
         } as VideoItem,
         file: ve.file,
         handle: ve.handle,
@@ -266,8 +246,7 @@ export async function scanDirectoryHandleToVideos(
         lastPosition: 0,
         completed: false,
         watchTime: 0,
-        subtitleTracks: matchedSubs,
-        activeSubtitleId: matchedSubs[0]?.id,
+        subtitleTracks: [],
         chapters: [],
         addedAt: now,
         fileSize: ve.file.size,
@@ -280,23 +259,36 @@ export async function scanDirectoryHandleToVideos(
     };
   });
 
+  // Smart 4-tier bulk subtitle matching (handles .en.vtt, .hi.srt, .en-orig.vtt, numbered 001.srt, and subs/ subfolders!)
+  let matchedVideos = outVideos.map((x) => x.video);
+  if (subEntries.length > 0 && matchedVideos.length > 0) {
+    const subMatch = await parseAndMatchSubtitleEntries(
+      matchedVideos,
+      subEntries.map((se) => ({ file: se.file, folder: se.folder }))
+    );
+    matchedVideos = subMatch.updatedVideos;
+  }
+
   // Store ONLY lightweight FileSystemFileHandles in IndexedDB + temporary session refs for pooled header duration scan
   outVideos.forEach((item) => {
     registerSessionVideoFile(item.video.id, item.file);
   });
-  await saveFileHandlesBatch(
+  const handlesSaved = await saveFileHandlesBatch(
     outVideos.map((item) => ({ videoId: item.video.id, handle: item.handle }))
   );
+  if (!handlesSaved) {
+    matchedVideos = matchedVideos.map((v) => ({ ...v, hasFileHandle: false }));
+  }
 
   // Allocate on-demand object URL strictly for the first video so 150GB+ playlists create 1 URL instead of hundreds
-  if (outVideos.length > 0) {
-    const firstAcquired = await acquireVideoObjectUrl(outVideos[0].video.id);
+  if (matchedVideos.length > 0) {
+    const firstAcquired = await acquireVideoObjectUrl(matchedVideos[0].id);
     if (firstAcquired) {
-      outVideos[0].video.src = firstAcquired.url;
+      matchedVideos[0] = { ...matchedVideos[0], src: firstAcquired.url };
     }
   }
 
-  return outVideos.map((x) => x.video);
+  return matchedVideos;
 }
 
 export async function pickPersistentLocalFolder(): Promise<{
@@ -355,8 +347,9 @@ export async function readFolders(handles: DirectoryHandleWithPermission[], ask:
           try {
             const cues = parseSubtitleText(await entry.file.text());
             if (cues.length === 0) continue;
-            const key = `${normalizeFolder(entry.folder)}::${normalizeTitle(stripExtension(entry.file.name))}`;
-            const track = { id: generateId('sub'), label: entry.file.name, lang: 'local', cues };
+            const parsedSub = parseSubtitleFilename(entry.file.name);
+            const key = `${normalizeFolder(entry.folder)}::${normalizeTitle(parsedSub.cleanStem)}`;
+            const track = { id: generateId('sub'), label: parsedSub.trackLabel, lang: parsedSub.langCode, cues };
             out.subtitles.set(key, [...(out.subtitles.get(key) ?? []), track]);
           } catch {
             // Skip invalid subtitle

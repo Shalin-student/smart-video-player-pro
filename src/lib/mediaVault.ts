@@ -253,8 +253,8 @@ export async function saveFileHandle(videoId: string, handle: FileSystemFileHand
 
 export async function saveFileHandlesBatch(
   entries: { videoId: string; handle: FileSystemFileHandle }[]
-): Promise<void> {
-  if (entries.length === 0) return;
+): Promise<boolean> {
+  if (entries.length === 0) return true;
   try {
     void requestPersistentStorage();
     const db = await openMediaDb();
@@ -267,8 +267,9 @@ export async function saveFileHandlesBatch(
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
+    return true;
   } catch {
-    // ignore
+    return false;
   }
 }
 

@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, FolderOpen, Globe, Link2, ShieldCheck, Upload, X, Youtube } from 'lucide-react';
+import { Captions, CheckCircle2, FolderOpen, Globe, Link2, ShieldCheck, Upload, X, Youtube } from 'lucide-react';
 import { Playlist, VideoItem } from '../types/player';
-import { normalizeExternalMediaUrl } from '../utils/format';
+import { isSubtitleFile, normalizeExternalMediaUrl } from '../utils/format';
 import { addDirectoryHandle, pickPersistentLocalFolder, supportsFileSystemAccess } from '../lib/fsHandles';
 import { pickPersistentLocalFiles, supportsFilePicker } from '../lib/mediaVault';
+import { pickSubtitleFolderEntries, SubtitleFileEntry } from '../lib/subtitleMatcher';
 import { ProSelect } from './ProSelect';
 
 interface ImportModalProps {
@@ -29,6 +30,10 @@ interface ImportModalProps {
     targetPlaylistId: string | 'new',
     newPlaylistName?: string
   ) => void;
+  onBulkImportSubtitles?: (
+    entries: SubtitleFileEntry[] | FileList | File[],
+    targetPlaylistId: string
+  ) => Promise<void> | void;
 }
 
 interface WebkitEntry {
@@ -107,8 +112,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   onImportLocalFiles,
   onImportPersistentFolder,
   onImportUrls,
+  onBulkImportSubtitles,
 }) => {
-  const [tab, setTab] = useState<'local' | 'url'>('local');
+  const [tab, setTab] = useState<'local' | 'subtitles' | 'url'>('local');
   const [targetPlaylistId, setTargetPlaylistId] = useState<string>(() =>
     playlists.some((p) => p.id === initialTarget) ? initialTarget : 'new'
   );
@@ -121,6 +127,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
   const filesRef = useRef<HTMLInputElement | null>(null);
   const folderRef = useRef<HTMLInputElement | null>(null);
+  const subFilesRef = useRef<HTMLInputElement | null>(null);
+  const subFolderRef = useRef<HTMLInputElement | null>(null);
   const canPersistFs = supportsFileSystemAccess();
 
   useEffect(() => {
@@ -156,7 +164,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         return;
       }
       if (result.videos.length === 0) {
-        setError('No supported video files (.mp4, .webm, .mkv, .mov) found in that folder.');
+        // Check if the user actually picked a pure subtitle folder (.srt / .vtt) from the Videos tab!
+        setError('No supported video files (.mp4, .webm, .mkv, .mov) found in that folder. For .SRT/.VTT folders, use the Bulk .SRT / .VTT tab.');
         setScanning(false);
         return;
       }
@@ -231,10 +240,90 @@ export const ImportModal: React.FC<ImportModalProps> = ({
         setScanning(false);
         return;
       }
+      if (tab === 'subtitles') {
+        const subOnly = files.filter(isSubtitleFile);
+        const resolvedPlId =
+          targetPlaylistId !== 'new' && playlists.some((p) => p.id === targetPlaylistId)
+            ? targetPlaylistId
+            : playlists[0]?.id;
+        if (!resolvedPlId) {
+          setError('Create or load a video playlist first before attaching bulk subtitles.');
+          setScanning(false);
+          return;
+        }
+        if (subOnly.length === 0) {
+          setError('No .SRT or .VTT subtitle files found in dropped folder/files.');
+          setScanning(false);
+          return;
+        }
+        await onBulkImportSubtitles?.(subOnly, resolvedPlId);
+        onClose();
+        return;
+      }
       onImportLocalFiles(files, targetPlaylistId, newPlaylistName.trim() || folderName || undefined);
       onClose();
     } catch {
       setError('Could not read dropped files/folder.');
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handlePickSubtitleFolder = async () => {
+    setError(null);
+    const resolvedPlId =
+      targetPlaylistId !== 'new' && playlists.some((p) => p.id === targetPlaylistId)
+        ? targetPlaylistId
+        : playlists[0]?.id;
+    if (!resolvedPlId) {
+      setError('Add a video playlist first so subtitles have videos to attach to.');
+      return;
+    }
+    if (!canPersistFs) {
+      subFolderRef.current?.click();
+      return;
+    }
+    setScanning(true);
+    try {
+      const picked = await pickSubtitleFolderEntries();
+      if (!picked) {
+        setScanning(false);
+        return;
+      }
+      if (picked.entries.length === 0) {
+        setError('No .SRT or .VTT subtitle files found in that folder.');
+        setScanning(false);
+        return;
+      }
+      await onBulkImportSubtitles?.(picked.entries, resolvedPlId);
+      onClose();
+    } catch {
+      subFolderRef.current?.click();
+    } finally {
+      setScanning(false);
+    }
+  };
+
+  const handleBulkSubFilesInput = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    const resolvedPlId =
+      targetPlaylistId !== 'new' && playlists.some((p) => p.id === targetPlaylistId)
+        ? targetPlaylistId
+        : playlists[0]?.id;
+    if (!resolvedPlId) {
+      setError('Add a video playlist first so subtitles have videos to attach to.');
+      return;
+    }
+    const subOnly = Array.from(files).filter(isSubtitleFile);
+    if (subOnly.length === 0) {
+      setError('Please choose .SRT or .VTT subtitle files.');
+      return;
+    }
+    setScanning(true);
+    try {
+      await onBulkImportSubtitles?.(subOnly, resolvedPlId);
+      onClose();
     } finally {
       setScanning(false);
     }
@@ -294,14 +383,18 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 label: pl.name,
                 badge: `${pl.videos.length} ${pl.videos.length === 1 ? 'video' : 'videos'}`,
               })),
-              {
-                value: 'new',
-                label: '+ Create New Playlist...',
-                accent: true,
-              },
+              ...(tab !== 'subtitles'
+                ? [
+                    {
+                      value: 'new',
+                      label: '+ Create New Playlist...',
+                      accent: true,
+                    },
+                  ]
+                : []),
             ]}
           />
-          {targetPlaylistId === 'new' && (
+          {targetPlaylistId === 'new' && tab !== 'subtitles' && (
             <input
               className="input-field"
               placeholder="Playlist name (e.g. SSC CGL Quant — 30 Lectures)"
@@ -311,29 +404,44 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           )}
         </div>
 
-        {/* Clean 2-Tab Source Switcher */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 16 }}>
+        {/* Clean 3-Tab Source Switcher: Local Videos | Bulk .SRT/.VTT | External Link */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 7, marginBottom: 16 }}>
           <button
             type="button"
             className={tab === 'local' ? 'btn-primary' : 'btn-secondary'}
-            style={{ height: 36, fontSize: 12.5 }}
+            style={{ height: 36, fontSize: 12, padding: '0 10px' }}
             onClick={() => {
               setTab('local');
               setError(null);
             }}
           >
-            <FolderOpen size={14} /> Local Files / Folder
+            <FolderOpen size={14} /> Videos / Folder
+          </button>
+          <button
+            type="button"
+            className={tab === 'subtitles' ? 'btn-primary' : 'btn-secondary'}
+            style={{ height: 36, fontSize: 12, padding: '0 10px' }}
+            data-testid="import-tab-subtitles"
+            onClick={() => {
+              setTab('subtitles');
+              setError(null);
+              if (targetPlaylistId === 'new' && playlists.length > 0) {
+                setTargetPlaylistId(playlists[0].id);
+              }
+            }}
+          >
+            <Captions size={14} /> Bulk .SRT / .VTT
           </button>
           <button
             type="button"
             className={tab === 'url' ? 'btn-primary' : 'btn-secondary'}
-            style={{ height: 36, fontSize: 12.5 }}
+            style={{ height: 36, fontSize: 12, padding: '0 10px' }}
             onClick={() => {
               setTab('url');
               setError(null);
             }}
           >
-            <Link2 size={14} /> External Video / YouTube Link
+            <Link2 size={14} /> YouTube / URL
           </button>
         </div>
 
@@ -415,6 +523,90 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 webkitdirectory=""
                 style={{ display: 'none' }}
                 onChange={(e) => handleLocalChange(e.target.files)}
+              />
+            </div>
+          </div>
+        )}
+
+        {tab === 'subtitles' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragOver(true);
+              }}
+              onDragLeave={() => setIsDragOver(false)}
+              onDrop={handleDropZoneDrop}
+              style={{
+                padding: 26,
+                borderRadius: 12,
+                border: isDragOver ? '2px dashed var(--accent)' : '1.5px dashed var(--border-strong)',
+                background: isDragOver ? 'var(--accent-soft)' : 'var(--bg-subtle)',
+                textAlign: 'center',
+                transition: 'background 0.14s ease, border-color 0.14s ease',
+              }}
+            >
+              <Captions size={30} color="var(--accent)" style={{ marginBottom: 8 }} />
+              <div style={{ fontSize: 14.5, fontWeight: 800, color: 'var(--text-bright)', marginBottom: 5 }}>
+                {isDragOver
+                  ? 'Drop Subtitle Folder or .SRT / .VTT Files Here!'
+                  : 'Attach All .SRT / .VTT Captions to Entire Playlist in One Click'}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 18, lineHeight: 1.48 }}>
+                Pick your subtitle folder or select all <strong>.vtt / .srt</strong> files at once — auto-pairs across every video by title, lecture number (<code>001</code>, <code>01</code>), or language tag (<code>.en.vtt</code>, <code>.hi.srt</code>, <code>.gu.vtt</code>).
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, maxWidth: 420, margin: '0 auto' }}>
+                <button
+                  type="button"
+                  className="btn-primary"
+                  style={{ height: 40 }}
+                  data-testid="pick-subtitle-folder-btn"
+                  onClick={handlePickSubtitleFolder}
+                  disabled={scanning || playlists.length === 0}
+                >
+                  <FolderOpen size={15} /> {scanning ? 'Matching...' : 'Pick Subtitle Folder'}
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  style={{ height: 40 }}
+                  data-testid="pick-subtitle-files-btn"
+                  onClick={() => subFilesRef.current?.click()}
+                  disabled={scanning || playlists.length === 0}
+                >
+                  <Captions size={15} /> Pick .SRT / .VTT Files
+                </button>
+              </div>
+
+              {playlists.length === 0 && (
+                <div style={{ color: 'var(--warning, #f59e0b)', fontSize: 12, marginTop: 12, fontWeight: 700 }}>
+                  Load your video folder first (note: if your video folder already contains .SRT/.VTT files, Pick Folder pairs both automatically!).
+                </div>
+              )}
+
+              {error && <div style={{ color: 'var(--danger)', fontSize: 12.5, marginTop: 12, fontWeight: 600 }}>{error}</div>}
+              <input
+                ref={subFilesRef}
+                type="file"
+                multiple
+                accept=".srt,.vtt,text/vtt,application/x-subrip"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  void handleBulkSubFilesInput(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={subFolderRef}
+                type="file"
+                multiple
+                webkitdirectory=""
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  void handleBulkSubFilesInput(e.target.files);
+                  e.target.value = '';
+                }}
               />
             </div>
           </div>

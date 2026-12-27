@@ -17,8 +17,11 @@ export class VideoAudioEngine {
   private gainNode: GainNode | null = null;
   private filters: BiquadFilterNode[] = [];
   private analyser: AnalyserNode | null = null;
+  /** Dedicated Pre-EQ, Pre-GainBoost speech analyser so user EQ/300% boost never distorts Smart Adaptive VAD */
+  private speechAnalyser: AnalyserNode | null = null;
   private connectedEl: HTMLVideoElement | null = null;
   private timeData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(2048 * 4));
+  private speechTimeData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(2048 * 4));
   private freqData: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
   private floatFreqData: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(1024 * 4));
   private prevLinearSpeech: Float32Array<ArrayBuffer> = new Float32Array(new ArrayBuffer(1024 * 4));
@@ -47,6 +50,7 @@ export class VideoAudioEngine {
       if (this.connectedEl !== video) {
         try {
           this.source?.disconnect();
+          this.speechAnalyser?.disconnect();
           this.filters.forEach((f) => f.disconnect());
           this.gainNode?.disconnect();
           this.analyser?.disconnect();
@@ -55,6 +59,12 @@ export class VideoAudioEngine {
         }
         this.source = this.ctx.createMediaElementSource(video);
         this.connectedEl = video;
+
+        // Raw pre-EQ, pre-boost tap with faster 0.32 smoothing for crisp syllable peak & pause boundaries
+        this.speechAnalyser = this.ctx.createAnalyser();
+        this.speechAnalyser.fftSize = 2048;
+        this.speechAnalyser.smoothingTimeConstant = 0.32;
+        this.speechTimeData = new Float32Array(new ArrayBuffer(this.speechAnalyser.fftSize * 4));
 
         this.filters = EQ_FREQUENCIES.map((freq, idx) => {
           const f = this.ctx!.createBiquadFilter();
@@ -72,11 +82,13 @@ export class VideoAudioEngine {
         this.analyser.fftSize = 2048;
         this.analyser.smoothingTimeConstant = 0.55;
         this.freqData = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
-        this.floatFreqData = new Float32Array(new ArrayBuffer(this.analyser.frequencyBinCount * 4));
-        this.prevLinearSpeech = new Float32Array(new ArrayBuffer(this.analyser.frequencyBinCount * 4));
+        this.floatFreqData = new Float32Array(new ArrayBuffer(this.speechAnalyser.frequencyBinCount * 4));
+        this.prevLinearSpeech = new Float32Array(new ArrayBuffer(this.speechAnalyser.frequencyBinCount * 4));
         this.timeData = new Float32Array(new ArrayBuffer(this.analyser.fftSize * 4));
         this.trackPeakRms = 0.004;
         this.hasCalibratedPeak = false;
+
+        this.source.connect(this.speechAnalyser);
 
         let node: AudioNode = this.source;
         for (const filter of this.filters) {
@@ -123,20 +135,42 @@ export class VideoAudioEngine {
   }
 
   /**
-   * Computes volume-independent, AGC-normalized real-time speech metrics (300Hz–3400Hz),
-   * linear spectral flux, and music-vs-speech detection using IEEE-754 float FFT so quiet
-   * lectures (even -45 dBFS / low volume slider!) NEVER clip to zero.
+   * Computes volume-independent, EQ-independent, AGC-normalized real-time speech metrics:
+   * - Vocal formant band (260Hz–3400Hz) vs low fan rumble (<180Hz) & high stylus/hiss (>4800Hz)
+   * - Half-wave rectified formant spectral flux
+   * - `voicePresence` formant concentration & `isTransientClick` smartboard stylus rejection
    */
   public getSpeechMetrics(): {
     rms: number;
     speechEnergy: number;
     spectralFlux: number;
+    voicePresence: number;
+    isTransientClick: boolean;
     isMusicLike: boolean;
   } {
-    if (!this.analyser || !this.ctx) {
-      return { rms: 0, speechEnergy: 0, spectralFlux: 0, isMusicLike: false };
+    const activeAnalyser = this.speechAnalyser ?? this.analyser;
+    if (!activeAnalyser || !this.ctx) {
+      return {
+        rms: 0,
+        speechEnergy: 0,
+        spectralFlux: 0,
+        voicePresence: 0,
+        isTransientClick: false,
+        isMusicLike: false,
+      };
     }
-    const rawRms = this.getRmsLevel();
+
+    activeAnalyser.getFloatTimeDomainData(this.speechTimeData);
+    let sqSum = 0;
+    let peakAbs = 0;
+    for (let i = 0; i < this.speechTimeData.length; i++) {
+      const sample = this.speechTimeData[i];
+      sqSum += sample * sample;
+      const abs = sample < 0 ? -sample : sample;
+      if (abs > peakAbs) peakAbs = abs;
+    }
+    const rawRms = Math.sqrt(sqSum / this.speechTimeData.length);
+    const crestFactor = rawRms > 0.00005 ? peakAbs / rawRms : 1;
 
     // Compensate for HTMLVideoElement.volume scaling (Chrome applies video.volume BEFORE MediaElementSourceNode!)
     const vol = this.connectedEl
@@ -148,7 +182,8 @@ export class VideoAudioEngine {
 
     // Fast-attack, gentle-decay Automatic Gain Control (AGC) normalizes ANY recording gain
     // (whether loud -10 dBFS or quiet -48 dBFS lecture!) onto a consistent [0 .. 0.25+] reference scale!
-    if (unscaledRms > 0.00015) {
+    // Ignore sharp impulsive clicks (crestFactor > 7.5) when updating AGC peak so a mic bump never deafens VAD!
+    if (unscaledRms > 0.00015 && crestFactor < 7.5) {
       if (!this.hasCalibratedPeak) {
         this.trackPeakRms = Math.max(0.0005, unscaledRms * 1.15);
         this.hasCalibratedPeak = true;
@@ -163,22 +198,32 @@ export class VideoAudioEngine {
     const normRms = Math.min(1, unscaledRms * agcGain);
 
     // Use float FFT (unclipped down to -140 dBFS!) converted to AGC-normalized linear magnitude
-    this.analyser.getFloatFrequencyData(this.floatFreqData);
+    activeAnalyser.getFloatFrequencyData(this.floatFreqData);
 
     const sampleRate = this.ctx.sampleRate || 44100;
-    const binHz = sampleRate / this.analyser.fftSize;
-    const lowBin = Math.max(1, Math.floor(300 / binHz));
+    const binHz = sampleRate / activeAnalyser.fftSize;
+    const rumbleEnd = Math.max(2, Math.floor(180 / binHz));
+    const bassEnd = Math.max(2, Math.floor(250 / binHz));
+    const lowBin = Math.max(2, Math.floor(260 / binHz));
+    const vowelEnd = Math.min(this.floatFreqData.length - 1, Math.ceil(2500 / binHz));
     const highBin = Math.min(this.floatFreqData.length - 1, Math.ceil(3400 / binHz));
-    const bassEnd = Math.max(1, Math.floor(240 / binHz));
+    const hissStart = Math.min(this.floatFreqData.length - 2, Math.floor(4800 / binHz));
+    const hissEnd = Math.min(this.floatFreqData.length - 1, Math.ceil(9600 / binHz));
     const binGain = (vol > 0 ? 1 / vol : 0) * agcGain * 9.5;
 
+    let rumbleSum = 0;
+    let bassSum = 0;
+    let vowelSum = 0;
     let speechSum = 0;
     let fluxSum = 0;
-    let bassSum = 0;
+    let hissSum = 0;
+
     for (let i = 1; i < bassEnd; i++) {
       const db = this.floatFreqData[i];
       if (Number.isFinite(db) && db > -130) {
-        bassSum += Math.min(1, Math.pow(10, db / 20) * binGain);
+        const mag = Math.min(1, Math.pow(10, db / 20) * binGain);
+        bassSum += mag;
+        if (i < rumbleEnd) rumbleSum += mag;
       }
     }
     for (let i = lowBin; i <= highBin; i++) {
@@ -186,22 +231,48 @@ export class VideoAudioEngine {
       const cur = Number.isFinite(db) && db > -130 ? Math.min(1, Math.pow(10, db / 20) * binGain) : 0;
       const prev = this.prevLinearSpeech[i];
       speechSum += cur;
+      if (i <= vowelEnd) vowelSum += cur;
       const diff = cur - prev;
       if (diff > 0) fluxSum += diff;
       this.prevLinearSpeech[i] = cur;
     }
+    for (let i = hissStart; i <= hissEnd; i++) {
+      const db = this.floatFreqData[i];
+      if (Number.isFinite(db) && db > -130) {
+        hissSum += Math.min(1, Math.pow(10, db / 20) * binGain);
+      }
+    }
 
     const speechCount = Math.max(1, highBin - lowBin + 1);
+    const vowelCount = Math.max(1, vowelEnd - lowBin + 1);
+    const rumbleEnergy = rumbleSum / Math.max(1, rumbleEnd - 1);
+    const bassEnergy = bassSum / Math.max(1, bassEnd - 1);
+    const vowelCore = vowelSum / vowelCount;
     const rawSpeechBand = speechSum / speechCount;
+    const hissEnergy = hissSum / Math.max(1, hissEnd - hissStart + 1);
+
+    // Vocal formant concentration: high when energy sits in human F1/F2 vocal core vs fan rumble & stylus hiss
+    const totalBandDensity = vowelCore + 0.55 * rumbleEnergy + 1.15 * hissEnergy;
+    const voicePresence =
+      totalBandDensity > 0.004 ? Math.max(0, Math.min(1, vowelCore / totalBandDensity)) : 0;
+
+    // Smartboard stylus tap / chalk scratch: impulsive crest or high-freq hiss dominating vocal formants
+    const isTransientClick =
+      (crestFactor > 6.2 && vowelCore < 0.14) ||
+      (hissEnergy > vowelCore * 0.92 && normRms < 0.16);
+
     // Blend AGC-normalized speech band with normRms floor so true digital silence (normRms < 0.015) maps cleanly to 0
     const rmsFloor = Math.min(1, normRms * 8);
-    const speechEnergy = Math.min(1, Math.max(rawSpeechBand, normRms * 0.95) * rmsFloor);
-    const spectralFlux = Math.min(1, (fluxSum / speechCount) * Math.max(0.25, rmsFloor));
-    const bassEnergy = bassSum / Math.max(1, bassEnd - 1);
+    const speechAttenuation = isTransientClick ? 0.35 : 1;
+    const speechEnergy = Math.min(
+      1,
+      Math.max(rawSpeechBand, normRms * 0.88 * Math.max(0.45, voicePresence)) * rmsFloor * speechAttenuation
+    );
+    const spectralFlux = Math.min(1, (fluxSum / speechCount) * Math.max(0.25, rmsFloor) * speechAttenuation);
 
     const isMusicLike = normRms > 0.04 && bassEnergy > 0.36 && spectralFlux < 0.045;
 
-    return { rms: normRms, speechEnergy, spectralFlux, isMusicLike };
+    return { rms: normRms, speechEnergy, spectralFlux, voicePresence, isTransientClick, isMusicLike };
   }
 
   public resetGainCalibration(): void {
@@ -238,6 +309,7 @@ export class VideoAudioEngine {
   public dispose(): void {
     try {
       this.source?.disconnect();
+      this.speechAnalyser?.disconnect();
       this.filters.forEach((f) => f.disconnect());
       this.gainNode?.disconnect();
       this.analyser?.disconnect();
@@ -249,6 +321,7 @@ export class VideoAudioEngine {
     } finally {
       this.ctx = null;
       this.source = null;
+      this.speechAnalyser = null;
       this.gainNode = null;
       this.analyser = null;
       this.filters = [];

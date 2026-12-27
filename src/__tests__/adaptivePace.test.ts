@@ -208,4 +208,103 @@ describe('AdaptivePaceTracker', () => {
     expect(snap.zone).not.toBe('dense');
     expect(snap.targetRate).toBeGreaterThanOrEqual(1.4);
   });
+
+  it('brakes immediately on genuine 2-frame voice onset out of 2.0x silence while ignoring 1-frame smartboard stylus clicks', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(1.4);
+
+    // Establish calibration with speech + quiet board pause -> surges to 2.0x
+    let snap = tracker.update(0, { rms: 0.18, speechEnergy: 0.34, spectralFlux: 0.08, voicePresence: 0.78, isMusicLike: false }, null);
+    for (let i = 1; i <= 10; i++) {
+      snap = tracker.update(i * 100, { rms: 0.18, speechEnergy: 0.34, spectralFlux: 0.08, voicePresence: 0.78, isMusicLike: false }, null);
+    }
+    for (let i = 11; i <= 32; i++) {
+      snap = tracker.update(i * 100, { rms: 0.008, speechEnergy: 0.01, spectralFlux: 0.005, voicePresence: 0.2, isMusicLike: false }, null);
+    }
+    expect(snap.targetRate).toBe(2.0);
+
+    // Single impulsive smartboard stylus click does NOT break 2.0x!
+    const afterClick = tracker.update(
+      3300,
+      { rms: 0.14, speechEnergy: 0.19, spectralFlux: 0.15, voicePresence: 0.25, isTransientClick: true, isMusicLike: false },
+      null,
+      { playbackRate: 2.0 }
+    );
+    expect(afterClick.targetRate).toBe(2.0);
+
+    // Teacher resumes speaking: 2 consecutive real voiced frames trigger zero-clip instant brake <= 1.35x!
+    tracker.update(
+      3400,
+      { rms: 0.19, speechEnergy: 0.35, spectralFlux: 0.09, voicePresence: 0.82, isTransientClick: false, isMusicLike: false },
+      null,
+      { playbackRate: 2.0 }
+    );
+    const afterVoiceWake = tracker.update(
+      3500,
+      { rms: 0.21, speechEnergy: 0.38, spectralFlux: 0.1, voicePresence: 0.84, isTransientClick: false, isMusicLike: false },
+      null,
+      { playbackRate: 2.0 }
+    );
+    expect(afterVoiceWake.targetRate).toBeLessThanOrEqual(1.35);
+  });
+
+  it('pre-decelerates via predictive .VTT/.SRT lookahead before an upcoming dense Hindi/Gujarati/Math cue begins', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(1.4);
+
+    // Cruising through silent gap at 2.0x
+    let snap = tracker.update(0, { rms: 0.006, speechEnergy: 0.008, spectralFlux: 0.004, isMusicLike: false }, null);
+    for (let i = 1; i <= 25; i++) {
+      snap = tracker.update(
+        i * 100,
+        { rms: 0.006, speechEnergy: 0.008, spectralFlux: 0.004, isMusicLike: false },
+        null,
+        {
+          playbackRate: snap.targetRate,
+          currentVideoTime: 5.0 + i * 0.15,
+          nextCue: {
+            id: 'next-dense',
+            start: 10.0,
+            end: 12.2,
+            text: 'त्रिकोणमिति सूत्र sin^2(θ) + cos^2(θ) = 1 અને સમીકરણ 25% = 1/4',
+          },
+        }
+      );
+    }
+    expect(snap.targetRate).toBe(2.0);
+
+    // At 9.75s (0.25s before 10.0s cue starts!), lookahead pre-brakes BEFORE the teacher even speaks!
+    for (let i = 26; i <= 30; i++) {
+      snap = tracker.update(
+        i * 100,
+        { rms: 0.006, speechEnergy: 0.008, spectralFlux: 0.004, isMusicLike: false },
+        null,
+        {
+          playbackRate: snap.targetRate,
+          currentVideoTime: 9.75,
+          nextCue: {
+            id: 'next-dense',
+            start: 10.0,
+            end: 12.2,
+            text: 'त्रिकोणमिति सूत्र sin^2(θ) + cos^2(θ) = 1 અને સમીકરણ 25% = 1/4',
+          },
+        }
+      );
+    }
+    expect(snap.targetRate).toBeLessThanOrEqual(1.1);
+  });
+
+  it('anchors clarity speed (Focus Replay <= 1.05x) for 7.5s when student rewinds', () => {
+    const tracker = new AdaptivePaceTracker();
+    tracker.reset(1.65);
+    tracker.notifyRewind(5000);
+
+    const snap = tracker.update(
+      5200,
+      { rms: 0.14, speechEnergy: 0.22, spectralFlux: 0.04, isMusicLike: false },
+      null
+    );
+    expect(snap.targetRate).toBeLessThanOrEqual(1.05);
+    expect(snap.label).toContain('Focus Replay');
+  });
 });

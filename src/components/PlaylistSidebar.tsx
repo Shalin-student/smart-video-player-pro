@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Captions,
   Check,
   CheckCircle2,
   Circle,
@@ -29,6 +30,7 @@ interface PlaylistSidebarProps {
   onToggleComplete: (videoId: string) => void;
   onDeleteVideo: (videoId: string, byKeyboard: boolean) => void;
   onOpenImportModal: () => void;
+  onBulkLoadSubtitleFolder?: () => void;
   onDropFiles: (files: FileList) => void;
 }
 
@@ -46,6 +48,7 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
   onToggleComplete,
   onDeleteVideo,
   onOpenImportModal,
+  onBulkLoadSubtitleFolder,
   onDropFiles,
 }) => {
   const [draggingVideoId, setDraggingVideoId] = useState<string | null>(null);
@@ -275,6 +278,26 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
                   <div className="sp-track-meta">
                     {item.sourceType === 'youtube' && <Youtube size={11} />}
                     <span>{item.duration > 0 ? formatTime(item.duration) : 'Stream'}</span>
+                    {item.subtitleTracks.length > 0 && (
+                      <span
+                        className="sp-cc-tag"
+                        title={`${item.subtitleTracks.length} caption ${item.subtitleTracks.length === 1 ? 'track' : 'tracks'}: ${item.subtitleTracks.map((t) => t.label).join(', ')}`}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 2,
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          fontSize: 9.5,
+                          fontWeight: 800,
+                          background: isActive ? '#ffe033' : 'rgba(68, 82, 255, 0.14)',
+                          color: isActive ? '#000000' : 'var(--accent-ink)',
+                          border: isActive ? '1px solid #000000' : '1px solid rgba(68, 82, 255, 0.38)',
+                        }}
+                      >
+                        CC{item.subtitleTracks.length > 1 ? `·${item.subtitleTracks.length}` : ''}
+                      </span>
+                    )}
                     {item.completed && <span className="sp-done-tag">✓ COMPLETED</span>}
                     {mediaCheckDone && item.sourceType === 'local' && item.isEphemeral && (
                       <span className="s2-missing-tag">⚠ NOT CONNECTED</span>
@@ -323,9 +346,22 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
               </button>
             )}
           </div>
-          <button className="sp-np-add" onClick={onOpenImportModal} title="Add videos or external link">
-            <Plus size={12} /> ADD
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+            {onBulkLoadSubtitleFolder && (
+              <button
+                type="button"
+                className="sp-np-add"
+                onClick={onBulkLoadSubtitleFolder}
+                data-testid="sidebar-bulk-cc-btn"
+                title="Bulk load .SRT / .VTT folder for all videos in this playlist"
+              >
+                <Captions size={12} /> CC
+              </button>
+            )}
+            <button className="sp-np-add" onClick={onOpenImportModal} title="Add videos, bulk .SRT/.VTT captions, or external link">
+              <Plus size={12} /> ADD
+            </button>
+          </div>
         </div>
 
         <div className="sp-np-title" title={activeVideo?.title ?? ''}>

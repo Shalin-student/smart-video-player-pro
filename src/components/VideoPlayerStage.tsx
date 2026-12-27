@@ -56,8 +56,9 @@ import {
 } from '../lib/mediaSession';
 import { loadYouTubeIframeApi, YTPlayerInstance } from '../lib/youtubeBridge';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
+import { parseSubtitleFilename } from '../lib/subtitleMatcher';
 import { formatTime, generateId } from '../utils/format';
-import { findActiveCue, parseSubtitleText } from '../utils/subtitles';
+import { findActiveCue, findNextCue, parseSubtitleText } from '../utils/subtitles';
 import { CaptionOverlay } from './CaptionOverlay';
 import { DigitalClock } from './DigitalClock';
 import { InspectorPanel, InspectorTab, StudyTimerState } from './InspectorPanel';
@@ -147,6 +148,8 @@ interface VideoPlayerStageProps {
   onUpdateVideoTitle?: (videoId: string, title: string) => void;
   onAddSubtitleTrack?: (videoId: string, track: SubtitleTrack) => void;
   onSelectSubtitleTrack?: (videoId: string, trackId: string | undefined) => void;
+  onBulkImportSubtitles?: (files: FileList | File[]) => void;
+  onPickBulkSubtitleFolder?: () => void;
   onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
   playlistStats?: { index: number; total: number; completed: number; pct: number };
   onTimeUpdateExternal: (time: number, duration: number, playing: boolean) => void;
@@ -269,6 +272,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   onUpdateVideoTitle,
   onAddSubtitleTrack,
   onSelectSubtitleTrack,
+  onBulkImportSubtitles,
+  onPickBulkSubtitleFolder,
   onNotify,
   onTimeUpdateExternal,
   onPauseStudioChange,
@@ -313,6 +318,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showCcMenu, setShowCcMenu] = useState(false);
   const [ccEnabled, setCcEnabled] = useState<boolean>(() => Boolean(video?.subtitleTracks?.length));
+  const userForcedCcOffRef = useRef(false);
+  const prevSubTrackCountRef = useRef<number>(video?.subtitleTracks?.length ?? 0);
+  const prevSubVideoIdRef = useRef<string | undefined>(video?.id);
   const [soundCuesEnabled, setSoundCuesEnabled] = useState(true);
   const [liveSoundCue, setLiveSoundCue] = useState<string | null>(null);
   const [liveSpeechActive, setLiveSpeechActive] = useState(false);
@@ -325,6 +333,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const [embeddedCueText, setEmbeddedCueText] = useState<string | null>(null);
   const ccPopoverRef = useRef<HTMLDivElement | null>(null);
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
+  const bulkSubtitleFilesInputRef = useRef<HTMLInputElement | null>(null);
   const speechRecRef = useRef<{ stop: () => void } | null>(null);
   const wasPlayingBeforeLookupRef = useRef(false);
   const [theaterAnimActive, setTheaterAnimActive] = useState(false);
@@ -368,6 +377,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   }>({ active: false, rate: 1, zone: 'normal', label: 'Steady · 1.4×' });
   const adaptiveTrackerRef = useRef<AdaptivePaceTracker>(new AdaptivePaceTracker());
   const activeCueRef = useRef<{ id: string; start: number; end: number; text: string } | null>(null);
+  const nextCueRef = useRef<{ id: string; start: number; end: number; text: string } | null>(null);
   const [isHold2x, setIsHold2x] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [hoverInfo, setHoverInfo] = useState<{ x: number; time: number; chapter?: string } | null>(null);
@@ -1088,6 +1098,29 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   }, [activeSubtitleTrack, currentTime, settings.subtitleStyle.timeOffset]);
   activeCueRef.current = activeCue;
 
+  const nextCue = useMemo(() => {
+    if (!activeSubtitleTrack) return null;
+    return findNextCue(activeSubtitleTrack.cues, currentTime, settings.subtitleStyle.timeOffset);
+  }, [activeSubtitleTrack, currentTime, settings.subtitleStyle.timeOffset]);
+  nextCueRef.current = nextCue;
+
+  // Auto-enable Closed Captions when active video newly receives bulk/single .SRT/.VTT tracks
+  // or when switching to a captioned lecture (unless the user explicitly turned CC off)
+  useEffect(() => {
+    const count = video?.subtitleTracks?.length ?? 0;
+    const vidChanged = prevSubVideoIdRef.current !== video?.id;
+    const newlyAttached = !vidChanged && prevSubTrackCountRef.current === 0 && count > 0;
+    prevSubVideoIdRef.current = video?.id;
+    prevSubTrackCountRef.current = count;
+
+    if (newlyAttached) {
+      userForcedCcOffRef.current = false;
+      setCcEnabled(true);
+    } else if (vidChanged && count > 0 && !userForcedCcOffRef.current) {
+      setCcEnabled(true);
+    }
+  }, [video?.id, video?.subtitleTracks?.length]);
+
   // Embedded HTML5 <track> captions support
   useEffect(() => {
     const el = videoRef.current;
@@ -1286,7 +1319,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         const yt = ytPlayerRef.current;
         const ytPlaying = yt?.getPlayerState?.() === 1;
         if (yt && ytPlaying && !spaceHeldActiveRef.current && !abActive && adaptiveOn) {
-          const snap = adaptiveTrackerRef.current.update(now, null, activeCueRef.current);
+          const ytTime = yt.getCurrentTime?.() ?? 0;
+          const snap = adaptiveTrackerRef.current.update(now, null, activeCueRef.current, {
+            playbackRate: yt.getPlaybackRate?.() || 1,
+            nextCue: nextCueRef.current,
+            currentVideoTime: ytTime - latestSettingsRef.current.subtitleStyle.timeOffset,
+          });
           const ytRate = snapYouTubePlaybackRate(snap.targetRate, yt.getAvailablePlaybackRates?.());
           adaptiveRateRef.current = ytRate;
           try {
@@ -1345,7 +1383,14 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       ambientSubTick += 1;
 
       // Compute real-time speech metrics ONLY when Smart Adaptive is active (or CC live music detection without .SRT)
-      let metrics: { rms: number; speechEnergy: number; spectralFlux: number; isMusicLike: boolean } | null = null;
+      let metrics: {
+        rms: number;
+        speechEnergy: number;
+        spectralFlux: number;
+        voicePresence: number;
+        isTransientClick: boolean;
+        isMusicLike: boolean;
+      } | null = null;
       if (
         !el.paused &&
         !corsBypass &&
@@ -1386,6 +1431,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       ) {
         const snap = adaptiveTrackerRef.current.update(now, metrics, activeCueRef.current, {
           playbackRate: el.playbackRate || 1,
+          nextCue: nextCueRef.current,
+          currentVideoTime: el.currentTime - latestSettingsRef.current.subtitleStyle.timeOffset,
         });
         adaptiveRateRef.current = snap.targetRate;
         if (Math.abs(el.playbackRate - snap.targetRate) >= 0.02) {
@@ -1664,15 +1711,23 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const seekTo = useCallback(
     (target: number) => {
       if (video?.sourceType === 'youtube' && ytPlayerRef.current) {
+        const curYt = ytPlayerRef.current.getCurrentTime() || 0;
         const d = ytPlayerRef.current.getDuration() || duration || 0;
         const clamped = Math.max(0, Math.min(d || target, target));
+        if (silenceSkipRef.current && clamped - curYt <= -1.8) {
+          adaptiveTrackerRef.current.notifyRewind(Date.now());
+        }
         ytPlayerRef.current.seekTo(clamped, true);
         setCurrentTime(clamped);
         return;
       }
       const el = videoRef.current;
       if (!el) return;
+      const prevTime = el.currentTime;
       const clamped = Math.max(0, Math.min(el.duration || duration || 0, target));
+      if (silenceSkipRef.current && clamped - prevTime <= -1.8) {
+        adaptiveTrackerRef.current.notifyRewind(Date.now());
+      }
       el.currentTime = clamped;
       setCurrentTime(clamped);
       bumpControls();
@@ -1967,6 +2022,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const toggleClosedCaptions = useCallback(() => {
     setCcEnabled((prev) => {
       const next = !prev;
+      userForcedCcOffRef.current = !next;
       triggerOsd(next ? 'Closed Captions (CC) ON' : 'Closed Captions (CC) OFF');
       return next;
     });
@@ -1982,13 +2038,15 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           onNotify('No valid captions found in that subtitle file', 'info');
           return;
         }
+        const parsedMeta = parseSubtitleFilename(file.name);
         const track: SubtitleTrack = {
           id: generateId('sub'),
-          label: file.name.replace(/\.(srt|vtt)$/i, ''),
-          lang: 'same',
+          label: parsedMeta.trackLabel,
+          lang: parsedMeta.langCode,
           cues,
         };
         onAddSubtitleTrack(video.id, track);
+        userForcedCcOffRef.current = false;
         setCcEnabled(true);
         setShowCcMenu(false);
         triggerOsd(`Loaded ${cues.length} captions`);
@@ -3316,7 +3374,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             </div>
           )}
 
-          {/* Hidden subtitle file picker for 1-click CC .SRT / .VTT loading */}
+          {/* Hidden subtitle file pickers for 1-click single & bulk playlist CC .SRT / .VTT loading */}
           <input
             ref={subtitleFileInputRef}
             type="file"
@@ -3326,6 +3384,22 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               const f = e.target.files?.[0];
               e.target.value = '';
               void handleImportSubtitleFile(f);
+            }}
+          />
+          <input
+            ref={bulkSubtitleFilesInputRef}
+            type="file"
+            multiple
+            accept=".srt,.vtt,text/vtt,application/x-subrip"
+            style={{ display: 'none' }}
+            onChange={(e) => {
+              const files = e.target.files ? Array.from(e.target.files) : [];
+              e.target.value = '';
+              if (files.length > 0) {
+                userForcedCcOffRef.current = false;
+                onBulkImportSubtitles?.(files);
+                setShowCcMenu(false);
+              }
             }}
           />
 
@@ -4160,7 +4234,51 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                               }}
                               onClick={() => subtitleFileInputRef.current?.click()}
                             >
-                              <Upload size={13} /> Load .SRT / .VTT File
+                              <Upload size={13} /> Load .SRT / .VTT (This Video)
+                            </button>
+                          )}
+
+                          {onPickBulkSubtitleFolder && (
+                            <button
+                              type="button"
+                              className="yt-setting-toggle-row"
+                              data-testid="cc-bulk-folder-btn"
+                              style={{
+                                marginTop: 4,
+                                padding: '6px 8px',
+                                borderRadius: 7,
+                                background: 'rgba(34,197,94,0.2)',
+                                border: '1px solid rgba(74,222,128,0.38)',
+                                justifyContent: 'center',
+                                fontWeight: 800,
+                                color: '#bbf7d0',
+                              }}
+                              onClick={() => {
+                                userForcedCcOffRef.current = false;
+                                setShowCcMenu(false);
+                                onPickBulkSubtitleFolder();
+                              }}
+                            >
+                              <FolderOpen size={13} /> Pick Subtitle Folder (All Videos)
+                            </button>
+                          )}
+
+                          {onBulkImportSubtitles && (
+                            <button
+                              type="button"
+                              className="yt-setting-toggle-row"
+                              data-testid="cc-bulk-files-btn"
+                              style={{
+                                marginTop: 3,
+                                padding: '6px 8px',
+                                borderRadius: 7,
+                                background: 'rgba(255,255,255,0.08)',
+                                justifyContent: 'center',
+                                fontWeight: 700,
+                              }}
+                              onClick={() => bulkSubtitleFilesInputRef.current?.click()}
+                            >
+                              <Captions size={13} /> Pick All .SRT / .VTT Files (Playlist)
                             </button>
                           )}
                         </div>
@@ -4212,15 +4330,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     >
                       <Settings size={18} className={showSpeedMenu ? 'yt-gear-open' : ''} />
                       <span
-                        key={
-                          settings.audioEq.silenceSkip && adaptiveState.active
-                            ? `ad-${adaptiveState.rate}`
-                            : `sp-${settings.playbackRate}`
-                        }
+                        key={settings.audioEq.silenceSkip ? 'ad-auto' : `sp-${settings.playbackRate}`}
                         className={`yt-speed-badge ${settings.playbackRate === 1 && !settings.audioEq.silenceSkip ? 'is-normal' : ''}`}
                       >
-                        {settings.audioEq.silenceSkip && adaptiveState.active
-                          ? `${adaptiveState.rate}x`
+                        {settings.audioEq.silenceSkip
+                          ? 'AUTO'
                           : `${video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}x`}
                       </span>
                     </button>
