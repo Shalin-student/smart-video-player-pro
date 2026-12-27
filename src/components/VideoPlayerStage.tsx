@@ -3422,6 +3422,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                 !liveSpeechText
               }
               isYouTube={video.sourceType === 'youtube'}
+              controlsVisible={controlsVisible || !isPlaying || showSpeedMenu || showCcMenu}
               externalLookupTerm={externalLookupTerm}
               onExternalLookupConsumed={() => setExternalLookupTerm(null)}
               styleConfig={settings.subtitleStyle}

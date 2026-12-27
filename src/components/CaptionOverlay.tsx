@@ -43,6 +43,7 @@ interface CaptionOverlayProps {
   liveSpeechActive?: boolean;
   liveSpeechSupported?: boolean;
   isYouTube?: boolean;
+  controlsVisible?: boolean;
 }
 
 export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
@@ -62,6 +63,7 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
   liveSpeechActive,
   liveSpeechSupported,
   isYouTube = false,
+  controlsVisible = true,
 }) => {
   const [activeTerm, setActiveTerm] = useState<string | null>(null);
   const [entry, setEntry] = useState<ConceptEntry | null>(null);
@@ -187,10 +189,12 @@ export const CaptionOverlay: React.FC<CaptionOverlayProps> = ({
   const lines = text ? text.split('\n').filter((l) => l.trim().length > 0) : [];
   const hasVisibleCaption = lines.length > 0 || Boolean(soundCue);
 
+  const bottomPx = controlsVisible ? Math.max(58, styleConfig.bottomOffset - 4) : 22;
+
   return (
     <div
       className="cc-stage-anchor"
-      style={{ bottom: `${Math.max(76, styleConfig.bottomOffset + 22)}px` }}
+      style={{ bottom: `${bottomPx}px` }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
