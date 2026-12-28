@@ -90,6 +90,41 @@ const QUICK_NOTEBOOK_SHAPES: ShapeKind[] = [
 
 const TEXT_FONT_SIZES = [16, 20, 24, 28, 32, 40, 48, 56] as const;
 
+const LINED_TOP_Y = 64;
+const LINED_ROW_STEP = 42;
+const LINED_MARGIN_X = 82;
+const TEXT_PAD_X = 10;
+const TEXT_PAD_Y = 6;
+
+/** Aligns a clicked (x, y) logical coordinate cleanly onto the actual ruled row (lined paper) or exact click spot (plain/grid). */
+function snapCaretToPaperSpot(
+  rawX: number,
+  rawY: number,
+  paperStyle: WhiteboardPaperStyle | undefined,
+  fontSize: number
+): { x: number; y: number } {
+  if (paperStyle === 'lined') {
+    const row = Math.max(1, Math.min(19, Math.ceil((rawY - LINED_TOP_Y) / LINED_ROW_STEP)));
+    const rowBaselineY = LINED_TOP_Y + row * LINED_ROW_STEP - 4;
+    const snappedY = Math.max(14, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rowBaselineY - (TEXT_PAD_Y + fontSize * 0.84))));
+    const snappedX =
+      rawX < LINED_MARGIN_X + 18
+        ? LINED_MARGIN_X
+        : Math.max(LINED_MARGIN_X, Math.min(WHITEBOARD_LOGICAL_W - 140, Math.round(rawX - TEXT_PAD_X)));
+    return { x: snappedX, y: snappedY };
+  }
+  const snappedX = Math.max(14, Math.min(WHITEBOARD_LOGICAL_W - 140, Math.round(rawX - TEXT_PAD_X)));
+  const snappedY = Math.max(14, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rawY - (TEXT_PAD_Y + fontSize * 0.55))));
+  return { x: snappedX, y: snappedY };
+}
+
+function getDefaultRow1CaretPos(paperStyle: WhiteboardPaperStyle | undefined, fontSize: number): { x: number; y: number } {
+  if (paperStyle === 'lined') {
+    return snapCaretToPaperSpot(LINED_MARGIN_X, LINED_TOP_Y + LINED_ROW_STEP * 0.5, 'lined', fontSize);
+  }
+  return { x: 56, y: 48 };
+}
+
 export interface LiveNotebookCaret {
   pageId: string;
   actionId: string | null;
@@ -354,13 +389,19 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
 
     // 2. INBUILT CLICK-ANYWHERE BLINKING TEXT CURSOR ('none' — default Notebook mode!)
     if (tool === 'none') {
+      e.preventDefault();
       onSelectId(null);
       const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
       if (hit && hit.kind === 'text') {
         onCommitAndMoveCaret(page.id, hit.x, hit.y, hit);
       } else {
-        onCommitAndMoveCaret(page.id, pt.x, pt.y);
+        const snapped = snapCaretToPaperSpot(pt.x, pt.y, page.paperStyle ?? 'lined', textFormat.fontSize);
+        onCommitAndMoveCaret(page.id, snapped.x, snapped.y);
       }
+      // Focus native blinking cursor immediately inside the user's pointer gesture!
+      window.requestAnimationFrame(() => {
+        caretTextareaRef.current?.focus({ preventScroll: true });
+      });
       return;
     }
 
@@ -857,17 +898,33 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
           </div>
         )}
 
-        {/* INBUILT LIVE BLINKING TEXT CURSOR RIGHT AT CLICKED (X, Y) POSITION (#4)! */}
+        {/* INBUILT LIVE BLINKING TEXT CURSOR DIRECTLY ON ACTUAL ROW / SPECIFIC CLICKED SPOT (#4)! */}
         {isCaretOnThisPage && liveCaret && tool === 'none' && !spaceHandMode && (
           <div
             className="nb-live-caret-host"
             style={{
               left: `${Math.min(92, (liveCaret.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
               top: `${Math.min(92, (liveCaret.y / WHITEBOARD_LOGICAL_H) * 100)}%`,
+              maxWidth: `${Math.max(12, 96 - (liveCaret.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
+              pointerEvents: liveCaret.text.length === 0 ? 'none' : 'auto',
             }}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >
+            {liveCaret.text.length === 0 && (
+              <span
+                key={`${liveCaret.pageId}-${liveCaret.x}-${liveCaret.y}`}
+                className="nb-row-blink-caret"
+                data-testid={`nb-blink-caret-${pageIndex + 1}`}
+                aria-hidden="true"
+                style={{
+                  left: `${Math.round(TEXT_PAD_X * displayScale)}px`,
+                  top: `${Math.round(TEXT_PAD_Y * displayScale) + 2}px`,
+                  height: `${Math.max(16, Math.round(textFormat.fontSize * displayScale * 1.12))}px`,
+                  backgroundColor: color,
+                }}
+              />
+            )}
             <textarea
               ref={caretTextareaRef}
               className="nb-live-caret-input"
@@ -875,21 +932,20 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
               value={liveCaret.text}
               rows={Math.max(1, liveCaret.text.split('\n').length)}
               cols={Math.max(
-                22,
+                4,
                 Math.min(
-                  84,
-                  Math.max(...liveCaret.text.split('\n').map((l) => l.length), 14) + 3
+                  86,
+                  Math.max(...liveCaret.text.split('\n').map((l) => l.length), 2) + 2
                 )
               )}
-              placeholder={
-                pageIndex === 0 && page.actions.length === 0 && !liveCaret.text
-                  ? 'Start typing anywhere… (Click any spot to move cursor · Enter = place · Shift+Enter = new line)'
-                  : ''
-              }
+              placeholder=""
+              aria-label={`Page ${pageIndex + 1} cursor`}
               style={{
                 color,
-                caretColor: color,
+                caretColor: liveCaret.text.length === 0 ? 'transparent' : color,
                 fontSize: `${Math.max(14, Math.round(textFormat.fontSize * displayScale))}px`,
+                lineHeight: 1.32,
+                padding: `${Math.round(TEXT_PAD_Y * displayScale)}px ${Math.round(TEXT_PAD_X * displayScale)}px`,
                 fontWeight: textFormat.bold ? 700 : 500,
                 fontStyle: textFormat.italic ? 'italic' : 'normal',
                 textDecoration:
@@ -1023,14 +1079,14 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   useEffect(() => {
     if (open) {
       wakeFooter(2600);
-      // Ensure live blinking text cursor is ready immediately on Page 1 when entering Notebook Mode (#4)!
+      // Ensure live native blinking text cursor starts squarely on Row 1 when entering Notebook Mode (#4)!
       setToolState('none');
       setLiveCaret((prev) => {
         if (prev && pagesRef.current.some((p) => p.id === prev.pageId)) return prev;
         const firstPage = pagesRef.current[0];
-        return firstPage
-          ? { pageId: firstPage.id, actionId: null, x: 96, y: 66, text: '' }
-          : null;
+        if (!firstPage) return null;
+        const pos = getDefaultRow1CaretPos(firstPage.paperStyle ?? 'lined', textFormat.fontSize);
+        return { pageId: firstPage.id, actionId: null, x: pos.x, y: pos.y, text: '' };
       });
     } else {
       setShowBrushesMenu(false);
@@ -1134,8 +1190,13 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       }
 
       if (advanceToNextLine) {
+        const targetPage = pagesRef.current.find((p) => p.id === cur.pageId);
         const linesCount = Math.max(1, (trimmed || cur.text).split('\n').length);
-        const nextY = Math.min(WHITEBOARD_LOGICAL_H - 48, cur.y + linesCount * lineStep);
+        const step =
+          (targetPage?.paperStyle ?? 'lined') === 'lined'
+            ? Math.max(LINED_ROW_STEP, Math.ceil((linesCount * lineStep) / LINED_ROW_STEP) * LINED_ROW_STEP)
+            : linesCount * lineStep;
+        const nextY = Math.min(WHITEBOARD_LOGICAL_H - 56, cur.y + step);
         setLiveCaret({
           pageId: cur.pageId,
           actionId: null,
@@ -1276,9 +1337,10 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     scrollToPageIndex(0, true);
     const first = pagesRef.current[0];
     if (first && tool === 'none') {
-      setLiveCaret({ pageId: first.id, actionId: null, x: 96, y: 66, text: '' });
+      const pos = getDefaultRow1CaretPos(first.paperStyle ?? 'lined', textFormat.fontSize);
+      setLiveCaret({ pageId: first.id, actionId: null, x: pos.x, y: pos.y, text: '' });
     }
-  }, [commitLiveCaretSync, scrollToPageIndex, tool]);
+  }, [commitLiveCaretSync, scrollToPageIndex, tool, textFormat.fontSize]);
 
   const handleAddPage = useCallback(
     (source: 'manual' | 'scroll' = 'manual') => {
@@ -1303,7 +1365,8 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       setRedoStack([]);
       setPages([...curr, newPage]);
       setActivePageIdx(nextIdx);
-      setLiveCaret({ pageId: newPage.id, actionId: null, x: 96, y: 66, text: '' });
+      const pos = getDefaultRow1CaretPos(newPage.paperStyle ?? 'lined', textFormat.fontSize);
+      setLiveCaret({ pageId: newPage.id, actionId: null, x: pos.x, y: pos.y, text: '' });
       if (source === 'scroll') {
         onNotify(`Page ${nextIdx + 1} added automatically`, 'info');
       }
@@ -1321,8 +1384,10 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       );
     });
     setSelectedId(null);
-    setLiveCaret({ pageId, actionId: null, x: 96, y: 66, text: '' });
-  }, []);
+    const target = pagesRef.current.find((p) => p.id === pageId);
+    const pos = getDefaultRow1CaretPos(target?.paperStyle ?? 'lined', textFormat.fontSize);
+    setLiveCaret({ pageId, actionId: null, x: pos.x, y: pos.y, text: '' });
+  }, [textFormat.fontSize]);
 
   const handleDeletePage = useCallback((pageId: string) => {
     setPages((prev) => {
@@ -1903,6 +1968,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                         type="button"
                         className={`pause-swatch-dot ${color.toLowerCase() === hex ? 'active' : ''}`}
                         style={{ background: hex }}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => selectColor(hex)}
                         title={hex}
                         aria-label={`Color ${hex}`}
@@ -1916,6 +1982,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                         type="button"
                         className={`pause-swatch-dot ${color.toLowerCase() === hex ? 'active' : ''}`}
                         style={{ background: hex }}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => selectColor(hex)}
                         title={hex}
                         aria-label={`Color ${hex}`}
@@ -1937,13 +2004,14 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
 
             <div className="pause-ribbon-sep" />
 
-            {/* Compact Default Text Formatting Group (A-, px, A+, Bold, Italic, Underline, Strike, Align — #8!) */}
+            {/* Compact Default Text Formatting Group (onMouseDown preventDefault keeps native row caret blinking!) */}
             <div className="pause-ribbon-group">
               <div className="nb-ribbon-text-tools" role="group" aria-label="Text Formatting">
                 <button
                   type="button"
                   className="pause-ribbon-tool-btn nb-font-step-btn"
                   data-testid="nb-font-smaller"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() =>
                     updateTextFormatting({ fontSize: Math.max(14, textFormat.fontSize - 4) })
                   }
@@ -1968,6 +2036,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   type="button"
                   className="pause-ribbon-tool-btn nb-font-step-btn"
                   data-testid="nb-font-larger"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() =>
                     updateTextFormatting({ fontSize: Math.min(72, textFormat.fontSize + 4) })
                   }
@@ -1979,6 +2048,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   type="button"
                   className={`pause-ribbon-tool-btn ${textFormat.bold ? 'active' : ''}`}
                   data-testid="nb-font-bold"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => updateTextFormatting({ bold: !textFormat.bold })}
                   title="Bold"
                 >
@@ -1987,6 +2057,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                 <button
                   type="button"
                   className={`pause-ribbon-tool-btn ${textFormat.italic ? 'active' : ''}`}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => updateTextFormatting({ italic: !textFormat.italic })}
                   title="Italic"
                 >
@@ -1996,6 +2067,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   type="button"
                   className={`pause-ribbon-tool-btn ${textFormat.underline ? 'active' : ''}`}
                   data-testid="nb-font-underline"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => updateTextFormatting({ underline: !textFormat.underline })}
                   title="Underline"
                 >
@@ -2005,6 +2077,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   type="button"
                   className={`pause-ribbon-tool-btn ${textFormat.strikethrough ? 'active' : ''}`}
                   data-testid="nb-font-strike"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() => updateTextFormatting({ strikethrough: !textFormat.strikethrough })}
                   title="Strikethrough"
                 >
@@ -2013,6 +2086,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                 <button
                   type="button"
                   className="pause-ribbon-tool-btn"
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={() =>
                     updateTextFormatting({
                       align:

@@ -13434,35 +13434,49 @@ button:active:not(:disabled),
   user-select: none;
 }
 
-/* Inbuilt Click-Anywhere Live Blinking Text Cursor directly on white paper (#4)! */
+/* Pure Native Blinking Text Cursor directly on the actual notebook row / clicked spot — ZERO outer box or fake border! */
 .nb-live-caret-host {
   position: absolute;
   z-index: 12;
-  max-width: min(88%, 1040px);
+  pointer-events: auto;
+}
+
+.nb-row-blink-caret {
+  position: absolute;
+  width: 2.2px;
+  border-radius: 1px;
+  pointer-events: none;
+  animation: nbCaretBlink 1.05s step-end infinite;
+}
+
+@keyframes nbCaretBlink {
+  0%, 64% {
+    opacity: 1;
+  }
+  65%, 100% {
+    opacity: 0;
+  }
 }
 
 .nb-live-caret-input {
+  display: block;
   border: none !important;
   outline: none !important;
   background: transparent !important;
   box-shadow: none !important;
   resize: none;
-  padding: 2px 4px;
   margin: 0;
-  min-width: 180px;
+  min-width: 18px;
   font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
-  line-height: 1.32;
   overflow: hidden;
-  border-left: 2px solid rgba(68, 82, 255, 0.38) !important;
+  white-space: pre;
+  caret-color: currentColor;
 }
 .nb-live-caret-input:focus {
-  border-left-color: #4452ff !important;
-  background: rgba(68, 82, 255, 0.025) !important;
-}
-.nb-live-caret-input::placeholder {
-  color: #94a3b8;
-  font-weight: 500;
-  font-size: 14.5px;
+  border: none !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
 }
 
 .nb-selection-box {
