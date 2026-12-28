@@ -13002,7 +13002,7 @@ button:active:not(:disabled),
   position: absolute !important;
   top: auto;
   right: auto;
-  bottom: 18px;
+  bottom: 60px;
   left: 16px;
   width: 312px !important;
   height: 176px !important;
@@ -13035,7 +13035,7 @@ button:active:not(:disabled),
   position: absolute !important;
   top: auto !important;
   right: auto !important;
-  bottom: 18px !important;
+  bottom: 60px !important;
   left: 16px !important;
   width: 312px !important;
   height: 176px !important;
