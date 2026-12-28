@@ -10638,6 +10638,53 @@ button.sp-search-cmd-left:hover {
   align-items: center;
   gap: 3px;
 }
+.pause-ribbon-history.is-vertical {
+  flex-direction: column;
+  gap: 2px;
+}
+.pause-ribbon-history.is-vertical .pause-history-vbtn {
+  width: 26px;
+  height: 14px;
+  border-radius: 4px;
+}
+.pause-ribbon-history.is-vertical-2 {
+  flex-direction: column;
+  gap: 3px;
+}
+.pause-ribbon-history.is-vertical-2 .pause-ribbon-tool-btn {
+  width: 26px;
+  height: 20px;
+}
+
+/* Prevent Pause Top Ribbon from dropping studio buttons / green checkmark onto a 2nd line when Split Studio Sidebar is closed! */
+.stage-pause-shell:not(.has-split-studio) .pause-top-ribbon {
+  flex-wrap: nowrap !important;
+  column-gap: 6px;
+}
+@media (max-width: 1400px) {
+  .stage-pause-shell:not(.has-split-studio) .pause-top-ribbon {
+    padding: 5px 8px;
+    column-gap: 5px;
+  }
+  .stage-pause-shell:not(.has-split-studio) .pause-ribbon-paint-side {
+    gap: 5px;
+  }
+  .stage-pause-shell:not(.has-split-studio) .pause-ribbon-studio-side {
+    gap: 4px;
+  }
+  .stage-pause-shell:not(.has-split-studio) .pause-ribbon-studio-btn,
+  .stage-pause-shell:not(.has-split-studio) .pause-ribbon-save-icon-btn {
+    width: 31px;
+    height: 34px;
+  }
+  .stage-pause-shell:not(.has-split-studio) .pause-swatch-dot {
+    width: 15px;
+    height: 15px;
+  }
+  .stage-pause-shell:not(.has-split-studio) .pause-ribbon-play-btn {
+    padding: 0 10px;
+  }
+}
 
 .pause-ribbon-studio-btn {
   position: relative;

@@ -2300,9 +2300,9 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
 
             <div className="pause-ribbon-sep" />
 
-            {/* History (Undo / Redo) */}
+            {/* History (Vertical stack matching Video Pause ribbon) */}
             <div className="pause-ribbon-group">
-              <div className="pause-ribbon-history">
+              <div className="pause-ribbon-history is-vertical-2">
                 <button
                   type="button"
                   className="pause-ribbon-tool-btn"
@@ -2311,7 +2311,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   title="Undo (Ctrl+Z)"
                   aria-label="Undo"
                 >
-                  <Undo2 size={14} />
+                  <Undo2 size={13} />
                 </button>
                 <button
                   type="button"
@@ -2321,7 +2321,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   title="Redo (Ctrl+Y)"
                   aria-label="Redo"
                 >
-                  <Redo2 size={14} />
+                  <Redo2 size={13} />
                 </button>
               </div>
               <span className="pause-ribbon-group-lbl">History</span>
@@ -2330,7 +2330,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
 
           <div className="pause-ribbon-major-split" />
 
-          {/* RIGHT SIDE OF RIBBON: Paper Style (Useful Layer Replacement!), Calculator, + Single-Row PDF Button (Image 2 — NO Draft RAM text!) */}
+          {/* RIGHT SIDE OF RIBBON: Paper Style & Study Calculator (Save & PDF lives cleanly in the bottom footer!) */}
           <div className="pause-ribbon-studio-side">
             <button
               type="button"
@@ -2350,19 +2350,6 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
               aria-label="Toggle Calculator"
             >
               <Calculator size={15} />
-            </button>
-
-            <button
-              type="button"
-              className={`pause-ribbon-pdf-btn ${nonEmptyPageCount > 0 ? 'has-items' : ''}`}
-              data-testid="nb-export-pdf-btn"
-              disabled={nonEmptyPageCount === 0}
-              onClick={handleExportPdfAndPersist}
-              title="Export Pro Landscape PDF & save pages to IndexedDB"
-              aria-label="Export Notebook PDF"
-            >
-              <FileDown size={15} />
-              <span>PDF{nonEmptyPageCount > 0 ? ` (${nonEmptyPageCount})` : ''}</span>
             </button>
           </div>
         </div>
@@ -2616,12 +2603,13 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
           <button
             type="button"
             className="nb-export-btn compact"
-            data-testid="nb-footer-export-pdf-btn"
+            data-testid="nb-export-pdf-btn"
             disabled={nonEmptyPageCount === 0}
             onClick={handleExportPdfAndPersist}
+            title="Export Pro Landscape PDF & save pages to IndexedDB"
           >
             <FileDown size={14} />
-            <span>Save &amp; PDF</span>
+            <span>Save &amp; PDF{nonEmptyPageCount > 0 ? ` (${nonEmptyPageCount})` : ''}</span>
           </button>
         </div>
       </footer>

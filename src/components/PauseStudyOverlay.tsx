@@ -2362,38 +2362,38 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
 
           <div className="pause-ribbon-sep" />
 
-          {/* History */}
+          {/* History (Vertical stack so right-side green checkmark & Studio buttons ALWAYS fit on 1 row!) */}
           <div className="pause-ribbon-group">
-            <div className="pause-ribbon-history">
+            <div className="pause-ribbon-history is-vertical">
               <button
                 type="button"
-                className="pause-ribbon-tool-btn"
+                className="pause-ribbon-tool-btn pause-history-vbtn"
                 disabled={!session.canUndo}
                 onClick={session.undo}
                 title="Undo (Ctrl+Z)"
                 aria-label="Undo"
               >
-                <Undo2 size={14} />
+                <Undo2 size={11} />
               </button>
               <button
                 type="button"
-                className="pause-ribbon-tool-btn"
+                className="pause-ribbon-tool-btn pause-history-vbtn"
                 disabled={!session.canRedo}
                 onClick={session.redo}
                 title="Redo (Ctrl+Y)"
                 aria-label="Redo"
               >
-                <Redo2 size={14} />
+                <Redo2 size={11} />
               </button>
               <button
                 type="button"
-                className="pause-ribbon-tool-btn"
+                className="pause-ribbon-tool-btn pause-history-vbtn"
                 disabled={session.actions.length === 0}
                 onClick={session.clearAllActions}
                 title="Clear All"
                 aria-label="Clear Paint"
               >
-                <Trash2 size={14} />
+                <Trash2 size={11} />
               </button>
             </div>
             <span className="pause-ribbon-group-lbl">History</span>
