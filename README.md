@@ -1,203 +1,275 @@
 # Smart Video Player Pro
 
-A calm, desktop-first, privacy-first **web video learning studio** built with **React 19, TypeScript, Vite, Web Audio API, and IndexedDB** — engineered for self-learners watching local course folders, direct video streams, and YouTube lectures.
+A desktop-first, privacy-focused **web video learning studio** built with **React 19, TypeScript, Vite, Web Audio API, File System Access API, and IndexedDB** — engineered for self-learners studying large local course libraries, direct video streams, and YouTube lectures.
 
-> **Privacy Boundary:** Local videos, visual bookmarks, study notes, playlists, cover images, and flashcards stay strictly on your device (IndexedDB + File System Access API). Online sources (YouTube embeds or direct URLs) connect directly to their hosts, and optional in-browser Frame OCR downloads its Tesseract language pack on first use.
+**Live Website:** [https://shalinchaudhary.me/smart-video-player-pro/](https://shalinchaudhary.me/smart-video-player-pro/)
+
+> **No Backend · Zero Video Duplication · Desktop-First (`≥ 1024px`)**
+> Link multi-hundred-GB local course folders directly from your PC or external SSD without copying videos into browser storage, annotate paused frames with an MS-Paint studio, write multi-page lecture notebooks with a draggable video PiP, and export clean offline Landscape A4 PDFs.
 
 ---
 
 ## Table of Contents
-1. [Highlights & What Was Built](#highlights--what-was-built)
-2. [Home Hub, Customization, Cover Images & Local Sign-In](#home-hub-customization-cover-images--local-sign-in)
-3. [Cinema Video Player & Audio Engine](#cinema-video-player--audio-engine)
-4. [Active-Recall Study Studio & Notebook](#active-recall-study-studio--notebook)
-5. [Analytics, Study Planner & Storage](#analytics-study-planner--storage)
-6. [4 Switchable Studio Themes](#4-switchable-studio-themes)
-7. [Complete Keyboard Shortcuts](#complete-keyboard-shortcuts)
-8. [Architecture & File Map](#architecture--file-map)
-9. [AI Peer Review & Hardening Changelog](#ai-peer-review--hardening-changelog)
-10. [Quick Start, Build & Tests](#quick-start-build--tests)
+
+1. [Direct Local Folder Playback (Zero Duplication)](#1-direct-local-folder-playback-zero-duplication)
+2. [Cinema Player, Smart Adaptive Pace & Audio DSP](#2-cinema-player-smart-adaptive-pace--audio-dsp)
+3. [Closed Captions (CC), Bulk Subtitles & Concept Lookup](#3-closed-captions-cc-bulk-subtitles--concept-lookup)
+4. [Fullscreen Pause MS-Paint Studio](#4-fullscreen-pause-ms-paint-studio)
+5. [Fullscreen Whiteboard Notebook Mode](#5-fullscreen-whiteboard-notebook-mode)
+6. [Offline Landscape A4 PDF Export](#6-offline-landscape-a4-pdf-export)
+7. [Home Hub, Per-Playlist Analytics, Planner & Focus Timer](#7-home-hub-per-playlist-analytics-planner--focus-timer)
+8. [Data Safety, Backup & Recovery](#8-data-safety-backup--recovery)
+9. [4 Switchable Themes](#9-4-switchable-themes)
+10. [Keyboard Shortcuts](#10-keyboard-shortcuts)
+11. [Privacy Boundary & Honest Limitations](#11-privacy-boundary--honest-limitations)
+12. [Project Structure](#12-project-structure)
+13. [Local Development, Tests & Build](#13-local-development-tests--build)
 
 ---
 
-## Highlights & What Was Built
+## 1. Direct Local Folder Playback (Zero Duplication)
 
-- **Calm 2-Column Workspace**: Starts completely clean (zero fake demo playlists or fake planning entries), opens on a full-width desktop **Playlist Hub**, and transitions into a calm 2-column player (left flat numbered playlist sidebar + large unobstructed video stage + single-row topbar with Streak, Chapters, and **`STUDIO TOOLS`**).
-- **Pause-Screen Interactive Study Studio**: Pause any video (via mouse click or `Space`) and immediately unlock a live transparent **Paint Canvas** (Pen, Highlighter, Text, Arrow, Rectangle, Circle, Line, Eraser, 7 colors, brush size, Undo/Redo), floating **Quick Write Note Pad**, pause-only **Study Calculator**, **Full Screenshot**, and drag-to-select **Area Crop Screenshot**. When you resume (`Space`, `Backspace`, or mouse click), a permission prompt asks **Save as PDF & Resume** (downloads a real local `.pdf` to your computer) or **Discard & Resume** — then clears all edits and hides every tool cleanly!
-- **Flat Undivided Playlists**: Uploading 30 videos keeps all 30 videos together in one clean numbered list (`01..30`) — never divided into folder parts.
-- **Smart External Video & Image Link Extraction**: Paste YouTube (`watch`, `youtu.be`, `shorts`, `live`), Google Drive share links, Dropbox share links, GitHub links, or direct `.mp4`/`.webm`/image URLs — auto-normalizes links, auto-extracts titles, loads external images with `referrerPolicy="no-referrer"`, and plays external streams immediately without CORS blocking.
-- **Full Desktop Width Layout & Upgraded Cards**: Edge-to-edge desktop grid (`max-width: 1720px`) with 16:9 hover-zoom cover cards, progress pills, **`Add Image` / `Edit Cover`** uploader, **`CUSTOMIZE`** modal, and **Local Profile & Optional PIN Lock / Sign-In Screen**.
-
----
-
-## Home Hub, Customization, Cover Images & Local Sign-In
-
-| Feature | How to Use |
-| --- | --- |
-| **Customize Home Title & Layout** | Click **`CUSTOMIZE`** on the Home Hub (or **`☰ Quick Menu → Customize & Profile`**) to edit the Top Badge, Home Heading (`MY PLAYLISTS` → anything you want), Subtitle, Studio Theme, Desktop Grid Density, Default Speed, Daily Goal, and Continue Watching strip. |
-| **Add / Edit Playlist Cover Image** | Click **`Add Image` / `Edit Cover`** on the top-left of any playlist card cover to upload a local `.png`/`.jpg`/`.webp` image (auto-compressed cleanly for IndexedDB), paste an image URL, pick from 6 studio gradients, or edit the playlist title & description. You can also capture a live video frame via **`STUDIO TOOLS → Notes → Set Current Frame as Course Cover`**. |
-| **Local Profile & Sign-In Screen** | Click your **Profile Pill** (top-right of Home Hub) to set your Display Name, Study Goal / Exam Target, Avatar Photo, and optional **4–6 digit Local PIN Lock**. Click the Sign-Out icon next to your profile to open the **Local Studio Sign-In / Lock Screen** anytime (includes a safe local PIN reset that preserves all courses and notes). |
+- **File System Access API (`showDirectoryPicker`, read-only)**: Link entire local course folders or external SSDs directly. Only lightweight directory/file handles and study metadata are stored in IndexedDB — **video files, blobs, and ArrayBuffers are never copied into IndexedDB, Cache Storage, or OPFS**.
+- **On-Demand Streaming**: Plays local videos via `handle.getFile()` + `URL.createObjectURL()` and revokes unused object URLs automatically when switching lectures.
+- **Safe Folder Reconnection**: Automatically checks folder permissions via `queryPermission()`. After a browser restart or drive reconnect, a single-click **Reconnect Folder** (`requestPermission()`) or **Choose Folder…** relink restores playback while preserving every playlist ID, resume timestamp, bookmark, subtitle track, and watch heatmap.
+- **Honest Storage Breakdown**: `See My Progress → Storage` displays **Actual Browser Storage Used** separately from **Linked Original Videos on Disk**, plus a safe cleanup button for removing any legacy cached blobs without touching handles or study progress.
+- **Additional Media Sources**: Also supports individual local video files (`.mp4`, `.webm`, `.mkv`), direct external video URLs (with automatic CORS-safe fallback), and YouTube video/playlist links (auto-normalizing `watch`, `youtu.be`, `shorts`, and `live` URLs).
 
 ---
 
-## Cinema Video Player & Audio Engine
+## 2. Cinema Player, Smart Adaptive Pace & Audio DSP
 
-- **128-Bar Audio Waveform Seekbar & Personal Rewatch Heatmap**: Asynchronously decodes short local/demo tracks (`≤ 30 min`, `≤ 45 MB`, abortable on track switch, cached in IndexedDB) into 128 RMS peaks paired with a 24-bucket personal rewatch intensity overlay.
-- **Pointer Drag-to-Scrub & Live Hover Thumbnails**: Smooth pointer-captured timeline scrubbing with live video frame preview thumbnails, chapter markers, bookmark pins, A–B range highlights, and WCAG 2.2 `role="slider"` keyboard seeking.
-- **Web Audio 5-Band EQ & 300% Volume Boost**: Lazy-initialized Web Audio graph (`60 Hz, 230 Hz, 910 Hz, 3.6 kHz, 14 kHz`), presets (`Flat`, `Voice / Lecture`, `Bass Boost`, `Crisp Treble`, `Late Night`), **Mono Mix** (fixes single-ear lectures), real-time 16-bar spectrum visualizer, and clean `AudioContext` teardown.
-- **Smart Silence Skipper & Speed Precedence**: Real RMS silence acceleration (`1.5×–3.5×`) with explicit precedence rules — manual speed selection cancels Hold-Space `2×`, Hold-Space clears on `window.blur`, and silence skipping automatically pauses during Hold-Space, A–B looping, clip export, or CORS fallback.
-- **Cross-Origin Safe Fallback & Codec Diagnostics**: External direct video URLs that block CORS automatically remount on a fresh unconnected `<video>` element (preventing the Web Audio cross-origin silence trap) and surface helpful codec/FFmpeg remux guidance if decoding fails.
-- **YouTube IFrame API Bridge**: Full live time sync, playback rate/volume/mute sync, keyboard shortcuts (`Space`, `J`/`L`, `←`/`→`), resume position, and 95% auto-complete (with clean fallback if offline).
-- **Video Filters & Transform**: Brightness, Contrast, Saturation, Night Study Warmth, Whiteboard+, Dark Slides Invert, Zoom (`100–200%`), `90°` Rotate, Mirror, Live Ambilight Glow (direct DOM mutation, zero React re-renders), and wheel gestures (left half = brightness, right half = volume, `Shift+Scroll` = seek).
-- **Precision A–B Loop & `.webm` Clip Exporter**: Set `[` and `]` to loop tricky explanations continuously, or click **`Export Clip (.webm)`** to record and download the exact video + audio segment.
-- **Draggable 4-Corner Magnetic Mini-Player**: Keeps video & Web Audio EQ running seamlessly when navigating to Analytics, Planner, Hub, or Guide; drag to snap to any corner, toggle Compact/Medium size, and scrub directly.
-- **OS Media Session Integration**: Binds hardware Play/Pause/Prev/Next/Seek keys and OS lock-screen metadata.
-- **Accessible Playlist Sorting**: Reorder lessons via drag-and-drop OR accessible **Move Up / Move Down** buttons in the left sidebar.
-
----
-
-## Active-Recall Study Studio & Notebook
-
-- **Pause-Screen Paint, Notes, Calculator & PDF Export (`PauseStudyOverlay.tsx` + `pdfExport.ts`)**: Appears automatically when you pause and vanishes cleanly when you resume (`Space`, `Backspace`, or click). Draw directly over the paused frame, write quick notes, compute formulas on the pause-only Calculator, take **Full** or drag-selected **Area Crop** screenshots, and choose **Save as PDF & Resume** (downloads a local `.pdf`) or **Discard & Resume**.
-- **Visual Bookmarks (`B`)**: Captures timestamped notes with compressed WebP/JPEG frame thumbnails, tag filters (`Concept`, `Important`, `Question`, `Review`), inline edit, bookmark-to-bookmark A–B looping, and 1-click Obsidian/Markdown export.
-- **SM-2 Spaced-Repetition Flashcards (`Cards` & Full-Screen Review)**:
-  - Real SuperMemo-2 scheduling (`Again / Hard / Good / Easy` with live `10m / 1d / 4d / 6d` next-interval previews and `easeFactor` floor `1.3`).
-  - Snapshotted review queue (zero skipped cards), modal shortcut isolation, honest `"All Caught Up!"` state, and **`Replay Explanation (-8s/+12s)`** to immediately loop the 20-second clip around a card's timestamp.
-  - **1-Click Auto-Gen** from transcripts (offline TF-IDF scoring) and **In-Video Quiz Mode** auto-pausing at flashcard timestamps.
-- **Dual Bilingual Subtitles & Click-a-Word Capture**: Auto-pairs `.srt`/`.vtt` files (preserving math expressions like `a < b && c > d` and overlapping cues), supports simultaneous secondary language captions, timing sync offset (`-5s` to `+5s`), floating in-video caption search (`/`), and clicking any spoken word to create a flashcard.
-- **Offline Frame OCR (`O`) & Whiteboard Annotator (`Shift+A`)**: Lazy-loaded `tesseract.js` text/code extraction from paused frames, plus Pen / Highlighter / Box drawing saved directly to bookmarks, flashcards, or HD PNG downloads.
-- **Wall-Clock Study / Sleep Timer (`Focus`)**: Lifted to app root so it counts down reliably while playing and keeps running even when the Studio Drawer is closed, with optional auto-pause at `0:00`.
-- **Global Command Palette (`Ctrl+K`)**: Instant search across playlists, lessons, bookmarks, and spoken subtitle cues, plus `>` power actions (`> notebook`, `> speed 1.5`, `> theme obsidian`, `> review`, `> quiz`).
+- **Precision Playback Speed**: Smooth `0.25×` – `4.0×` playback for local/direct videos (up to `2.0×` on YouTube) with pitch preservation, quick speed buttons, fine-tune slider, right-click speed cycling, `<` / `>` keyboard shortcuts, and **Hold `Space` (`> 480 ms`)** for temporary `2.0×` speed.
+- **Smart Adaptive Speech Pace (`1.0×` ↔ `2.0×`)**: Analyzes live pre-EQ speech audio via Web Audio alongside subtitle word density and next-cue lookahead. Automatically speeds up slow pauses or casual talk up to `2.0×`, applies an instant voice-onset brake back to `1.0×` during dense or fast technical explanations, and briefly holds `1.0×` after rewinding (**Focus Replay**).
+- **Web Audio 5-Band EQ & 300% Volume Boost**: Built-in 5-band equalizer (`60 Hz`, `230 Hz`, `910 Hz`, `3.6 kHz`, `14 kHz`), 6 presets (`Flat`, `Voice / Lecture`, `Deep Bass`, `Treble Clarity`, `Late Night`, `Cinema`), **Mono Mix** (fixes single-ear lecture recordings), up to `300%` gain boost, and a live 16-bar frequency spectrum visualizer.
+- **Waveform Seekbar & Rewatch Heatmap**: Decodes short local tracks (`≤ 30 min`, `≤ 45 MB`, abortable and cached in IndexedDB) into a 128-bar audio waveform paired with a 24-bucket personal rewatch intensity overlay, hover preview thumbnails, bookmark pins, chapter ticks, and `-10s` / `+10s` controls.
+- **Video Filters, Transform & Gestures**:
+  - Presets: `Standard`, `Cinema`, `Night Study`, `Whiteboard+`, `Dark Slides` (invert), plus Brightness, Contrast, Saturation, Zoom (`100%–200%`), `90°` Rotate, and Horizontal Flip.
+  - Mouse wheel over video: **right half** adjusts Volume (`±5%`), **left half** adjusts Brightness (`±5%`), and **`Shift + Wheel`** seeks (`±5s`).
+  - Live **Ambient Mode** glow, **Theater Mode**, Native Picture-in-Picture, and a **draggable 4-corner Mini-Player** that keeps video and audio running when navigating to Home, Analytics, Planner, or Guide.
+- **A–B Segment Loop & `.webm` Clip Export**: Mark `A` (`[`) and `B` (`]`) to repeat a tricky explanation continuously, or export the exact A–B segment as a `.webm` video clip.
+- **Flat Numbered Playlist Sidebar**: Keeps all imported lectures in one clean numbered list (`01, 02, ...`) with drag-and-drop reordering, accessible Move Up / Move Down buttons, OS Media Session hardware keys, Stats for Nerds (`D`), HD PNG frame snapshot (`Shift + S`), and **Undo Removed Lectures**.
 
 ---
 
-## Analytics, Study Planner & Storage
+## 3. Closed Captions (CC), Bulk Subtitles & Concept Lookup
 
-- **Honest Day-1 Learning Analytics (`#analytics`)**: Starts with clean `0m` metrics on a fresh workspace (plus a 1-click **`Load Sample 45-Day History`** button for demoing charts), featuring a 365-day study heatmap, current/best streak tracker, **Course ETA Predictor**, and **Effective Time Saved** from `>1×` speeds.
-- **Bulk Study Planner (`#planning`)**: Calendar scheduler supporting multi-lesson batch scheduling, status tracking (`Scheduled`, `In Progress`, `Completed`, `Missed`), and automatic completion sync when lessons finish.
-- **100 MB+ IndexedDB Storage & Backup (`See My Progress → Storage`)**: Debounced persistence (`1500ms` + immediate flush on tab hide/unload), real `navigator.storage.estimate()` quota telemetry, versioned SHA-256 JSON Backup & Restore with preview, automatic safety copies, reload verification, Undo last restore, cross-tab protection, and PWA offline shell (`public/sw.js`) with network-first HTML + `Range`/media stream bypass.
-
----
-
-## 4 Switchable Studio Themes
-
-Switch anytime from **`CUSTOMIZE`**, the **`☰` Quick Menu**, the **Sign-In Screen**, or **`Ctrl+K → > theme`**:
-
-1. **Studio Obsidian** *(Default)* — Cinema dark graphite with indigo/amber hairline glass accents.
-2. **Swiss Alabaster** — Crisp daylight editorial light theme.
-3. **Neobrutalism** — High-contrast cream drafting grid, electric cobalt headers, yellow accent blocks, thick black borders, and zero-blur hard drop shadows.
-4. **Midnight OLED** — True `#000000` pure black for OLED displays.
+- **Single & Bulk `.SRT` / `.VTT` Loading**: Load a subtitle file for the current video, or use **Pick Subtitle Folder / Pick Multiple `.SRT`/`.VTT` Files** to batch-match subtitles across every lecture in a playlist automatically.
+- **Clean Caption Rendering**: Toggleable CC (`C`), YouTube karaoke timestamp stripping, timing sync offset, optional live audio-detected sound cues such as `[music]`, and optional browser `SpeechRecognition` live captions (`en-IN`, `hi-IN`, `gu-IN`, `en-US`) when no subtitle file is attached.
+- **Instant Concept & Word Lookup**: Click any word directly inside the captions (or open Quick Lookup from the CC menu) to pause automatically and view definitions and translations in **English**, **हिन्दी**, or **ગુજરાતી**, listen to pronunciation, copy the explanation, or save the term directly to your lecture bookmarks. Uses a built-in offline study glossary first, with optional online dictionary/Wikipedia/translation fallback when connected.
 
 ---
 
-## Complete Keyboard Shortcuts
+## 4. Fullscreen Pause MS-Paint Studio
+
+Pausing inside **Fullscreen** unlocks a full-featured, single-row MS-Paint annotation ribbon directly over the paused video frame — while automatically shutting off disruptive playback shortcuts (`F`, `T`, `M`, `B`, `J`, `L`, `0`–`9`) so typing or drawing never triggers accidental actions.
+
+- **Authentic MS-Paint `Select` Tool**: Drag a rectangular marquee to select multiple strokes/shapes/text at once, `Shift + Click` to toggle items, resize using all **8 white square handles** (`NW`, `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`), move groups, recolor live, copy/cut/paste/duplicate (`Ctrl+A/C/X/V/D`), delete (`Delete`/`Backspace`), nudge with Arrow keys, or **hold `Space` + drag** (Hand-Clone mode) to pull unlimited copies.
+- **Tools & Brushes**: Pencil (with custom Paint pencil cursor), Fill Bucket, Text Box (`Tab` shortcut; click anywhere to place, `Enter` prints onto the canvas, `Shift + Enter` inserts a newline, rich formatting `px` / Bold / Italic / Underline / Strike / Align / Fill), Eraser, Eyedropper, Zoom, and 4 brush styles (`Pen`, `Highlighter`, `Calligraphy`, `Dashed`) with `2–16 px` stroke width (default `7 px`).
+- **24 Vector Shapes**: Line, Dashed Line, Arrow, Double Arrow, Curved Arc, Rectangle, Rounded Rectangle, Oval, Triangle, Right Triangle, Diamond, Pentagon, Hexagon, Octagon, Parallelogram, Star, Cross, X–Y Axes, Curly Bracket, Callout, and 4 Block Arrows (Right, Left, Up, Down).
+- **20-Color Swatch Palette + Custom Picker** and compact vertical **History** (`Undo`, `Redo`, `Clear`).
+- **Studio Utilities & Split Sidebar**: Slide-in Studio Sidebar (`Notes & PDF Queue`, `FX / EQ`, `Focus Timer`), green **`✓` Save-to-PDF Queue** button, Full Screenshot, drag-to-select Area Crop, Quick Note Pad, Scientific Calculator, and 1-click **PDF** export.
+- **Quick Bookmark Note (`B`)**: Press `B` during playback to pause, capture the current video frame thumbnail, write a timestamped note, save it to Studio Tools Notes, and resume.
+
+---
+
+## 5. Fullscreen Whiteboard Notebook Mode
+
+Launch **Notebook Mode** right from the fullscreen controls to write structured multi-page lecture notes without leaving the player.
+
+- **Full-Width Multi-Page Paper**: Up to **100 virtualized pages** per lecture with `Lined`, `Plain`, or `Grid` paper styles. Scrolling past the bottom of the last page automatically adds a fresh page.
+- **Click-Anywhere Live Row Cursor**: Click anywhere on a page to place a blinking cursor directly inside that row and start typing immediately (`Enter` commits the text onto the line and moves to the next row; `Shift + Enter` adds a newline), with inline formatting (`A-` / `px` / `A+`, Bold, Italic, Underline, Strike, Align).
+- **Full MS-Paint Drawing Ribbon**: Shares the same single-row ribbon (`Select` marquee/8-handle resize/clipboard/Hold-`Space` clone, Pencil, Fill Bucket, Highlighter, Eraser, Brushes, all **24 Shapes**, 20+ colors, vertical Undo/Redo, Paper Style selector, and Calculator), plus vertically stacked top-right in-page `Clear`/`Delete` controls and a clean bottom-right `Page N` label.
+- **Draggable, Minimizable & Maximizable Corner Video PiP**: Keep watching or listening to the lecture in a movable floating corner window while writing. Minimize shrinks it to a compact `AUDIO` pill; closing it pauses playback; clicking **`Back to Video`** returns directly to Fullscreen and resumes playback automatically.
+- **Auto-Hiding Footer & RAM-First Drafts**: The bottom bar auto-hides like a desktop taskbar while writing and slides back when you move the cursor to the bottom edge — offering **`Back to Video`**, instant **`Page 1`** jump, page selector, **`+ Add Page`**, and **`Save & PDF`**. Active drafts stay in RAM (zero disk writes while typing/drawing) and persist vector pages to IndexedDB when you export PDF.
+
+---
+
+## 6. Offline Landscape A4 PDF Export
+
+- **100% Client-Side PDF 1.4 Generator**: Zero third-party PDF packages and zero internet connection required (`src/lib/pdfExport.ts` & `src/lib/whiteboardExport.ts`).
+- **Clean Landscape A4 Output (`842 × 595 pt`)**: Exports both paused video study slides (with all vector drawings/text flattened over the frame) and multi-page whiteboard notebooks as full-bleed Landscape A4 sheets in natural page/creation order with a minimal single-line micro-footer.
+
+---
+
+## 7. Home Hub, Per-Playlist Analytics, Planner & Focus Timer
+
+- **Home Hub**: Live digital clock, daily study streak & goal progress bar, instant search + `Ctrl + K` Command Palette, playlist filters (`All`, `Local`, `In Progress`, `Notes`), custom playlist cover uploader (local image, URL, or studio gradient), **Customize Hub** modal, and an optional **Local Profile + 4–6 digit PIN Lock Screen**.
+- **Per-Playlist & Global Analytics (`#analytics`)**: View stats across **All Playlists** or isolate any individual playlist. Includes adaptive **Monthly** and **365-Day Yearly** study heatmaps that track each playlist from its own **`START`** date (so courses added months later display accurate per-course progress and consistency), current/best streaks, **Course ETA Predictor**, and **Time Saved** from `>1×` playback.
+- **Study Planner (`#planning`)**: Calendar scheduler with bulk multi-lesson scheduling, status tracking (`Scheduled`, `In Progress`, `Completed`, `Missed`), and automatic completion sync when you finish lectures.
+- **Focus / Sleep Timer & Break Screen**: App-level wall-clock timer (keeps running even if the Studio Sidebar is closed) with presets + custom minute input and optional auto-pause at `0:00` that opens an animated full-screen break overlay (*Keep Break · Eat Food · Go to Walk* with Stay Paused, Resume, or `+15 min`).
+
+---
+
+## 8. Data Safety, Backup & Recovery
+
+- **IndexedDB Primary + Compact Mirror**: Saves full library state in IndexedDB (`smart-video-player-pro-state`) with a lightweight `localStorage` fallback mirror and throttled **live playback progress** saves that persist resume timestamps without rewriting heavy playlists on every second.
+- **Versioned SHA-256 JSON Backup & Restore**: Export your entire workspace (playlists, progress, notes, bookmarks, whiteboard pages, settings, planner, daily stats) to a checksum-verified `.json` file. Restoring previews counts beforehand, saves an automatic safety copy, verifies integrity across reload, and supports **1-click Undo last restore**.
+- **Cross-Tab Protection & Undo Removed Lectures**: Detects simultaneous open tabs to prevent accidental overwrites (`TabNotice`), and shows an **Undo** bar after deleting lectures so accidental removals can be restored cleanly.
+
+---
+
+## 9. 4 Switchable Themes
+
+Switch anytime from **Customize**, the **`☰` Quick Menu**, the **Local Sign-In Screen**, or **`Ctrl + K`**:
+
+1. **Neobrutalism** *(Default)* — High-contrast cream drafting canvas, electric cobalt headers, yellow accent blocks, crisp black borders, and hard offset shadows.
+2. **Studio Obsidian** — Dark graphite cinema workspace with indigo/amber hairline accents.
+3. **Swiss Alabaster** — Clean daylight editorial light theme.
+4. **Midnight OLED** — True `#000000` pure black theme for OLED displays.
+
+---
+
+## 10. Keyboard Shortcuts
+
+### Playback, Audio & Global Navigation
 
 | Shortcut | Action |
 | --- | --- |
-| `Space` (Tap / Hold) | Play / Pause on tap · Hold (`>220ms`) for temporary `2.0×` speed |
+| `Space` (Tap / Hold) | Play / Pause on tap · Hold (`> 480 ms`) for temporary `2.0×` speed |
 | `K` | Play / Pause |
-| `←` / `→` | Seek ±5 seconds (`Home` / `End` on timeline slider) |
-| `J` / `L` | Seek ±10 seconds |
-| `,` / `.` | Step backward / forward 1 exact frame (when paused) |
-| `0` – `9` | Jump to 0% – 90% of the video |
-| `<` / `>` | Decrease / increase speed (`0.25×` – `4.0×`) |
-| `↑` / `↓` | Volume ±5% |
+| `←` / `→` | Seek `±5` seconds |
+| `J` / `L` | Seek `±10` seconds |
+| `,` / `.` | Step backward / forward 1 frame (when paused) |
+| `0` – `9` | Jump to `0%` – `90%` of the video |
+| `<` / `>` | Decrease / increase speed (`±0.25×`, up to `4.0×` local / `2.0×` YouTube) |
+| `↑` / `↓` | Volume `±5%` |
+| `Shift + ↑` / `↓` | Brightness `±5%` |
 | `M` | Mute / Unmute |
-| `[` / `]` / `\` | Set A-B Loop Start (`A`), End (`B`), or Clear loop |
-| `B` | Capture Visual Bookmark (with thumbnail) |
-| `O` | Offline Frame OCR (extract text/code from frame) |
-| `Shift + A` | Open Frame Whiteboard Annotator |
-| `Shift + S` | Download HD PNG Snapshot (with active subtitles burned in) |
-| `/` | Floating In-Video Subtitle Search |
-| `C` | Toggle Subtitles |
-| `X` | Mark Lesson Completed / Unwatched |
-| `P` / `N` | Previous / Next Lesson |
+| `[` / `]` / `\` | Set A–B Loop Start (`A`), End (`B`), or Clear loop |
+| `B` | Pause & open Quick Bookmark Note (saves with frame thumbnail) |
+| `Shift + S` | Save HD PNG Frame Snapshot |
+| `C` | Toggle Closed Captions |
+| `X` | Mark lesson Completed / Unwatched |
+| `P` / `N` | Previous / Next lesson in playlist |
 | `T` / `F` / `I` | Theater Mode / Fullscreen / Picture-in-Picture |
-| `D` | Playback Telemetry (Stats for Nerds) |
-| `Ctrl + K` | Global Command Palette & Power Actions |
-| `Alt + 1..5` | Switch views (Player, Hub, Analytics, Planner, Guide) |
+| `D` | Toggle Playback Telemetry (Stats for Nerds) |
+| `Ctrl + K` | Open Global Command Palette (themes, speeds, lessons, bookmarks, views) |
+| `Alt + 1..5` | Switch views (`1` Player, `2` Home, `3` Analytics, `4` Planner, `5` Guide) |
 | `?` | Open Shortcuts & Guide |
+
+### Fullscreen Pause Studio & Notebook Mode
+
+| Shortcut | Action |
+| --- | --- |
+| `Tab` | Open / commit Text Box (Video Pause Studio) |
+| `Enter` / `Shift + Enter` | Print text to canvas & advance row / Insert newline inside text box |
+| `Space` (Tap / Hold) | Video Pause: tap to Resume · Hold (`≥ 260 ms`) + drag to **Hand-Clone** elements (works in both Pause Studio & Notebook) |
+| `Ctrl + Z` / `Ctrl + Y` | Undo / Redo (`Ctrl + Shift + Z` also Redoes) |
+| `Ctrl + A` / `C` / `X` / `V` / `D` | Select All / Copy / Cut / Paste / Duplicate selected elements |
+| `Delete` / `Backspace` | Delete selected elements |
+| `Arrow Keys` (`Shift + Arrows`) | Nudge selected elements (`4 px` / `16 px`) |
+| `Esc` | Cancel active text box, clear selection, or exit active tool |
 
 ---
 
-## Architecture & File Map
+## 11. Privacy Boundary & Honest Limitations
+
+- **What stays strictly on your device**: Local video files, folder/file handles, playlists, resume timestamps, visual bookmarks, whiteboard notebook pages, cover images, daily study analytics, planner schedules, and JSON backups stay locally in your browser (IndexedDB + File System Access API) with **zero backend servers and zero tracking**.
+- **When network requests occur**:
+  - Playing YouTube embeds or external direct video URLs connects directly to those hosts.
+  - Looking up a caption word that is not in the built-in offline study glossary optionally queries Free Dictionary API, Wikipedia REST Summary API, and MyMemory Translate (for Hindi/Gujarati).
+  - Turning on optional browser `SpeechRecognition` live captions uses your browser's built-in speech service.
+- **Platform & Browser Limits**:
+  - **Desktop-only layout (`≥ 1024px`)**: Designed for laptop/PC screens; smaller viewports display a desktop notice.
+  - **Persistent Direct Folder Playback**: Requires a Chromium browser with the File System Access API (Chrome / Edge / Brave). Other browsers fall back to session file input.
+  - **YouTube Embeds**: Subject to YouTube's native player limits (max `2.0×` speed, standard YouTube embed branding, and uploader embed permissions).
+
+---
+
+## 12. Project Structure
 
 ```text
-smart-video-player/
+smart-video-player-v2/
+├── .github/workflows/deploy.yml       # Automated Node 24 GitHub Pages deployment
 ├── public/
-│   ├── demos/                     # 3 bundled HD demo MP4s (with silent gap & frame counter)
-│   ├── manifest.webmanifest       # PWA manifest (Studio Obsidian palette)
-│   └── sw.js                      # Network-first HTML + Range/video bypass Service Worker
+│   ├── cursors/                       # Custom pointer & theme cursor assets
+│   ├── logo.svg                       # App icon
+│   ├── manifest.webmanifest           # PWA manifest
+│   └── sw.js                          # Service worker (network-first HTML + Range/media bypass)
 ├── src/
-│   ├── App.tsx                    # Root router, debounced IDB persistence, lifted study timer, modals
-│   ├── main.tsx                   # React 19 entry + ErrorBoundary + SW registration
-│   ├── types/player.ts            # Core TypeScript domain interfaces (playlists, profile, hub, SM-2)
-│   ├── lib/
-│   │   ├── storage.ts             # Defaults, state sanitizer, compact localStorage mirror, streaks
-│   │   ├── idbStore.ts            # Singleton IndexedDB v2 store (app state + cached waveforms)
-│   │   ├── fsHandles.ts           # Persistent File System Access API folder handles
-│   │   ├── audioEngine.ts         # Lazy Web Audio 5-band EQ, 300% gain, mono mix, RMS, spectrum
-│   │   ├── waveform.ts            # OOM-guarded, abortable 128-peak waveform extractor + IDB cache
-│   │   ├── spacedRepetition.ts    # Pure SM-2 scheduler & interval formatter
-│   │   ├── lectureIntelligence.ts # Offline TF-IDF summarizer, auto-cards, heatmap, Course ETA
-│   │   ├── frameOcr.ts            # Lazy-loaded tesseract.js OCR wrapper
-│   │   ├── youtubeBridge.ts       # YouTube IFrame Player API loader & controller
-│   │   ├── mediaSession.ts        # OS hardware media key integration
-│   │   └── miniPlayer.ts          # 4-corner magnetic snapping & pure array reorder helpers
-│   ├── utils/
-│   │   ├── format.ts              # Time/duration formatting, pooled duration probe, image compression
-│   │   └── subtitles.ts           # SRT/VTT parser, overlap-safe lookup, Markdown & Obsidian exporters
+│   ├── App.tsx                        # Root state, hash routing, IDB sync, backup, timer, modals
+│   ├── main.tsx                       # React 19 mount, ErrorBoundary, Service Worker registration
+│   ├── types/player.ts                # Core TypeScript domain types
 │   ├── components/
-│   │   ├── HomeView.tsx           # Full-width desktop Hub, Profile Pill, Continue Bar, Cover triggers
-│   │   ├── CustomizeModal.tsx     # Hub heading/badge/theme/density customizer + Local Profile/PIN
-│   │   ├── PlaylistEditorModal.tsx# Local cover image uploader, URL cover, gradients, title editor
-│   │   ├── LocalLoginScreen.tsx   # Privacy-first Local Studio Sign-In & optional PIN Lock Screen
-│   │   ├── VideoPlayerStage.tsx   # Cinema player, waveform timeline, shortcuts, quiz, mini-player
-│   │   ├── PlaylistSidebar.tsx    # Drag-and-drop + keyboard Move Up/Down sidebar
-│   │   ├── InspectorPanel.tsx     # Slide-over Studio Tools drawer (Notes, Cards, CC, FX/EQ, Focus)
-│   │   ├── SplitNotebookPanel.tsx # 50/50 Markdown Notebook + persistent snapshots + PDF print sheet
-│   │   ├── FlashcardReviewModal.tsx# Full-screen SM-2 review + Replay Explanation (-8s/+12s)
-│   │   ├── FrameAnnotatorModal.tsx# Frame Whiteboard drawing + Offline OCR studio
-│   │   ├── ImportModal.tsx        # Persistent folder, local files, YouTube & direct URL importer
-│   │   ├── CommandPalette.tsx     # Ctrl+K global search & power commands
-│   │   ├── AnalyticsView.tsx      # 365-day heatmap, Course ETA, Time Saved, Storage & Backup
-│   │   ├── PlanningView.tsx       # Bulk calendar study scheduler
-│   │   ├── DocsAndShortcutsView.tsx# Shortcuts reference, comparison matrix, privacy boundary
-│   │   ├── QuickStartTourModal.tsx# 4-step beginner onboarding tour
-│   │   └── ErrorBoundary.tsx      # Crash recovery boundary with 1-click JSON export
-│   ├── styles/theme.css           # Design tokens, 4 themes, desktop layout, print & mobile rules
-│   └── __tests__/                 # 6 Vitest unit test suites (21 tests)
-├── PROJECT_DOCUMENTATION.md       # Deep technical dossier + external AI audit prompt
-├── AI_PEER_REVIEW.md              # Full triage log of internal & external AI architecture reviews
-└── README.md                      # This file
+│   │   ├── VideoPlayerStage.tsx       # Cinema player, waveform, shortcuts, A-B loop, mini-player
+│   │   ├── PauseStudyOverlay.tsx      # Fullscreen Pause MS-Paint Studio ribbon & vector canvas
+│   │   ├── FullscreenNotebookOverlay.tsx # Multi-page whiteboard notebook, live caret & draggable PiP
+│   │   ├── PaintShapeGlyph.tsx        # Crisp SVG glyphs for all 24 Paint shapes
+│   │   ├── CaptionOverlay.tsx         # Interactive CC overlay + Concept Lookup popup
+│   │   ├── InspectorPanel.tsx         # Studio Tools drawer (Notes/PDF Queue, FX/EQ, Focus Timer)
+│   │   ├── SleepBreakOverlay.tsx      # Full-screen Focus/Sleep timer break reveal
+│   │   ├── PlaylistSidebar.tsx        # Flat numbered playlist + drag/button reordering
+│   │   ├── HomeView.tsx               # Playlist Hub, live clock, streak, filters & search
+│   │   ├── AnalyticsView.tsx          # Per-playlist & global heatmaps, ETA, Time Saved & Storage
+│   │   ├── PlanningView.tsx           # Bulk calendar study scheduler
+│   │   ├── BackupRestorePanel.tsx     # SHA-256 JSON Backup, Preview, Restore & Undo UI
+│   │   ├── ReconnectDialog.tsx        # Safe folder relink / permission dialog
+│   │   ├── ImportModal.tsx            # Direct folder, files, bulk subtitles & URL/YouTube importer
+│   │   ├── CustomizeModal.tsx         # Hub title/theme/layout customizer & local profile/PIN
+│   │   ├── PlaylistEditorModal.tsx    # Cover image uploader, gradients & playlist metadata editor
+│   │   ├── LocalLoginScreen.tsx       # Optional local profile & PIN lock screen
+│   │   ├── CommandPalette.tsx         # Ctrl+K global command & search modal
+│   │   ├── DocsAndShortcutsView.tsx   # In-app shortcuts reference & guide
+│   │   ├── TabNotice.tsx              # Multi-tab write protection banner
+│   │   ├── UndoBar.tsx                # Undo Removed Lectures recovery toast
+│   │   └── ErrorBoundary.tsx          # Crash recovery screen with JSON backup export
+│   ├── lib/
+│   │   ├── adaptivePace.ts            # Smart Adaptive Speech Pace engine (1.0×–2.0×)
+│   │   ├── audioEngine.ts             # Web Audio 5-band EQ, 300% boost, mono mix, pre-EQ VAD
+│   │   ├── pauseCanvas.ts             # Vector drawing, 24 shapes, marquee select, resize & clone
+│   │   ├── pdfExport.ts               # Offline client-side Landscape A4 PDF 1.4 builder
+│   │   ├── whiteboardExport.ts        # Whiteboard page model, paper renderer & PDF exporter
+│   │   ├── conceptLookup.ts           # Offline study glossary + EN/HI/GU lookup & pronunciation
+│   │   ├── subtitleMatcher.ts         # Bulk playlist .srt/.vtt auto-matcher
+│   │   ├── fsHandles.ts               # Persistent File System Access API directory handles
+│   │   ├── mediaVault.ts              # File handles + safe legacy cached-blob cleanup
+│   │   ├── relink.ts                  # Safe folder/file reconnection without progress loss
+│   │   ├── idbStore.ts                # IndexedDB persistence & storage quota helper
+│   │   ├── storage.ts                 # State defaults, sanitizer, streaks & compact LS mirror
+│   │   ├── liveProgress.ts            # Throttled live playback progress persistence
+│   │   ├── backup.ts                  # Versioned SHA-256 backup/restore & safety copies
+│   │   ├── tabSync.ts                 # Cross-tab synchronization guard
+│   │   ├── removedLectures.ts         # Soft-delete buffer for Undo Removed Lectures
+│   │   ├── playlistAnalytics.ts       # Per-playlist adaptive start date & heatmap engine
+│   │   ├── lectureIntelligence.ts     # Course ETA, Time Saved & rewatch heatmap helpers
+│   │   ├── waveform.ts                # OOM-guarded 128-peak audio waveform extractor
+│   │   ├── youtubeBridge.ts           # YouTube IFrame Player API bridge
+│   │   ├── mediaSession.ts            # OS hardware media key integration
+│   │   └── miniPlayer.ts              # 4-corner magnetic snapping & reorder helpers
+│   ├── utils/
+│   │   ├── format.ts                  # Time/bytes formatting, URL normalizer, image compression
+│   │   └── subtitles.ts               # SRT/VTT parser, karaoke stripper & Markdown export
+│   ├── styles/theme.css               # Design tokens, 4 themes, Paint ribbon, Notebook & layout CSS
+│   └── __tests__/                     # 19 Vitest unit test suites (115 tests)
+└── package.json
 ```
 
 ---
 
-## AI Peer Review & Hardening Changelog
+## 13. Local Development, Tests & Build
 
-Every core subsystem underwent two independent AI architecture reviews (internal line-by-line source inspection + external architecture dossier review). Full triage details live in [`AI_PEER_REVIEW.md`](./AI_PEER_REVIEW.md):
-
-- **Storage & Stability**: Added React `ErrorBoundary`, strict `sanitizeAppState` backup validation, hydration-gated debounced persistence (`1500ms` + `visibilitychange`/`beforeunload`), compressed WebP/JPEG thumbnails, and stripped heavy data URLs from the `localStorage` mirror.
-- **Playback Safety**: Guarded `waveform.ts` against multi-hour PCM OOM (`≤ 30 min`, `≤ 45 MB`, `AbortController`, IndexedDB peak caching), isolated non-CORS fallback `<video>` elements from Web Audio, enforced Hold-Space / Silence-Skip / A–B loop precedence, fixed YouTube IFrame stale closures, and updated `sw.js` for network-first HTML + `Range`/media bypass.
-- **Study Workflows & UX**: Lifted wall-clock Study Timer to `App.tsx`, fixed SM-2 mid-session queue skipping, added **`Replay Explanation (-8s/+12s)`**, fixed drag-and-drop sidebar sorting + added keyboard Move Up/Down buttons, persisted per-lesson Notebook snapshots, fixed multi-page `@media print`, preserved math `< >` symbols in subtitles, widened the desktop layout, and added full Home Hub customization, Playlist Cover image upload, and Local Profile / PIN Sign-In.
-
----
-
-## Quick Start, Build & Tests
-
-From the `smart-video-player` directory:
+Requires **Node.js 20+** (deployed on GitHub Pages with Node 24).
 
 ```bash
-# Start development server
+# Install dependencies
+npm install
+
+# Start local dev server (http://localhost:5199)
 npm run dev
 
-# Run unit test suite (Vitest)
+# Run all 19 Vitest unit test suites (115 tests)
 npm test
 
 # Type-check & build production bundle
 npm run build
 
-# Preview production build
+# Preview production build on port 5199
 npm run preview
+```
+
+For subpath hosting (such as GitHub Pages), set `VITE_BASE_PATH`:
+
+```bash
+VITE_BASE_PATH=/smart-video-player-pro/ npm run build
 ```
