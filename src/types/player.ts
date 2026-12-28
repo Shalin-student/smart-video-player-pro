@@ -1,4 +1,18 @@
+import type { PaintAction } from '../lib/pauseCanvas';
+
 export type ThemeMode = 'obsidian' | 'alabaster' | 'neobrutalism' | 'oled';
+
+export type WhiteboardPaperStyle = 'plain' | 'lined' | 'grid';
+
+export interface WhiteboardPage {
+  id: string;
+  paperStyle?: WhiteboardPaperStyle;
+  /** Lightweight vector strokes, shapes, and formatted text boxes */
+  actions: PaintAction[];
+  /** Optional Word-style typed document paragraphs on this page */
+  docText?: string;
+  updatedAt: string;
+}
 
 export type AppView = 'home' | 'player' | 'analytics' | 'planning' | 'docs';
 
@@ -81,6 +95,7 @@ export interface VideoItem {
   heatmapBuckets?: number[]; // 24 normalized intensity buckets tracking rewatches/pauses/bookmarks
   notesMarkdown?: string; // Per-lesson rich Markdown notebook content
   notebookSnapshots?: { id: string; time: number; url: string }[]; // Persisted per-lesson notebook snapshots
+  whiteboardPages?: WhiteboardPage[]; // Multi-page Fullscreen Whiteboard Notebook (persisted to IndexedDB on Export PDF)
   addedAt: string;
   fileSize?: number;
   isEphemeral?: boolean;

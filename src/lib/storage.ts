@@ -415,6 +415,7 @@ export function saveAppState(state: PlayerAppState, sessionEpoch: number, savedA
         videos: pl.videos.map((v) => ({
           ...v,
           notebookSnapshots: undefined,
+          whiteboardPages: undefined,
         })),
       })),
       bookmarks: state.bookmarks.map((b) => ({

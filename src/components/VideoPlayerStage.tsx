@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Bookmark as BookmarkIcon,
   Camera,
   Captions,
@@ -44,6 +45,7 @@ import {
   Playlist,
   SubtitleTrack,
   VideoItem,
+  WhiteboardPage,
 } from '../types/player';
 import { VideoAudioEngine } from '../lib/audioEngine';
 import { AdaptivePaceTracker, AdaptivePaceZone, snapYouTubePlaybackRate } from '../lib/adaptivePace';
@@ -63,6 +65,7 @@ import { CaptionOverlay } from './CaptionOverlay';
 import { DigitalClock } from './DigitalClock';
 import { InspectorPanel, InspectorTab, StudyTimerState } from './InspectorPanel';
 import { SleepBreakOverlay } from './SleepBreakOverlay';
+import { FullscreenNotebookOverlay } from './FullscreenNotebookOverlay';
 import {
   PauseBottomStudioBar,
   PausePaintLayer,
@@ -150,6 +153,7 @@ interface VideoPlayerStageProps {
   onSelectSubtitleTrack?: (videoId: string, trackId: string | undefined) => void;
   onBulkImportSubtitles?: (files: FileList | File[]) => void;
   onPickBulkSubtitleFolder?: () => void;
+  onSaveWhiteboardPages?: (videoId: string, pages: WhiteboardPage[]) => void;
   onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
   playlistStats?: { index: number; total: number; completed: number; pct: number };
   onTimeUpdateExternal: (time: number, duration: number, playing: boolean) => void;
@@ -274,6 +278,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   onSelectSubtitleTrack,
   onBulkImportSubtitles,
   onPickBulkSubtitleFolder,
+  onSaveWhiteboardPages,
   onNotify,
   onTimeUpdateExternal,
   onPauseStudioChange,
@@ -315,6 +320,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const [isNativeFullscreen, setIsNativeFullscreen] = useState(false);
   const [isPseudoFullscreen, setIsPseudoFullscreen] = useState(false);
   const isFullscreen = isNativeFullscreen || isPseudoFullscreen;
+  const [notebookMode, setNotebookMode] = useState(false);
+  const [notebookPipOpen, setNotebookPipOpen] = useState(true);
+  const notebookModeRef = useRef(false);
+  notebookModeRef.current = notebookMode;
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showCcMenu, setShowCcMenu] = useState(false);
   const [ccEnabled, setCcEnabled] = useState<boolean>(() => Boolean(video?.subtitleTracks?.length));
@@ -1077,7 +1086,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     const onFsChange = () => {
       const active = Boolean(document.fullscreenElement);
       setIsNativeFullscreen(active);
-      if (!active) setIsPseudoFullscreen(false);
+      if (!active) {
+        setIsPseudoFullscreen(false);
+        setNotebookMode(false);
+        setNotebookPipOpen(true);
+      }
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
@@ -1504,6 +1517,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       !isPlaying &&
       !quickNoteOverlay &&
       !mediaErrorMsg &&
+      !notebookMode &&
       sleepBreakDurationMin === null
   );
   const [showPauseStudio, setShowPauseStudio] = useState(false);
@@ -1937,6 +1951,40 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     triggerOsd(nextLabel);
   }, [loopMode, onCycleLoopMode, triggerOsd]);
 
+  const handleOpenNotebookMode = useCallback(() => {
+    setShowSpeedMenu(false);
+    setShowCcMenu(false);
+    setLeftStudioOpen(false);
+    if (!isFullscreen) {
+      toggleFullscreen();
+    }
+    setNotebookPipOpen(true);
+    setNotebookMode(true);
+  }, [isFullscreen, toggleFullscreen]);
+
+  const handleCloseNotebookPip = useCallback(() => {
+    setNotebookPipOpen(false);
+    videoRef.current?.pause();
+    ytPlayerRef.current?.pauseVideo();
+    try {
+      ytFallbackIframeRef.current?.contentWindow?.postMessage(
+        JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }),
+        '*'
+      );
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleBackToVideoFromNotebook = useCallback(() => {
+    setNotebookMode(false);
+    setNotebookPipOpen(true);
+    // Always auto-play when returning from Notebook Mode to Fullscreen Video (never stay paused!)
+    window.setTimeout(() => {
+      resumeDirect();
+    }, 60);
+  }, [resumeDirect]);
+
   const togglePiP = useCallback(async () => {
     setPipAnimActive(true);
     window.setTimeout(() => setPipAnimActive(false), 480);
@@ -2164,7 +2212,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   //           ONLY safe editor shortcuts work (Ctrl+Z Undo, Ctrl+Y/Ctrl+Shift+Z Redo, Delete/Backspace selected item, Esc).
   //   Mode 3 (PLAYING / NORMAL): All study shortcuts (B, F, T, M, C, Space, J, L, etc.) work cleanly!
   useEffect(() => {
-    if (miniMode || shortcutsDisabled) return;
+    if (miniMode || shortcutsDisabled || notebookMode) return;
     const isEditableEl = (el: Element | null): boolean => {
       if (!el || !(el instanceof HTMLElement)) return false;
       return (
@@ -2589,6 +2637,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     commitQuickBookmarkAndResume,
     leftStudioOpen,
     isPseudoFullscreen,
+    notebookMode,
     showPauseStudio,
     pauseSession,
     corsBypass,
@@ -2901,7 +2950,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     const stageEl = stageRef.current;
     if (!stageEl || miniMode) return;
     const onNativeWheel = (e: WheelEvent) => {
-      if (!video || video.isEphemeral) return;
+      if (!video || video.isEphemeral || notebookModeRef.current) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -3057,9 +3106,11 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         )}
         <div
           className={`stage-wrap ${isFullscreen ? 'is-fullscreen' : ''} ${
+            notebookMode ? 'is-notebook-mode' : ''
+          } ${
             settings.ambientGlow && !miniMode && !isFullscreen ? 'ambient-on' : ''
           } ${
-            isFullscreen && isPlaying && !controlsVisible && !showPauseStudio ? 'yt-hide-cursor' : ''
+            isFullscreen && isPlaying && !controlsVisible && !showPauseStudio && !notebookMode ? 'yt-hide-cursor' : ''
           }`}
           onMouseMove={bumpControls}
           onMouseLeave={() => {
@@ -3099,8 +3150,77 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             </div>
           )}
 
-          {/* Video Viewport */}
-          <div ref={viewportRef} className="video-viewport" onDoubleClick={handleStageDoubleClick}>
+          {/* Video Viewport (morphs smoothly into Bottom-Left Corner PiP when Notebook Mode is open!) */}
+          <div
+            ref={viewportRef}
+            className={`video-viewport ${
+              notebookMode ? (notebookPipOpen ? 'is-notebook-pip' : 'is-notebook-hidden') : ''
+            }`}
+            onDoubleClick={notebookMode ? undefined : handleStageDoubleClick}
+          >
+            {notebookMode && notebookPipOpen && video && !video.isEphemeral && (
+              <div
+                className="nb-pip-chrome"
+                data-testid="nb-corner-pip"
+                onClick={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <div className="nb-pip-top">
+                  <span className="nb-pip-badge">LIVE VIDEO</span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="nb-pip-btn"
+                      onClick={handleBackToVideoFromNotebook}
+                      title="Back to Fullscreen Video & Play"
+                      aria-label="Expand back to video"
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nb-pip-btn danger"
+                      data-testid="nb-pip-close"
+                      onClick={handleCloseNotebookPip}
+                      title="Close Mini-Video & Pause"
+                      aria-label="Close mini video and pause"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+                <div className="nb-pip-bottom">
+                  <button
+                    type="button"
+                    className="nb-pip-btn"
+                    onClick={() => seekRelative(-10)}
+                    title="Rewind 10s"
+                    aria-label="Rewind 10 seconds"
+                  >
+                    <RotateCcw size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className="nb-pip-btn primary"
+                    data-testid="nb-pip-play-pause"
+                    onClick={togglePlay}
+                    title={isPlaying ? 'Pause' : 'Play'}
+                    aria-label={isPlaying ? 'Pause' : 'Play'}
+                  >
+                    {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                  </button>
+                  <button
+                    type="button"
+                    className="nb-pip-btn"
+                    onClick={() => seekRelative(10)}
+                    title="Forward 10s"
+                    aria-label="Forward 10 seconds"
+                  >
+                    <RotateCw size={12} />
+                  </button>
+                </div>
+              </div>
+            )}
             {!video ? (
               <div style={{ textAlign: 'center', padding: 32, color: '#cecdc3' }}>
                 <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>No Video Selected</div>
@@ -3404,7 +3524,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           />
 
           {/* Interactive Closed Captions (CC) + Sound Cues + Instant Word Definition & Concept Lookup */}
-          {(ccEnabled || externalLookupTerm) && video && !miniMode && !video.isEphemeral && !showPauseStudio && (
+          {(ccEnabled || externalLookupTerm) && video && !miniMode && !video.isEphemeral && !showPauseStudio && !notebookMode && (
             <CaptionOverlay
               text={ccEnabled ? (activeCue?.text ?? embeddedCueText ?? (liveSpeechActive ? liveSpeechText : null)) : null}
               soundCue={
@@ -3638,7 +3758,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           )}
 
           {/* Stable Smart Adaptive Pace Pill (Top-Right ONLY — shows live actual adaptive speed cleanly without overlap!) */}
-          {settings.audioEq.silenceSkip && !showPauseStudio && !miniMode && (
+          {settings.audioEq.silenceSkip && !showPauseStudio && !miniMode && !notebookMode && (
             <div className={`adaptive-pace-pill zone-${adaptiveState.zone}`} data-testid="smart-adaptive-pill">
               <Zap size={12} /> Smart Adaptive · {adaptiveState.label}
             </div>
@@ -3694,8 +3814,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             </div>
           )}
 
-          {/* Unified Studio Controls Overlay (Auto-hides cleanly in Fullscreen like YouTube!) */}
-          {video && !video.isEphemeral && !miniMode && (
+          {/* Unified Studio Controls Overlay (Auto-hides cleanly in Fullscreen like YouTube; replaced by Notebook Bar in Notebook Mode!) */}
+          {video && !video.isEphemeral && !miniMode && !notebookMode && (
             <div
               className={`controls-overlay ${controlsVisible || !isPlaying || showSpeedMenu || showCcMenu ? '' : 'hidden'} ${showSpeedMenu || showCcMenu ? 'has-open-popover' : ''}`}
               onClick={(e) => {
@@ -4288,6 +4408,16 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                   </div>
 
                   <button
+                    className="ctrl-btn yt-icon-btn nb-trigger-ctrl-btn"
+                    data-testid="enter-notebook-mode-btn"
+                    onClick={handleOpenNotebookMode}
+                    title="Open Fullscreen Whiteboard Notebook Mode (Pure white infinite pages + corner Video PiP)"
+                    aria-label="Open Notebook Mode"
+                  >
+                    <BookOpen size={17} />
+                  </button>
+
+                  <button
                     className="ctrl-btn yt-icon-btn"
                     onClick={openQuickBookmarkNote}
                     title="Pause & Write Bookmark Note (B)"
@@ -4562,6 +4692,25 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             >
               <div className="mini-scrub-fill" style={{ width: `${playedPct}%` }} />
             </div>
+          )}
+
+          {/* Fullscreen Infinite-Page Whiteboard / Word Notebook Mode (Glides upward like scrolling down from video!) */}
+          {video && !video.isEphemeral && !miniMode && (
+            <FullscreenNotebookOverlay
+              open={notebookMode}
+              videoId={video.id}
+              videoTitle={video.title}
+              playlistName={playlistName}
+              currentTime={currentTime}
+              savedPages={video.whiteboardPages}
+              pipVisible={notebookPipOpen}
+              onShowPip={() => setNotebookPipOpen(true)}
+              onBackToVideo={handleBackToVideoFromNotebook}
+              onPersistExportedPages={(vidId, pages) => {
+                onSaveWhiteboardPages?.(vidId, pages);
+              }}
+              onNotify={onNotify}
+            />
           )}
         </div>
         </div>

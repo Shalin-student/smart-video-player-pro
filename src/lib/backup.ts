@@ -23,6 +23,8 @@ import {
   VideoFilters,
   VideoItem,
   VideoSourceType,
+  WhiteboardPage,
+  WhiteboardPaperStyle,
 } from '../types/player';
 import {
   DEFAULT_AUDIO_EQ,
@@ -107,6 +109,7 @@ export const VIDEO_FIELD_POLICY = {
   heatmapBuckets: 'transform',
   notesMarkdown: 'include',
   notebookSnapshots: 'transform',
+  whiteboardPages: 'transform',
   addedAt: 'transform',
   fileSize: 'transform',
   isEphemeral: 'exclude',
@@ -639,6 +642,24 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
           }));
         if (snaps.length > 0 || v.notebookSnapshots.length === 0) {
           outVideo.notebookSnapshots = snaps;
+        }
+      }
+      if (Array.isArray(v.whiteboardPages)) {
+        const cleanPages: WhiteboardPage[] = v.whiteboardPages
+          .filter((pg) => pg && typeof pg === 'object' && typeof pg.id === 'string' && Array.isArray(pg.actions))
+          .slice(0, 120)
+          .map((pg) => ({
+            id: pg.id,
+            paperStyle:
+              pg.paperStyle === 'lined' || pg.paperStyle === 'grid' || pg.paperStyle === 'plain'
+                ? pg.paperStyle
+                : 'plain',
+            actions: pg.actions.slice(0, 800),
+            ...(typeof pg.docText === 'string' && pg.docText.length > 0 ? { docText: pg.docText.slice(0, 20000) } : {}),
+            updatedAt: typeof pg.updatedAt === 'string' ? pg.updatedAt : new Date().toISOString(),
+          }));
+        if (cleanPages.length > 0) {
+          outVideo.whiteboardPages = cleanPages;
         }
       }
       if (typeof v.fileSize === 'number' && Number.isFinite(v.fileSize) && v.fileSize >= 0) {
@@ -1390,6 +1411,28 @@ function validateAndRepairData(
           });
         }
         outVideo.notebookSnapshots = snaps;
+      }
+      if (Array.isArray(vObj.whiteboardPages)) {
+        const pages: WhiteboardPage[] = [];
+        for (const rawPg of vObj.whiteboardPages.slice(0, 120)) {
+          if (!isPlainObject(rawPg) || typeof rawPg.id !== 'string' || !Array.isArray(rawPg.actions)) continue;
+          const paperStyle: WhiteboardPaperStyle =
+            rawPg.paperStyle === 'lined' || rawPg.paperStyle === 'grid' || rawPg.paperStyle === 'plain'
+              ? rawPg.paperStyle
+              : 'plain';
+          pages.push({
+            id: rawPg.id,
+            paperStyle,
+            actions: rawPg.actions.filter((a) => isPlainObject(a)) as unknown as WhiteboardPage['actions'],
+            ...(typeof rawPg.docText === 'string' && rawPg.docText.length > 0
+              ? { docText: rawPg.docText.slice(0, 20000) }
+              : {}),
+            updatedAt: typeof rawPg.updatedAt === 'string' ? rawPg.updatedAt : new Date().toISOString(),
+          });
+        }
+        if (pages.length > 0) {
+          outVideo.whiteboardPages = pages;
+        }
       }
       if (typeof vObj.fileSize === 'number' && Number.isFinite(vObj.fileSize) && vObj.fileSize >= 0) {
         outVideo.fileSize = vObj.fileSize;

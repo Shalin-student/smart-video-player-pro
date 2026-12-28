@@ -2627,6 +2627,17 @@ export function App() {
             }}
             onBulkImportSubtitles={(files) => void handleBulkImportSubtitles(files, activePlaylist.id)}
             onPickBulkSubtitleFolder={() => void handleQuickPickSubtitleFolder(activePlaylist.id)}
+            onSaveWhiteboardPages={(videoId, pages) => {
+              setState((prev) => ({
+                ...prev,
+                playlists: prev.playlists.map((pl) => ({
+                  ...pl,
+                  videos: pl.videos.map((v) =>
+                    v.id === videoId ? { ...v, whiteboardPages: pages } : v
+                  ),
+                })),
+              }));
+            }}
             onNotify={notify}
             playlistStats={{
               index: Math.max(0, activePlaylist.videos.findIndex((v) => v.id === activeVideo?.id)),

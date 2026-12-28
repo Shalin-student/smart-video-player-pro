@@ -139,6 +139,7 @@ export function addImagesFromFullCopy(small: PlayerAppState, full: PlayerAppStat
       videos: p.videos.map((v) => ({
         ...v,
         notebookSnapshots: v.notebookSnapshots ?? videos.get(v.id)?.notebookSnapshots,
+        whiteboardPages: v.whiteboardPages ?? videos.get(v.id)?.whiteboardPages,
       })),
     })),
     bookmarks: small.bookmarks.map((b) => ({
