@@ -105,8 +105,8 @@ function snapCaretToPaperSpot(
 ): { x: number; y: number } {
   if (paperStyle === 'lined') {
     const row = Math.max(1, Math.min(19, Math.ceil((rawY - LINED_TOP_Y) / LINED_ROW_STEP)));
-    const rowBaselineY = LINED_TOP_Y + row * LINED_ROW_STEP - 4;
-    const snappedY = Math.max(14, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rowBaselineY - (TEXT_PAD_Y + fontSize * 0.84))));
+    const rowBaselineY = LINED_TOP_Y + row * LINED_ROW_STEP - 8;
+    const snappedY = Math.max(10, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rowBaselineY - (TEXT_PAD_Y + fontSize * 0.92))));
     const snappedX =
       rawX < LINED_MARGIN_X + 18
         ? LINED_MARGIN_X
@@ -114,7 +114,7 @@ function snapCaretToPaperSpot(
     return { x: snappedX, y: snappedY };
   }
   const snappedX = Math.max(14, Math.min(WHITEBOARD_LOGICAL_W - 140, Math.round(rawX - TEXT_PAD_X)));
-  const snappedY = Math.max(14, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rawY - (TEXT_PAD_Y + fontSize * 0.55))));
+  const snappedY = Math.max(10, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rawY - (TEXT_PAD_Y + fontSize * 0.65))));
   return { x: snappedX, y: snappedY };
 }
 
@@ -919,8 +919,8 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
                 aria-hidden="true"
                 style={{
                   left: `${Math.round(TEXT_PAD_X * displayScale)}px`,
-                  top: `${Math.round(TEXT_PAD_Y * displayScale) + 2}px`,
-                  height: `${Math.max(16, Math.round(textFormat.fontSize * displayScale * 1.12))}px`,
+                  top: `${Math.max(1, Math.round(TEXT_PAD_Y * displayScale) - 1)}px`,
+                  height: `${Math.max(15, Math.round(textFormat.fontSize * displayScale * 0.92))}px`,
                   backgroundColor: color,
                 }}
               />
