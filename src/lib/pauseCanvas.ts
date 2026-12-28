@@ -9,20 +9,29 @@ export type TextAlignMode = 'left' | 'center' | 'right';
 
 export type ShapeKind =
   | 'line'
+  | 'dashedLine'
   | 'arrow'
+  | 'doubleArrow'
+  | 'curveArc'
   | 'rect'
   | 'roundRect'
   | 'circle'
   | 'triangle'
   | 'rightTriangle'
   | 'diamond'
+  | 'pentagon'
   | 'hexagon'
+  | 'octagon'
+  | 'parallelogram'
+  | 'star'
+  | 'cross'
+  | 'axes'
+  | 'bracket'
+  | 'callout'
   | 'arrowRight'
   | 'arrowLeft'
   | 'arrowUp'
-  | 'arrowDown'
-  | 'star'
-  | 'callout';
+  | 'arrowDown';
 
 export type PaintTool =
   | 'none'
@@ -127,21 +136,89 @@ export const PAINT_COLORS_ROW2 = [
 
 export const SHAPE_KINDS: ShapeKind[] = [
   'line',
+  'dashedLine',
   'arrow',
+  'doubleArrow',
+  'curveArc',
   'circle',
   'rect',
   'roundRect',
-  'rightTriangle',
   'triangle',
+  'rightTriangle',
   'diamond',
+  'pentagon',
   'hexagon',
+  'octagon',
+  'parallelogram',
+  'star',
+  'cross',
+  'axes',
+  'bracket',
+  'callout',
   'arrowRight',
   'arrowLeft',
   'arrowUp',
   'arrowDown',
-  'star',
-  'callout',
 ];
+
+export const SHAPE_LABELS: Record<ShapeKind, string> = {
+  line: 'Line',
+  dashedLine: 'Dashed Line',
+  arrow: 'Arrow (->)',
+  doubleArrow: 'Double Arrow (<->)',
+  curveArc: 'Curved Arc',
+  circle: 'Oval / Circle',
+  rect: 'Rectangle',
+  roundRect: 'Rounded Rectangle',
+  triangle: 'Triangle',
+  rightTriangle: 'Right Triangle',
+  diamond: 'Diamond',
+  pentagon: 'Pentagon',
+  hexagon: 'Hexagon',
+  octagon: 'Octagon',
+  parallelogram: 'Parallelogram',
+  star: '5-Point Star',
+  cross: 'Cross / Plus',
+  axes: 'X-Y Math Axes',
+  bracket: 'Curly Bracket',
+  callout: 'Callout Bubble',
+  arrowRight: 'Right Block Arrow',
+  arrowLeft: 'Left Block Arrow',
+  arrowUp: 'Up Block Arrow',
+  arrowDown: 'Down Block Arrow',
+};
+
+/** Authentic MS-Paint angled Pencil cursor (sharp graphite tip at hotspot 1, 22; high-contrast on light & dark boards). */
+const PENCIL_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">` +
+  `<path d="M1.5 22.5 L3.2 16.4 L16.4 3.2 L20.8 7.6 L7.6 20.8 Z" fill="#facc15" stroke="#0f172a" stroke-width="1.35" stroke-linejoin="round"/>` +
+  `<path d="M16.4 3.2 L18.6 1.4 C19.3 0.8 20.4 0.9 21.1 1.6 L22.4 2.9 C23.1 3.6 23.2 4.7 22.6 5.4 L20.8 7.6 Z" fill="#fb7185" stroke="#0f172a" stroke-width="1.25" stroke-linejoin="round"/>` +
+  `<path d="M14.9 4.7 L19.3 9.1" stroke="#cbd5e1" stroke-width="2.1"/>` +
+  `<path d="M3.2 16.4 L7.6 20.8 L1.5 22.5 Z" fill="#fde68a" stroke="#0f172a" stroke-width="1.2" stroke-linejoin="round"/>` +
+  `<path d="M1.5 22.5 L4.1 19.9 L2.8 18.6 Z" fill="#0f172a"/>` +
+  `</svg>`;
+
+export const PENCIL_CURSOR_CSS = `url("data:image/svg+xml,${encodeURIComponent(PENCIL_SVG)}") 1 22, crosshair`;
+
+const ERASER_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">` +
+  `<rect x="2" y="2" width="16" height="16" rx="3" fill="#ffffff" stroke="#0f172a" stroke-width="1.8"/>` +
+  `<rect x="3.5" y="3.5" width="13" height="13" rx="2" fill="none" stroke="#fb7185" stroke-width="1.2"/>` +
+  `</svg>`;
+
+export const ERASER_CURSOR_CSS = `url("data:image/svg+xml,${encodeURIComponent(ERASER_SVG)}") 10 10, cell`;
+
+export function isOpenLineLikeShape(kind: ShapeKind): boolean {
+  return (
+    kind === 'line' ||
+    kind === 'dashedLine' ||
+    kind === 'arrow' ||
+    kind === 'doubleArrow' ||
+    kind === 'curveArc' ||
+    kind === 'axes' ||
+    kind === 'bracket'
+  );
+}
 
 export function isShapeTool(tool: PaintTool): tool is ShapeKind {
   return (SHAPE_KINDS as string[]).includes(tool);
@@ -239,7 +316,211 @@ export function getActionBounds(
   };
 }
 
-/** Hit-tests from topmost action downward; returns matching action or null. */
+function distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+  const vx = x2 - x1;
+  const vy = y2 - y1;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq <= 0.0001) return Math.hypot(px - x1, py - y1);
+  const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / lenSq));
+  return Math.hypot(px - (x1 + t * vx), py - (y1 + t * vy));
+}
+
+function getPolygonVerticesForHit(kind: ShapeKind, left: number, top: number, w: number, h: number): { x: number; y: number }[] | null {
+  const cx = left + w / 2;
+  const cy = top + h / 2;
+  switch (kind) {
+    case 'rect':
+    case 'roundRect':
+    case 'callout':
+      return [
+        { x: left, y: top },
+        { x: left + w, y: top },
+        { x: left + w, y: top + h },
+        { x: left, y: top + h },
+      ];
+    case 'triangle':
+      return [
+        { x: cx, y: top },
+        { x: left + w, y: top + h },
+        { x: left, y: top + h },
+      ];
+    case 'rightTriangle':
+      return [
+        { x: left, y: top },
+        { x: left + w, y: top + h },
+        { x: left, y: top + h },
+      ];
+    case 'diamond':
+      return [
+        { x: cx, y: top },
+        { x: left + w, y: cy },
+        { x: cx, y: top + h },
+        { x: left, y: cy },
+      ];
+    case 'parallelogram': {
+      const skew = w * 0.22;
+      return [
+        { x: left + skew, y: top },
+        { x: left + w, y: top },
+        { x: left + w - skew, y: top + h },
+        { x: left, y: top + h },
+      ];
+    }
+    case 'pentagon':
+    case 'hexagon':
+    case 'octagon': {
+      const sides = kind === 'pentagon' ? 5 : kind === 'hexagon' ? 6 : 8;
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < sides; i++) {
+        const ang = ((Math.PI * 2) / sides) * i - Math.PI / 2;
+        pts.push({ x: cx + (w / 2) * Math.cos(ang), y: cy + (h / 2) * Math.sin(ang) });
+      }
+      return pts;
+    }
+    case 'star': {
+      const pts: { x: number; y: number }[] = [];
+      for (let i = 0; i < 10; i++) {
+        const ang = (Math.PI / 5) * i - Math.PI / 2;
+        const rx = i % 2 === 0 ? w / 2 : w * 0.22;
+        const ry = i % 2 === 0 ? h / 2 : h * 0.22;
+        pts.push({ x: cx + rx * Math.cos(ang), y: cy + ry * Math.sin(ang) });
+      }
+      return pts;
+    }
+    case 'cross': {
+      const tX = w * 0.34;
+      const tY = h * 0.34;
+      return [
+        { x: left + tX, y: top },
+        { x: left + w - tX, y: top },
+        { x: left + w - tX, y: top + tY },
+        { x: left + w, y: top + tY },
+        { x: left + w, y: top + h - tY },
+        { x: left + w - tX, y: top + h - tY },
+        { x: left + w - tX, y: top + h },
+        { x: left + tX, y: top + h },
+        { x: left + tX, y: top + h - tY },
+        { x: left, y: top + h - tY },
+        { x: left, y: top + tY },
+        { x: left + tX, y: top + tY },
+      ];
+    }
+    case 'arrowRight':
+    case 'arrowLeft':
+    case 'arrowUp':
+    case 'arrowDown':
+      return [
+        { x: left, y: top },
+        { x: left + w, y: top },
+        { x: left + w, y: top + h },
+        { x: left, y: top + h },
+      ];
+    default:
+      return null;
+  }
+}
+
+function hitTestSingleAction(
+  act: PaintAction,
+  px: number,
+  py: number,
+  ctx?: CanvasRenderingContext2D | null
+): boolean {
+  if (act.kind === 'eraser') return false;
+  const b = getActionBounds(act, ctx);
+  const tol = Math.max(10, act.size + 6);
+  if (px < b.x - tol || px > b.x + b.w + tol || py < b.y - tol || py > b.y + b.h + tol) {
+    return false;
+  }
+  if (act.kind === 'text') {
+    return px >= b.x - 4 && px <= b.x + b.w + 4 && py >= b.y - 4 && py <= b.y + b.h + 4;
+  }
+  if (isFreehandAction(act)) {
+    const strokeTol = Math.max(11, act.size * 1.45 + 6);
+    if (act.points.length === 1) {
+      return Math.hypot(px - act.points[0].x, py - act.points[0].y) <= strokeTol;
+    }
+    for (let i = 0; i < act.points.length - 1; i++) {
+      if (distToSegment(px, py, act.points[i].x, act.points[i].y, act.points[i + 1].x, act.points[i + 1].y) <= strokeTol) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (!isShapeAction(act)) return false;
+
+  // Line-like open shapes: hit along actual stroke path, never the huge empty diagonal bounding box!
+  if (act.kind === 'line' || act.kind === 'dashedLine' || act.kind === 'arrow' || act.kind === 'doubleArrow') {
+    return distToSegment(px, py, act.x1, act.y1, act.x2, act.y2) <= tol;
+  }
+
+  const left = Math.min(act.x1, act.x2);
+  const top = Math.min(act.y1, act.y2);
+  const w = Math.max(2, Math.abs(act.x2 - act.x1));
+  const h = Math.max(2, Math.abs(act.y2 - act.y1));
+
+  if (act.kind === 'axes') {
+    return (
+      distToSegment(px, py, left, top, left, top + h) <= tol ||
+      distToSegment(px, py, left, top + h, left + w, top + h) <= tol
+    );
+  }
+  if (act.kind === 'bracket') {
+    const midX = left + w * 0.5;
+    return (
+      distToSegment(px, py, midX, top, midX, top + h) <= Math.max(tol, w * 0.55) &&
+      py >= top - tol &&
+      py <= top + h + tol
+    );
+  }
+  if (act.kind === 'curveArc') {
+    const ctrlX = (act.x1 + act.x2) / 2;
+    const ctrlY = Math.min(act.y1, act.y2) - Math.max(24, Math.abs(act.x2 - act.x1) * 0.28);
+    let prevX = act.x1;
+    let prevY = act.y1;
+    for (let s = 1; s <= 10; s++) {
+      const t = s / 10;
+      const mt = 1 - t;
+      const qx = mt * mt * act.x1 + 2 * mt * t * ctrlX + t * t * act.x2;
+      const qy = mt * mt * act.y1 + 2 * mt * t * ctrlY + t * t * act.y2;
+      if (distToSegment(px, py, prevX, prevY, qx, qy) <= tol) return true;
+      prevX = qx;
+      prevY = qy;
+    }
+    return false;
+  }
+
+  // Filled closed shapes OR very compact shapes hit anywhere inside their bounding box
+  if ((act.fillMode && act.fillMode !== 'none') || w < 38 || h < 38) {
+    return px >= left - tol && px <= left + w + tol && py >= top - tol && py <= top + h + tol;
+  }
+
+  // Hollow circle/ellipse: hit along the perimeter ring so empty interior stays clickable!
+  if (act.kind === 'circle') {
+    const rx = Math.max(6, w / 2);
+    const ry = Math.max(6, h / 2);
+    const cx = left + w / 2;
+    const cy = top + h / 2;
+    const norm = Math.hypot((px - cx) / rx, (py - cy) / ry);
+    const ringBand = tol / Math.max(8, Math.min(rx, ry));
+    return Math.abs(norm - 1) <= Math.max(0.18, ringBand);
+  }
+
+  // Hollow polygons / boxes: hit along perimeter edges!
+  const verts = getPolygonVerticesForHit(act.kind, left, top, w, h);
+  if (verts && verts.length >= 2) {
+    for (let i = 0; i < verts.length; i++) {
+      const a = verts[i];
+      const bPt = verts[(i + 1) % verts.length];
+      if (distToSegment(px, py, a.x, a.y, bPt.x, bPt.y) <= tol) return true;
+    }
+    return false;
+  }
+
+  return px >= b.x - 4 && px <= b.x + b.w + 4 && py >= b.y - 4 && py <= b.y + b.h + 4;
+}
+
+/** Hit-tests from topmost action downward using precision stroke/edge detection; returns matching action or null. */
 export function hitTestActions(
   actions: PaintAction[],
   px: number,
@@ -248,11 +529,29 @@ export function hitTestActions(
 ): PaintAction | null {
   for (let i = actions.length - 1; i >= 0; i--) {
     const act = actions[i];
-    if (act.kind === 'eraser') continue;
-    const b = getActionBounds(act, ctx);
-    if (px >= b.x - 4 && px <= b.x + b.w + 4 && py >= b.y - 4 && py <= b.y + b.h + 4) {
+    if (hitTestSingleAction(act, px, py, ctx)) {
       return act;
     }
+  }
+  return null;
+}
+
+/** Finds the topmost action intersecting an MS-Paint rectangular marquee selection box. */
+export function hitTestActionsInMarquee(
+  actions: PaintAction[],
+  box: BoundingBox,
+  ctx?: CanvasRenderingContext2D | null
+): PaintAction | null {
+  const rx1 = box.x;
+  const ry1 = box.y;
+  const rx2 = box.x + box.w;
+  const ry2 = box.y + box.h;
+  for (let i = actions.length - 1; i >= 0; i--) {
+    const act = actions[i];
+    if (act.kind === 'eraser') continue;
+    const b = getActionBounds(act, ctx);
+    const overlaps = b.x <= rx2 && b.x + b.w >= rx1 && b.y <= ry2 && b.y + b.h >= ry1;
+    if (overlaps) return act;
   }
   return null;
 }
@@ -411,6 +710,16 @@ function traceShapePath(
       ctx.lineTo(left, cy);
       ctx.closePath();
       break;
+    case 'pentagon':
+      for (let i = 0; i < 5; i++) {
+        const ang = ((Math.PI * 2) / 5) * i - Math.PI / 2;
+        const px = cx + (w / 2) * Math.cos(ang);
+        const py = cy + (h / 2) * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      break;
     case 'hexagon':
       for (let i = 0; i < 6; i++) {
         const ang = (Math.PI / 3) * i - Math.PI / 2;
@@ -421,6 +730,43 @@ function traceShapePath(
       }
       ctx.closePath();
       break;
+    case 'octagon':
+      for (let i = 0; i < 8; i++) {
+        const ang = (Math.PI / 4) * i - Math.PI / 8;
+        const px = cx + (w / 2) * Math.cos(ang);
+        const py = cy + (h / 2) * Math.sin(ang);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      break;
+    case 'parallelogram': {
+      const skew = w * 0.22;
+      ctx.moveTo(left + skew, top);
+      ctx.lineTo(left + w, top);
+      ctx.lineTo(left + w - skew, top + h);
+      ctx.lineTo(left, top + h);
+      ctx.closePath();
+      break;
+    }
+    case 'cross': {
+      const tX = w * 0.34;
+      const tY = h * 0.34;
+      ctx.moveTo(left + tX, top);
+      ctx.lineTo(left + w - tX, top);
+      ctx.lineTo(left + w - tX, top + tY);
+      ctx.lineTo(left + w, top + tY);
+      ctx.lineTo(left + w, top + h - tY);
+      ctx.lineTo(left + w - tX, top + h - tY);
+      ctx.lineTo(left + w - tX, top + h);
+      ctx.lineTo(left + tX, top + h);
+      ctx.lineTo(left + tX, top + h - tY);
+      ctx.lineTo(left, top + h - tY);
+      ctx.lineTo(left, top + tY);
+      ctx.lineTo(left + tX, top + tY);
+      ctx.closePath();
+      break;
+    }
     case 'star':
       for (let i = 0; i < 10; i++) {
         const ang = (Math.PI / 5) * i - Math.PI / 2;
@@ -491,8 +837,37 @@ function traceShapePath(
       ctx.closePath();
       break;
     }
+    case 'curveArc': {
+      const ctrlX = (x1 + x2) / 2;
+      const ctrlY = Math.min(y1, y2) - Math.max(24, Math.abs(x2 - x1) * 0.28);
+      ctx.moveTo(x1, y1);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, x2, y2);
+      break;
+    }
+    case 'axes': {
+      ctx.moveTo(left, top);
+      ctx.lineTo(left, top + h);
+      ctx.lineTo(left + w, top + h);
+      break;
+    }
+    case 'bracket': {
+      const openRight = x2 >= x1;
+      const edgeX = openRight ? left : left + w;
+      const tipX = openRight ? left + w : left;
+      const midX = (edgeX + tipX) / 2;
+      ctx.moveTo(edgeX, top);
+      ctx.quadraticCurveTo(midX, top, midX, top + h * 0.25);
+      ctx.lineTo(midX, cy - h * 0.08);
+      ctx.quadraticCurveTo(midX, cy, tipX, cy);
+      ctx.quadraticCurveTo(midX, cy, midX, cy + h * 0.08);
+      ctx.lineTo(midX, top + h * 0.75);
+      ctx.quadraticCurveTo(midX, top + h, edgeX, top + h);
+      break;
+    }
     case 'line':
+    case 'dashedLine':
     case 'arrow':
+    case 'doubleArrow':
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       break;
@@ -504,7 +879,8 @@ export function drawActionOnContext(
   ctx: CanvasRenderingContext2D,
   action: PaintAction,
   scaleX = 1,
-  scaleY = 1
+  scaleY = 1,
+  onWhitePaper = false
 ): void {
   ctx.save();
   ctx.lineCap = 'round';
@@ -568,7 +944,7 @@ export function drawActionOnContext(
     const boxH = lines.length * lineHeight + padY * 2;
 
     if (action.bgFill) {
-      ctx.fillStyle = 'rgba(10, 12, 20, 0.8)';
+      ctx.fillStyle = onWhitePaper ? 'rgba(254, 249, 195, 0.92)' : 'rgba(10, 12, 20, 0.8)';
       const r = 8 * avgScale;
       ctx.beginPath();
       ctx.moveTo(boxX + r, boxY);
@@ -582,7 +958,7 @@ export function drawActionOnContext(
       ctx.quadraticCurveTo(boxX, boxY, boxX + r, boxY);
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.strokeStyle = onWhitePaper ? 'rgba(234, 179, 8, 0.6)' : 'rgba(255, 255, 255, 0.16)';
       ctx.lineWidth = Math.max(1, avgScale);
       ctx.stroke();
     }
@@ -595,7 +971,7 @@ export function drawActionOnContext(
       else if (action.align === 'right') tx = boxX + padX + (contentW - lw);
       const ty = boxY + padY + idx * lineHeight;
 
-      if (!action.bgFill) {
+      if (!action.bgFill && !onWhitePaper) {
         ctx.shadowColor = 'rgba(0,0,0,0.85)';
         ctx.shadowBlur = 4 * avgScale;
       }
@@ -636,9 +1012,13 @@ export function drawActionOnContext(
   ctx.fillStyle = action.fillColor || action.color;
   ctx.lineWidth = action.size * avgScale;
 
+  if (action.kind === 'dashedLine') {
+    ctx.setLineDash([Math.max(8, action.size * 2.5) * avgScale, Math.max(6, action.size * 1.8) * avgScale]);
+  }
+
   traceShapePath(ctx, action.kind, x1, y1, x2, y2);
 
-  if (action.kind !== 'line' && action.kind !== 'arrow') {
+  if (!isOpenLineLikeShape(action.kind)) {
     const mode = action.fillMode ?? 'none';
     if (mode === 'solid') {
       ctx.fill();
@@ -650,17 +1030,32 @@ export function drawActionOnContext(
     }
   }
   ctx.stroke();
+  ctx.setLineDash([]);
 
-  if (action.kind === 'arrow') {
+  const drawArrowHead = (tipX: number, tipY: number, angle: number) => {
     const headLen = Math.max(13, action.size * 3.5) * avgScale;
-    const angle = Math.atan2(y2 - y1, x2 - x1);
     ctx.fillStyle = action.color;
     ctx.beginPath();
-    ctx.moveTo(x2, y2);
-    ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
-    ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(tipX - headLen * Math.cos(angle - Math.PI / 6), tipY - headLen * Math.sin(angle - Math.PI / 6));
+    ctx.lineTo(tipX - headLen * Math.cos(angle + Math.PI / 6), tipY - headLen * Math.sin(angle + Math.PI / 6));
     ctx.closePath();
     ctx.fill();
+  };
+
+  if (action.kind === 'arrow' || action.kind === 'doubleArrow') {
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    drawArrowHead(x2, y2, angle);
+    if (action.kind === 'doubleArrow') {
+      drawArrowHead(x1, y1, angle + Math.PI);
+    }
+  } else if (action.kind === 'axes') {
+    const left = Math.min(x1, x2);
+    const top = Math.min(y1, y2);
+    const w = Math.max(2, Math.abs(x2 - x1));
+    const h = Math.max(2, Math.abs(y2 - y1));
+    drawArrowHead(left, top, -Math.PI / 2);
+    drawArrowHead(left + w, top + h, 0);
   }
 
   ctx.restore();

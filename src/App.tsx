@@ -1638,23 +1638,17 @@ export function App() {
     }));
   }, []);
 
-  // Export ALL Bookmarks (image + timing + note) + ALL Queued Pause Edits for the active video as 1 Combined PDF!
+  // Export ALL Queued Pause Edits & Bookmarks for the active video as 1 Pro Landscape PDF in natural creation order (never scrambled by video timing!)
   const handleExportCombinedPdf = useCallback(
     async (extraCaptures?: Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>[]) => {
       if (!activeVideo || !activePlaylist) return;
       const curr = stateRef.current;
-      const vidBookmarks = curr.bookmarks
-        .filter((b) => b.videoId === activeVideo.id)
-        .sort((a, b) => a.timestamp - b.timestamp);
-      const vidQueued = curr.pdfQueue
-        .filter((q) => q.videoId === activeVideo.id)
-        .sort((a, b) => a.timestamp - b.timestamp);
+      const vidBookmarks = curr.bookmarks.filter((b) => b.videoId === activeVideo.id);
+      const vidQueued = curr.pdfQueue.filter((q) => q.videoId === activeVideo.id);
 
       type CombinedEntry = {
-        sortTs: number;
         id: string;
         label: string;
-        timestampLabel: string;
         note?: string;
         rawImg?: string;
         width?: number;
@@ -1662,35 +1656,29 @@ export function App() {
       };
 
       const entries: CombinedEntry[] = [
-        ...vidBookmarks.map((b) => ({
-          sortTs: b.timestamp,
-          id: b.id,
-          label: `Bookmark @ ${formatTime(b.timestamp)}`,
-          timestampLabel: formatTime(b.timestamp),
-          note: b.note || b.title,
-          rawImg: b.thumbnail,
-        })),
-        ...vidQueued.map((q) => ({
-          sortTs: q.timestamp,
+        ...vidQueued.map((q, idx) => ({
           id: q.id,
-          label: q.label,
-          timestampLabel: q.timestampLabel,
+          label: q.label || `Slide ${idx + 1}`,
           note: q.note,
           rawImg: q.jpegDataUrl,
           width: q.width,
           height: q.height,
         })),
         ...(extraCaptures ?? []).map((ex, idx) => ({
-          sortTs: ex.timestamp,
           id: `extra-${idx}`,
-          label: ex.label,
-          timestampLabel: ex.timestampLabel,
+          label: ex.label || `Slide ${vidQueued.length + idx + 1}`,
           note: ex.note,
           rawImg: ex.jpegDataUrl,
           width: ex.width,
           height: ex.height,
         })),
-      ].sort((a, b) => a.sortTs - b.sortTs);
+        ...vidBookmarks.map((b, idx) => ({
+          id: b.id,
+          label: b.title || `Note ${idx + 1}`,
+          note: b.note || b.title,
+          rawImg: b.thumbnail,
+        })),
+      ];
 
       if (entries.length === 0) {
         notify('No bookmarks or pause captures to export yet.', 'info');
@@ -1702,12 +1690,11 @@ export function App() {
 
       for (const entry of entries) {
         if (entry.rawImg) {
-          const normalized = await normalizeImageToJpeg(entry.rawImg, 1280);
+          const normalized = await normalizeImageToJpeg(entry.rawImg, 1600);
           if (normalized) {
             pdfCaptures.push({
               id: entry.id,
               label: entry.label,
-              timestamp: entry.timestampLabel,
               note: entry.note,
               jpegDataUrl: normalized.jpegDataUrl,
               width: normalized.width,
@@ -1717,14 +1704,13 @@ export function App() {
           }
         }
         if (entry.note) {
-          textOnlyNotes.push(`[${entry.timestampLabel}] ${entry.note}`);
+          textOnlyNotes.push(entry.note);
         }
       }
 
       downloadStudyPdf({
         videoTitle: activeVideo.title,
         playlistName: activePlaylist.name,
-        timestampLabel: formatTime(activeVideo.lastPosition || 0),
         noteText: textOnlyNotes.join('\n\n'),
         captures: pdfCaptures,
       });

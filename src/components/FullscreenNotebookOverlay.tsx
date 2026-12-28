@@ -1,44 +1,66 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft,
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   ArrowUp,
-  ArrowUpRight,
+  Bold,
+  Calculator,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Circle,
-  Diamond,
+  ChevronsUp,
+  Copy,
+  Edit3,
   Eraser,
   FileDown,
-  FileText,
   Grid3X3,
+  Hand,
   Highlighter,
+  Italic,
   Layers,
-  Minus,
-  MousePointer2,
+  Move,
+  PaintBucket,
+  Paintbrush,
   Pencil,
   PictureInPicture2,
   Plus,
   Redo2,
-  Square,
+  SquareDashed,
+  Strikethrough,
   Trash2,
-  Triangle,
-  Type,
+  Underline,
   Undo2,
-  Check,
   X,
 } from 'lucide-react';
 import { WhiteboardPage, WhiteboardPaperStyle } from '../types/player';
 import {
+  BoundingBox,
+  BrushStyle,
   DEFAULT_TEXT_FORMAT,
+  ERASER_CURSOR_CSS,
   PAINT_COLORS_ROW1,
+  PAINT_COLORS_ROW2,
+  PENCIL_CURSOR_CSS,
   PaintAction,
   PaintTool,
+  ResizeCorner,
+  SHAPE_KINDS,
+  SHAPE_LABELS,
+  ShapeFillMode,
+  ShapeKind,
   TextAction,
+  TextFormatting,
+  cloneAction,
   drawActionOnContext,
+  evaluateMathExpression,
   getActionBounds,
   hitTestActions,
+  hitTestActionsInMarquee,
+  isOpenLineLikeShape,
   isShapeTool,
   makeActionId,
+  resizeActionFromCorner,
   translateAction,
 } from '../lib/pauseCanvas';
 import {
@@ -51,34 +73,30 @@ import {
   isWhiteboardPageNonEmpty,
 } from '../lib/whiteboardExport';
 import { formatTime } from '../utils/format';
+import { PaintShapeGlyph } from './PaintShapeGlyph';
 
-type NotebookTool =
-  | 'write'
-  | 'select'
-  | 'pen'
-  | 'highlighter'
-  | 'eraser'
-  | 'text'
-  | 'line'
-  | 'arrow'
-  | 'rect'
-  | 'circle'
-  | 'triangle'
-  | 'diamond';
+const QUICK_NOTEBOOK_SHAPES: ShapeKind[] = [
+  'line',
+  'dashedLine',
+  'arrow',
+  'doubleArrow',
+  'circle',
+  'rect',
+  'roundRect',
+  'triangle',
+  'diamond',
+  'axes',
+];
 
-const NOTEBOOK_INK_COLORS = [
-  '#0f172a',
-  '#2563eb',
-  '#dc2626',
-  '#16a34a',
-  '#ea580c',
-  '#9333ea',
-  '#ca8a04',
-  '#0891b2',
-  '#475569',
-] as const;
+const TEXT_FONT_SIZES = [16, 20, 24, 28, 32, 40, 48, 56] as const;
 
-const BRUSH_SIZES = [3, 5, 7, 12, 18] as const;
+export interface LiveNotebookCaret {
+  pageId: string;
+  actionId: string | null;
+  x: number;
+  y: number;
+  text: string;
+}
 
 interface FullscreenNotebookOverlayProps {
   open: boolean;
@@ -101,15 +119,25 @@ interface SinglePageCanvasProps {
   pageIndex: number;
   totalPages: number;
   isNearViewport: boolean;
-  tool: NotebookTool;
+  tool: PaintTool;
+  spaceHandMode: boolean;
+  brushStyle: BrushStyle;
+  shapeFillMode: ShapeFillMode;
   color: string;
   brushSize: number;
+  textFormat: TextFormatting;
   selectedId: string | null;
+  liveCaret: LiveNotebookCaret | null;
+  onSetLiveCaret: React.Dispatch<React.SetStateAction<LiveNotebookCaret | null>>;
+  onCommitAndMoveCaret: (targetPageId: string, x: number, y: number, existingText?: TextAction) => void;
+  onCommitLiveCaret: (advanceToNextLine: boolean) => void;
+  onActivateSpaceHandFromEmptyCaret: () => void;
   onSelectId: (id: string | null) => void;
   onFocusPage: (index: number) => void;
   onUpdatePage: (pageId: string, updater: (prev: WhiteboardPage) => WhiteboardPage, recordUndo?: boolean) => void;
   onClearPage: (pageId: string) => void;
   onDeletePage: (pageId: string) => void;
+  onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
 }
 
 const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
@@ -118,38 +146,79 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
   totalPages,
   isNearViewport,
   tool,
+  spaceHandMode,
+  brushStyle,
+  shapeFillMode,
   color,
   brushSize,
+  textFormat,
   selectedId,
+  liveCaret,
+  onSetLiveCaret,
+  onCommitAndMoveCaret,
+  onCommitLiveCaret,
+  onActivateSpaceHandFromEmptyCaret,
   onSelectId,
   onFocusPage,
   onUpdatePage,
   onClearPage,
   onDeletePage,
+  onNotify,
 }) => {
+  const surfaceRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const caretTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const emptyCaretSpaceTimerRef = useRef<number | null>(null);
+
   const [draftAction, setDraftAction] = useState<PaintAction | null>(null);
-  const [inlineText, setInlineText] = useState<{
-    id: string | null;
-    x: number;
-    y: number;
-    text: string;
+  const [hoveredCloneId, setHoveredCloneId] = useState<string | null>(null);
+  const [selectMarquee, setSelectMarquee] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
   } | null>(null);
-  const inlineTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   const drawingRef = useRef(false);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const dragStateRef = useRef<{
-    id: string;
-    startX: number;
-    startY: number;
+    mode: 'move' | 'resize' | 'clone';
+    corner?: ResizeCorner;
+    actionId: string;
+    startPt: { x: number; y: number };
     origAction: PaintAction;
+    origBounds: BoundingBox;
+    snapshotActions: PaintAction[];
     moved: boolean;
   } | null>(null);
 
+  const isCaretOnThisPage = liveCaret?.pageId === page.id;
+
   useEffect(() => {
-    if (inlineText) {
-      window.setTimeout(() => inlineTextareaRef.current?.focus(), 0);
+    if (isCaretOnThisPage && tool === 'none' && !spaceHandMode) {
+      const id = window.setTimeout(() => {
+        const el = caretTextareaRef.current;
+        if (el && document.activeElement !== el) {
+          el.focus({ preventScroll: true });
+          const len = el.value.length;
+          try {
+            el.setSelectionRange(len, len);
+          } catch {
+            // ignore
+          }
+        }
+      }, 0);
+      return () => window.clearTimeout(id);
     }
-  }, [inlineText?.x, inlineText?.y, inlineText?.id]);
+  }, [isCaretOnThisPage, liveCaret?.x, liveCaret?.y, liveCaret?.actionId, tool, spaceHandMode]);
+
+  useEffect(() => {
+    return () => {
+      if (emptyCaretSpaceTimerRef.current) {
+        window.clearTimeout(emptyCaretSpaceTimerRef.current);
+      }
+    };
+  }, []);
 
   // Render vector actions onto crisp white paper canvas ONLY when near viewport (keeps 50-page RAM tiny!)
   useEffect(() => {
@@ -159,109 +228,198 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    drawWhiteboardPaper(ctx, WHITEBOARD_LOGICAL_W, WHITEBOARD_LOGICAL_H, page.paperStyle ?? 'plain');
+    drawWhiteboardPaper(ctx, WHITEBOARD_LOGICAL_W, WHITEBOARD_LOGICAL_H, page.paperStyle ?? 'lined');
 
     const renderList = draftAction ? [...page.actions, draftAction] : page.actions;
     for (const action of renderList) {
+      if (isCaretOnThisPage && liveCaret?.actionId && action.id === liveCaret.actionId) {
+        continue;
+      }
       if (action.kind === 'eraser') {
-        drawActionOnContext(ctx, { ...action, kind: 'pen', color: '#ffffff' });
+        drawActionOnContext(ctx, { ...action, kind: 'pen', color: '#ffffff' }, 1, 1, true);
       } else {
-        drawActionOnContext(ctx, action);
+        drawActionOnContext(ctx, action, 1, 1, true);
       }
     }
+  }, [isNearViewport, page.actions, page.paperStyle, draftAction, isCaretOnThisPage, liveCaret?.actionId]);
 
-    if (selectedId) {
-      const sel = page.actions.find((a) => a.id === selectedId);
-      if (sel) {
-        const box = getActionBounds(sel, ctx);
-        ctx.save();
-        ctx.strokeStyle = '#4452ff';
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([7, 5]);
-        ctx.strokeRect(box.x - 6, box.y - 6, box.w + 12, box.h + 12);
-        ctx.restore();
-      }
-    }
-  }, [isNearViewport, page.actions, page.paperStyle, draftAction, selectedId]);
-
-  const toLogicalPoint = (e: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } => {
-    const rect = e.currentTarget.getBoundingClientRect();
+  const toLogicalPoint = useCallback((clientX: number, clientY: number): { x: number; y: number } => {
+    const el = surfaceRef.current ?? canvasRef.current;
+    if (!el) return { x: 80, y: 64 };
+    const rect = el.getBoundingClientRect();
     const scaleX = WHITEBOARD_LOGICAL_W / Math.max(1, rect.width);
     const scaleY = WHITEBOARD_LOGICAL_H / Math.max(1, rect.height);
     return {
-      x: Math.max(0, Math.min(WHITEBOARD_LOGICAL_W, (e.clientX - rect.left) * scaleX)),
-      y: Math.max(0, Math.min(WHITEBOARD_LOGICAL_H, (e.clientY - rect.top) * scaleY)),
+      x: Math.max(12, Math.min(WHITEBOARD_LOGICAL_W - 24, (clientX - rect.left) * scaleX)),
+      y: Math.max(12, Math.min(WHITEBOARD_LOGICAL_H - 24, (clientY - rect.top) * scaleY)),
     };
-  };
+  }, []);
 
-  const commitInlineText = useCallback(() => {
-    if (!inlineText) return;
-    const trimmed = inlineText.text.trim();
-    if (!trimmed) {
-      setInlineText(null);
-      return;
-    }
-    const newAction: TextAction = {
-      id: inlineText.id ?? makeActionId(),
-      kind: 'text',
-      color,
-      size: brushSize,
-      ...DEFAULT_TEXT_FORMAT,
-      fontSize: 28,
-      bgFill: false,
-      x: inlineText.x,
-      y: inlineText.y,
-      text: trimmed,
-    };
-    onUpdatePage(
-      page.id,
-      (prev) => {
-        const exists = prev.actions.some((a) => a.id === newAction.id);
-        return {
+  const toPctBox = (x: number, y: number, w: number, h?: number): React.CSSProperties => ({
+    left: `${(x / WHITEBOARD_LOGICAL_W) * 100}%`,
+    top: `${(y / WHITEBOARD_LOGICAL_H) * 100}%`,
+    width: `${(w / WHITEBOARD_LOGICAL_W) * 100}%`,
+    ...(typeof h === 'number' ? { height: `${(h / WHITEBOARD_LOGICAL_H) * 100}%` } : {}),
+  });
+
+  const selectedAction = useMemo(
+    () => (selectedId ? page.actions.find((a) => a.id === selectedId) ?? null : null),
+    [page.actions, selectedId]
+  );
+
+  const selectedBounds = useMemo(() => {
+    if (!selectedAction) return null;
+    if (isCaretOnThisPage && liveCaret?.actionId === selectedAction.id) return null;
+    return getActionBounds(selectedAction, canvasRef.current?.getContext('2d'));
+  }, [selectedAction, isCaretOnThisPage, liveCaret?.actionId, page.actions]);
+
+  const hoveredCloneBounds = useMemo(() => {
+    if (!spaceHandMode || !hoveredCloneId || hoveredCloneId === selectedId) return null;
+    const act = page.actions.find((a) => a.id === hoveredCloneId);
+    if (!act) return null;
+    return getActionBounds(act, canvasRef.current?.getContext('2d'));
+  }, [spaceHandMode, hoveredCloneId, selectedId, page.actions]);
+
+  const beginObjectDrag = (
+    target: PaintAction,
+    pt: { x: number; y: number },
+    mode: 'move' | 'clone',
+    captureEl?: HTMLElement | null,
+    pointerId?: number
+  ) => {
+    const snapshotActions = page.actions;
+    const ctx = canvasRef.current?.getContext('2d');
+
+    if (mode === 'clone') {
+      const copy = cloneAction(target, 0, 0);
+      const origBounds = getActionBounds(copy, ctx);
+      onUpdatePage(
+        page.id,
+        (prev) => ({
           ...prev,
-          actions: exists
-            ? prev.actions.map((a) => (a.id === newAction.id ? newAction : a))
-            : [...prev.actions, newAction],
+          actions: [...prev.actions, copy],
           updatedAt: new Date().toISOString(),
-        };
-      },
-      true
-    );
-    setInlineText(null);
-  }, [inlineText, color, brushSize, onUpdatePage, page.id]);
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (tool === 'write') return;
-    e.stopPropagation();
-    onFocusPage(pageIndex);
-    const pt = toLogicalPoint(e);
-
-    if (tool === 'text') {
-      if (inlineText) commitInlineText();
-      setInlineText({ id: null, x: pt.x, y: pt.y, text: '' });
-      return;
-    }
-
-    if (tool === 'select') {
-      const ctx = canvasRef.current?.getContext('2d') ?? null;
-      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
-      if (!hit) {
-        onSelectId(null);
-        return;
-      }
-      onSelectId(hit.id);
-      e.currentTarget.setPointerCapture(e.pointerId);
+        }),
+        false
+      );
+      onSelectId(copy.id);
       dragStateRef.current = {
-        id: hit.id,
-        startX: pt.x,
-        startY: pt.y,
-        origAction: hit,
+        mode: 'clone',
+        actionId: copy.id,
+        startPt: pt,
+        origAction: copy,
+        origBounds,
+        snapshotActions,
         moved: false,
       };
+    } else {
+      const origBounds = getActionBounds(target, ctx);
+      onSelectId(target.id);
+      dragStateRef.current = {
+        mode: 'move',
+        actionId: target.id,
+        startPt: pt,
+        origAction: target,
+        origBounds,
+        snapshotActions,
+        moved: false,
+      };
+    }
+
+    if (captureEl && typeof pointerId === 'number') {
+      try {
+        captureEl.setPointerCapture(pointerId);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onFocusPage(pageIndex);
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    pointerDownPosRef.current = pt;
+    const ctx = canvasRef.current?.getContext('2d') ?? null;
+
+    // 1. LONG-PRESS SPACEBAR HAND CLONE MODE (Identical to Video Pause Fullscreen!)
+    if (spaceHandMode) {
+      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+      if (hit) {
+        beginObjectDrag(hit, pt, 'clone', e.currentTarget, e.pointerId);
+      }
       return;
     }
 
-    // Freehand pen / highlighter / eraser OR shapes
+    // 2. INBUILT CLICK-ANYWHERE BLINKING TEXT CURSOR ('none' — default Notebook mode!)
+    if (tool === 'none') {
+      onSelectId(null);
+      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+      if (hit && hit.kind === 'text') {
+        onCommitAndMoveCaret(page.id, hit.x, hit.y, hit);
+      } else {
+        onCommitAndMoveCaret(page.id, pt.x, pt.y);
+      }
+      return;
+    }
+
+    // 3. EXPLICIT MS-PAINT SELECT TOOL ('select'): select/move any item OR drag dashed selection marquee!
+    if (tool === 'select') {
+      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+      if (hit) {
+        beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
+      } else {
+        onSelectId(null);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drawingRef.current = true;
+        setSelectMarquee({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+      }
+      return;
+    }
+
+    // 4. FILL BUCKET (MS-Paint 1-click closed shape fill)
+    if (tool === 'fill') {
+      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+      if (hit && isShapeTool(hit.kind) && !isOpenLineLikeShape(hit.kind)) {
+        onUpdatePage(
+          page.id,
+          (prev) => ({
+            ...prev,
+            actions: prev.actions.map((a) =>
+              a.id === hit.id && isShapeTool(a.kind)
+                ? { ...a, fillColor: color, fillMode: 'solid' }
+                : a
+            ),
+            updatedAt: new Date().toISOString(),
+          }),
+          true
+        );
+      } else {
+        onNotify('Click inside any closed shape to fill it with color', 'info');
+      }
+      return;
+    }
+
+    // 5. ERASER (1-click erase shape/text OR freehand white-ink erase)
+    if (tool === 'eraser') {
+      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+      if (hit && (hit.kind === 'text' || isShapeTool(hit.kind))) {
+        onUpdatePage(
+          page.id,
+          (prev) => ({
+            ...prev,
+            actions: prev.actions.filter((a) => a.id !== hit.id),
+            updatedAt: new Date().toISOString(),
+          }),
+          true
+        );
+        if (selectedId === hit.id) onSelectId(null);
+        return;
+      }
+    }
+
+    // 6. FREEHAND PENCIL / HIGHLIGHTER / ERASER OR ANY OF THE 24 SHAPES
     onSelectId(null);
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingRef.current = true;
@@ -270,12 +428,12 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       setDraftAction({
         id: makeActionId(),
         kind: tool,
-        brushStyle: tool === 'highlighter' ? 'highlighter' : 'pen',
+        brushStyle: tool === 'highlighter' ? 'highlighter' : brushStyle,
         color: tool === 'eraser' ? '#ffffff' : color,
-        size: tool === 'highlighter' ? Math.max(22, brushSize * 3.2) : tool === 'eraser' ? Math.max(18, brushSize * 3) : brushSize,
+        size: brushSize,
         points: [pt],
       });
-    } else if (isShapeTool(tool as PaintTool)) {
+    } else if (isShapeTool(tool)) {
       setDraftAction({
         id: makeActionId(),
         kind: tool,
@@ -285,24 +443,29 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
         y1: pt.y,
         x2: pt.x,
         y2: pt.y,
-        fillMode: 'none',
+        fillColor: color,
+        fillMode: shapeFillMode,
       });
     }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (tool === 'select' && dragStateRef.current) {
-      const pt = toLogicalPoint(e);
-      const st = dragStateRef.current;
-      const dx = pt.x - st.startX;
-      const dy = pt.y - st.startY;
-      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) st.moved = true;
-      const movedAction = translateAction(st.origAction, dx, dy);
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+
+    if (dragStateRef.current) {
+      const drag = dragStateRef.current;
+      const dx = pt.x - drag.startPt.x;
+      const dy = pt.y - drag.startPt.y;
+      if (Math.hypot(dx, dy) >= 2) drag.moved = true;
+      const updated =
+        drag.mode === 'resize' && drag.corner
+          ? resizeActionFromCorner(drag.origAction, drag.origBounds, drag.corner, dx, dy)
+          : translateAction(drag.origAction, dx, dy);
       onUpdatePage(
         page.id,
         (prev) => ({
           ...prev,
-          actions: prev.actions.map((a) => (a.id === st.id ? movedAction : a)),
+          actions: prev.actions.map((a) => (a.id === drag.actionId ? updated : a)),
           updatedAt: new Date().toISOString(),
         }),
         false
@@ -310,16 +473,55 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       return;
     }
 
-    if (!drawingRef.current || !draftAction) return;
-    const pt = toLogicalPoint(e);
-    if (draftAction.kind === 'pen' || draftAction.kind === 'highlighter' || draftAction.kind === 'eraser') {
-      const pts = draftAction.points;
-      const last = pts[pts.length - 1];
-      if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 2.2) {
-        setDraftAction({ ...draftAction, points: [...pts, pt] });
+    if (drawingRef.current) {
+      if (tool === 'select') {
+        setSelectMarquee((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
+        return;
       }
-    } else if ('x2' in draftAction) {
-      setDraftAction({ ...draftAction, x2: pt.x, y2: pt.y });
+      if (!draftAction) return;
+      if (draftAction.kind === 'pen' || draftAction.kind === 'highlighter' || draftAction.kind === 'eraser') {
+        const pts = draftAction.points;
+        const last = pts[pts.length - 1];
+        if (!last || Math.hypot(pt.x - last.x, pt.y - last.y) >= 2) {
+          setDraftAction({ ...draftAction, points: [...pts, pt] });
+        }
+      } else if ('x2' in draftAction) {
+        setDraftAction({ ...draftAction, x2: pt.x, y2: pt.y });
+      }
+      return;
+    }
+
+    if (!spaceHandMode || page.actions.length === 0) {
+      if (hoveredCloneId) setHoveredCloneId(null);
+      return;
+    }
+    const hit = hitTestActions(page.actions, pt.x, pt.y, canvasRef.current?.getContext('2d'));
+    setHoveredCloneId((prev) => (hit ? (prev === hit.id ? prev : hit.id) : null));
+  };
+
+  const finalizeObjectDrag = () => {
+    const drag = dragStateRef.current;
+    dragStateRef.current = null;
+    if (!drag) return;
+    if (drag.mode === 'clone') {
+      if (!drag.moved) {
+        const stamped = translateAction(drag.origAction, 26, 26);
+        onUpdatePage(
+          page.id,
+          (prev) => ({
+            ...prev,
+            actions: prev.actions.map((a) => (a.id === drag.actionId ? stamped : a)),
+            updatedAt: new Date().toISOString(),
+          }),
+          true
+        );
+      } else {
+        // Record undo from before clone began
+        onUpdatePage(page.id, (prev) => ({ ...prev }), true);
+      }
+      onNotify('Copied element — keep holding Space to grab more copies!', 'info');
+    } else if (drag.moved) {
+      onUpdatePage(page.id, (prev) => ({ ...prev }), true);
     }
   };
 
@@ -330,11 +532,11 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       } catch {
         // ignore
       }
-      dragStateRef.current = null;
+      finalizeObjectDrag();
       return;
     }
 
-    if (!drawingRef.current || !draftAction) return;
+    if (!drawingRef.current) return;
     drawingRef.current = false;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -342,8 +544,31 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       // ignore
     }
 
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    const down = pointerDownPosRef.current;
+    const movedDist = down ? Math.hypot(pt.x - down.x, pt.y - down.y) : 99;
+
+    if (tool === 'select' && selectMarquee) {
+      const box = {
+        x: Math.min(selectMarquee.x1, selectMarquee.x2),
+        y: Math.min(selectMarquee.y1, selectMarquee.y2),
+        w: Math.abs(selectMarquee.x2 - selectMarquee.x1),
+        h: Math.abs(selectMarquee.y2 - selectMarquee.y1),
+      };
+      setSelectMarquee(null);
+      if (box.w >= 6 || box.h >= 6) {
+        const hit = hitTestActionsInMarquee(page.actions, box, canvasRef.current?.getContext('2d'));
+        onSelectId(hit ? hit.id : null);
+      }
+      return;
+    }
+
+    if (!draftAction) return;
     const finished = draftAction;
     setDraftAction(null);
+    if (isShapeTool(finished.kind) && movedDist < 5) {
+      return;
+    }
     onUpdatePage(
       page.id,
       (prev) => ({
@@ -353,29 +578,114 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       }),
       true
     );
+    // Authentic MS-Paint clean draw: do NOT leave selection clutter on newly drawn shapes!
+    onSelectId(null);
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (tool !== 'select') return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * WHITEBOARD_LOGICAL_W;
-    const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * WHITEBOARD_LOGICAL_H;
-    const hit = hitTestActions(page.actions, x, y, canvasRef.current?.getContext('2d') ?? null);
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    const hit = hitTestActions(page.actions, pt.x, pt.y, canvasRef.current?.getContext('2d') ?? null);
     if (hit && hit.kind === 'text') {
-      setInlineText({ id: hit.id, x: hit.x, y: hit.y, text: hit.text });
+      onCommitAndMoveCaret(page.id, hit.x, hit.y, hit);
     }
   };
 
-  const cursorStyle =
-    tool === 'write'
-      ? 'text'
-      : tool === 'select'
-      ? 'default'
-      : tool === 'text'
-      ? 'text'
-      : tool === 'eraser'
-      ? 'cell'
-      : 'crosshair';
+  // Interactive 4-Corner Resize & Move on MS-Paint Selection Frame
+  const startSelectionBoxDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    mode: 'move' | 'resize',
+    corner?: ResizeCorner
+  ) => {
+    if (!selectedAction) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const pt = toLogicalPoint(e.clientX, e.clientY);
+    const effectiveMode = mode === 'move' && spaceHandMode ? 'clone' : mode;
+    const ctx = canvasRef.current?.getContext('2d');
+
+    if (effectiveMode === 'clone') {
+      const copy = cloneAction(selectedAction, 0, 0);
+      const origBounds = getActionBounds(copy, ctx);
+      onUpdatePage(
+        page.id,
+        (prev) => ({ ...prev, actions: [...prev.actions, copy], updatedAt: new Date().toISOString() }),
+        false
+      );
+      onSelectId(copy.id);
+      dragStateRef.current = {
+        mode: 'clone',
+        actionId: copy.id,
+        startPt: pt,
+        origAction: copy,
+        origBounds,
+        snapshotActions: page.actions,
+        moved: false,
+      };
+    } else {
+      const origBounds = getActionBounds(selectedAction, ctx);
+      dragStateRef.current = {
+        mode,
+        corner,
+        actionId: selectedAction.id,
+        startPt: pt,
+        origAction: selectedAction,
+        origBounds,
+        snapshotActions: page.actions,
+        moved: false,
+      };
+    }
+
+    const onMove = (ev: PointerEvent) => {
+      const drag = dragStateRef.current;
+      if (!drag) return;
+      const cur = toLogicalPoint(ev.clientX, ev.clientY);
+      const dx = cur.x - drag.startPt.x;
+      const dy = cur.y - drag.startPt.y;
+      if (Math.hypot(dx, dy) >= 2) drag.moved = true;
+      const updated =
+        drag.mode === 'resize' && drag.corner
+          ? resizeActionFromCorner(drag.origAction, drag.origBounds, drag.corner, dx, dy)
+          : translateAction(drag.origAction, dx, dy);
+      onUpdatePage(
+        page.id,
+        (prev) => ({
+          ...prev,
+          actions: prev.actions.map((a) => (a.id === drag.actionId ? updated : a)),
+          updatedAt: new Date().toISOString(),
+        }),
+        false
+      );
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      finalizeObjectDrag();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const cursorStyle = spaceHandMode
+    ? 'grab'
+    : tool === 'none'
+    ? 'text'
+    : tool === 'pen'
+    ? PENCIL_CURSOR_CSS
+    : tool === 'eraser'
+    ? ERASER_CURSOR_CSS
+    : 'crosshair';
+
+  const surfaceRectW = surfaceRef.current?.clientWidth || 1200;
+  const displayScale = Math.max(0.55, Math.min(1.25, surfaceRectW / WHITEBOARD_LOGICAL_W));
+
+  const normalizedMarqueeStyle = selectMarquee
+    ? toPctBox(
+        Math.min(selectMarquee.x1, selectMarquee.x2),
+        Math.min(selectMarquee.y1, selectMarquee.y2),
+        Math.abs(selectMarquee.x2 - selectMarquee.x1),
+        Math.abs(selectMarquee.y2 - selectMarquee.y1)
+      )
+    : null;
 
   return (
     <section
@@ -383,126 +693,250 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       data-testid={`nb-page-${pageIndex + 1}`}
       onPointerDown={() => onFocusPage(pageIndex)}
     >
-      <div className="nb-page-meta-bar">
-        <span className="nb-page-num-pill">
-          Page {pageIndex + 1} of {totalPages}
-        </span>
-        <div className="nb-page-meta-actions">
-          <span className="nb-page-stat-hint">
-            {page.actions.length > 0 ? `${page.actions.length} item${page.actions.length === 1 ? '' : 's'}` : ''}
-            {page.docText?.trim() ? `${page.actions.length > 0 ? ' · ' : ''}${page.docText.trim().split(/\s+/).length} words` : ''}
-          </span>
-          {isWhiteboardPageNonEmpty(page) && (
-            <button
-              type="button"
-              className="nb-page-mini-btn"
-              onClick={() => onClearPage(page.id)}
-              title="Clear this page"
-            >
-              Clear
-            </button>
-          )}
-          {totalPages > 1 && (
-            <button
-              type="button"
-              className="nb-page-mini-btn danger"
-              onClick={() => onDeletePage(page.id)}
-              title="Delete this page"
-            >
-              <Trash2 size={12} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      <div className={`nb-page-surface style-${page.paperStyle ?? 'plain'}`}>
+      <div ref={surfaceRef} className={`nb-page-surface style-${page.paperStyle ?? 'lined'}`}>
         {isNearViewport ? (
           <canvas
             ref={canvasRef}
             width={WHITEBOARD_LOGICAL_W}
             height={WHITEBOARD_LOGICAL_H}
-            className="nb-page-canvas"
-            style={{
-              cursor: cursorStyle,
-              pointerEvents: tool === 'write' ? 'none' : 'auto',
-            }}
+            className={`nb-page-canvas tool-${tool} ${spaceHandMode ? 'is-space-hand' : ''}`}
+            style={{ cursor: cursorStyle }}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
+            onPointerLeave={() => setHoveredCloneId(null)}
             onDoubleClick={handleDoubleClick}
           />
         ) : (
           <div className="nb-page-virtual-placeholder">
-            <span>Page {pageIndex + 1} · {page.actions.length} vector strokes</span>
+            <span>Page {pageIndex + 1}</span>
           </div>
         )}
 
-        {/* Word-style full-page editable notes layer (interactive when Write tool is active, visible behind drawings otherwise!) */}
-        <textarea
-          className={`nb-word-editor ${tool === 'write' ? 'is-interactive' : 'is-underlay'}`}
-          value={page.docText ?? ''}
-          readOnly={tool !== 'write'}
-          placeholder={
-            tool === 'write'
-              ? `Page ${pageIndex + 1} — Type lecture notes, formulas, or key points like Word... (or switch to Pen / Shapes above to draw)`
-              : ''
-          }
-          aria-label={`Whiteboard Page ${pageIndex + 1} notes`}
-          data-testid={`nb-word-textarea-${pageIndex + 1}`}
-          onFocus={() => onFocusPage(pageIndex)}
-          onKeyDown={(e) => e.stopPropagation()}
-          onKeyUp={(e) => e.stopPropagation()}
-          onChange={(e) => {
-            const val = e.target.value;
-            onUpdatePage(
-              page.id,
-              (prev) => ({
-                ...prev,
-                docText: val,
-                updatedAt: new Date().toISOString(),
-              }),
-              false
-            );
-          }}
-        />
+        {/* Legacy docText underlay if loaded from older saved pages */}
+        {page.docText && page.docText.trim().length > 0 && (
+          <div className="nb-legacy-doctext-underlay" aria-hidden="true">
+            {page.docText}
+          </div>
+        )}
 
-        {/* Inline Floating Text Box when Text tool is clicked on canvas */}
-        {inlineText && (
-          <div
-            className="nb-inline-textbox"
-            style={{
-              left: `${Math.min(72, (inlineText.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
-              top: `${Math.min(74, (inlineText.y / WHITEBOARD_LOGICAL_H) * 100)}%`,
-            }}
-            onPointerDown={(e) => e.stopPropagation()}
+        {/* TOP-RIGHT IN-PAGE VERTICAL CONTROLS: First Clear, then Delete Trash Icon underneath (#3)! */}
+        <div
+          className="nb-inpage-topright-actions"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            className="nb-inpage-clear-btn"
+            data-testid={`nb-page-clear-${pageIndex + 1}`}
+            onClick={() => onClearPage(page.id)}
+            title={`Clear Page ${pageIndex + 1}`}
           >
-            <textarea
-              ref={inlineTextareaRef}
-              value={inlineText.text}
-              rows={2}
-              placeholder="Type note or formula… (Enter = Place · Shift+Enter = New line)"
-              style={{ color }}
-              onChange={(e) => setInlineText({ ...inlineText, text: e.target.value })}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  commitInlineText();
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  setInlineText(null);
-                }
-              }}
-              onKeyUp={(e) => e.stopPropagation()}
-            />
-            <div className="nb-inline-textbox-actions">
-              <button type="button" className="nb-inline-ok" onClick={commitInlineText}>
-                <Check size={13} /> Place
+            Clear
+          </button>
+          <button
+            type="button"
+            className="nb-inpage-delete-btn"
+            data-testid={`nb-page-delete-${pageIndex + 1}`}
+            disabled={totalPages <= 1}
+            onClick={() => onDeletePage(page.id)}
+            title={totalPages > 1 ? `Delete Page ${pageIndex + 1}` : 'At least 1 page required'}
+            aria-label={`Delete Page ${pageIndex + 1}`}
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+
+        {/* BOTTOM-RIGHT IN-PAGE NUMBER: Strictly "Page 1" (NEVER "Page 1 of 2"!) (#2) */}
+        <span
+          className="nb-inpage-num-badge"
+          data-testid={`nb-inpage-num-${pageIndex + 1}`}
+        >
+          Page {pageIndex + 1}
+        </span>
+
+        {/* Spacebar Hand-Clone Hover Outline (#5) */}
+        {hoveredCloneBounds && spaceHandMode && (
+          <div
+            className="pause-hover-outline is-clone"
+            style={toPctBox(hoveredCloneBounds.x, hoveredCloneBounds.y, hoveredCloneBounds.w, hoveredCloneBounds.h)}
+          >
+            <span className="pause-hover-tag">+ Grab to Copy</span>
+          </div>
+        )}
+
+        {/* MS-Paint Rectangular Marquee Selection Preview */}
+        {normalizedMarqueeStyle && (
+          <div className="nb-marquee-box" style={normalizedMarqueeStyle} />
+        )}
+
+        {/* Authentic MS-Paint Selection Frame (4-Corner Resize + Move + Space-Clone + Edit/Delete!) */}
+        {selectedBounds && selectedAction && (
+          <div
+            className={`pause-selection-box nb-selection-box ${spaceHandMode ? 'is-space-hand' : ''}`}
+            style={toPctBox(selectedBounds.x, selectedBounds.y, selectedBounds.w, selectedBounds.h)}
+            onPointerDown={(e) => startSelectionBoxDrag(e, 'move')}
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              if (selectedAction.kind === 'text') {
+                onCommitAndMoveCaret(page.id, selectedAction.x, selectedAction.y, selectedAction);
+              }
+            }}
+          >
+            <div
+              className="pause-sel-toolbar"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <span className="pause-sel-drag-hint">
+                {spaceHandMode ? <Hand size={11} /> : <Move size={11} />}
+                {spaceHandMode ? 'Clone' : 'Move'}
+              </span>
+              {selectedAction.kind === 'text' && (
+                <button
+                  type="button"
+                  className="pause-sel-act"
+                  onClick={() =>
+                    onCommitAndMoveCaret(page.id, selectedAction.x, selectedAction.y, selectedAction)
+                  }
+                  title="Edit text"
+                >
+                  <Edit3 size={11} /> Edit
+                </button>
+              )}
+              <button
+                type="button"
+                className="pause-sel-act"
+                onClick={() => {
+                  const copy = cloneAction(selectedAction, 24, 24);
+                  onUpdatePage(
+                    page.id,
+                    (prev) => ({
+                      ...prev,
+                      actions: [...prev.actions, copy],
+                      updatedAt: new Date().toISOString(),
+                    }),
+                    true
+                  );
+                  onSelectId(copy.id);
+                }}
+                title="Duplicate (or hold Space & drag)"
+              >
+                <Copy size={11} />
               </button>
-              <button type="button" className="nb-inline-cancel" onClick={() => setInlineText(null)}>
-                <X size={13} />
+              <button
+                type="button"
+                className="pause-sel-act danger"
+                onClick={() => {
+                  onUpdatePage(
+                    page.id,
+                    (prev) => ({
+                      ...prev,
+                      actions: prev.actions.filter((a) => a.id !== selectedAction.id),
+                      updatedAt: new Date().toISOString(),
+                    }),
+                    true
+                  );
+                  onSelectId(null);
+                }}
+                title="Delete (Del)"
+              >
+                <Trash2 size={11} />
               </button>
             </div>
+
+            {(['nw', 'ne', 'sw', 'se'] as ResizeCorner[]).map((c) => (
+              <div
+                key={c}
+                className={`pause-sel-handle handle-${c}`}
+                onPointerDown={(e) => startSelectionBoxDrag(e, 'resize', c)}
+                title="Drag corner to resize"
+              />
+            ))}
+          </div>
+        )}
+
+        {/* INBUILT LIVE BLINKING TEXT CURSOR RIGHT AT CLICKED (X, Y) POSITION (#4)! */}
+        {isCaretOnThisPage && liveCaret && tool === 'none' && !spaceHandMode && (
+          <div
+            className="nb-live-caret-host"
+            style={{
+              left: `${Math.min(92, (liveCaret.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
+              top: `${Math.min(92, (liveCaret.y / WHITEBOARD_LOGICAL_H) * 100)}%`,
+            }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <textarea
+              ref={caretTextareaRef}
+              className="nb-live-caret-input"
+              data-testid={`nb-live-caret-${pageIndex + 1}`}
+              value={liveCaret.text}
+              rows={Math.max(1, liveCaret.text.split('\n').length)}
+              cols={Math.max(
+                22,
+                Math.min(
+                  84,
+                  Math.max(...liveCaret.text.split('\n').map((l) => l.length), 14) + 3
+                )
+              )}
+              placeholder={
+                pageIndex === 0 && page.actions.length === 0 && !liveCaret.text
+                  ? 'Start typing anywhere… (Click any spot to move cursor · Enter = place · Shift+Enter = new line)'
+                  : ''
+              }
+              style={{
+                color,
+                caretColor: color,
+                fontSize: `${Math.max(14, Math.round(textFormat.fontSize * displayScale))}px`,
+                fontWeight: textFormat.bold ? 700 : 500,
+                fontStyle: textFormat.italic ? 'italic' : 'normal',
+                textDecoration:
+                  [
+                    textFormat.underline ? 'underline' : '',
+                    textFormat.strikethrough ? 'line-through' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || 'none',
+                textAlign: textFormat.align,
+              }}
+              onChange={(e) => {
+                const val = e.target.value;
+                onSetLiveCaret((prev) => (prev ? { ...prev, text: val } : null));
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                // Allow Long-Press Spacebar on an empty caret to seamlessly trigger Hand-Clone Mode (#5)!
+                if (e.key === ' ' && liveCaret.text.length === 0 && page.actions.length > 0) {
+                  e.preventDefault();
+                  if (!e.repeat && !emptyCaretSpaceTimerRef.current) {
+                    emptyCaretSpaceTimerRef.current = window.setTimeout(() => {
+                      emptyCaretSpaceTimerRef.current = null;
+                      onActivateSpaceHandFromEmptyCaret();
+                    }, 240);
+                  }
+                  return;
+                }
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  onCommitLiveCaret(true);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onCommitLiveCaret(false);
+                  caretTextareaRef.current?.blur();
+                }
+              }}
+              onKeyUp={(e) => {
+                e.stopPropagation();
+                if (e.key === ' ' && emptyCaretSpaceTimerRef.current) {
+                  window.clearTimeout(emptyCaretSpaceTimerRef.current);
+                  emptyCaretSpaceTimerRef.current = null;
+                }
+              }}
+            />
           </div>
         )}
       </div>
@@ -527,68 +961,333 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     savedPages && savedPages.length > 0 ? savedPages : [createBlankWhiteboardPage('lined')]
   );
   const [activePageIdx, setActivePageIdx] = useState(0);
-  const [tool, setTool] = useState<NotebookTool>('pen');
-  const [color, setColor] = useState<string>(NOTEBOOK_INK_COLORS[0]);
-  const [brushSize, setBrushSize] = useState<number>(5);
+
+  // Default tool = 'none' (Inbuilt Click-Anywhere Blinking Text Cursor! No 'Write' or 'T' buttons needed!)
+  const [tool, setToolState] = useState<PaintTool>('none');
+  const [spaceHandMode, setSpaceHandMode] = useState(false);
+  const [brushStyle, setBrushStyle] = useState<BrushStyle>('pen');
+  const [shapeFillMode, setShapeFillMode] = useState<ShapeFillMode>('none');
+  const [color, setColorState] = useState<string>('#0f172a');
+  const [brushSize, setBrushSize] = useState<number>(7);
+  const [textFormat, setTextFormat] = useState<TextFormatting>({
+    ...DEFAULT_TEXT_FORMAT,
+    fontSize: 28,
+    bgFill: false,
+  });
+
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [liveCaret, setLiveCaret] = useState<LiveNotebookCaret | null>(null);
   const [undoStack, setUndoStack] = useState<WhiteboardPage[][]>([]);
   const [redoStack, setRedoStack] = useState<WhiteboardPage[][]>([]);
-  const [hasUnsavedDraft, setHasUnsavedDraft] = useState(false);
+
+  const [showBrushesMenu, setShowBrushesMenu] = useState(false);
+  const [showShapesMore, setShowShapesMore] = useState(false);
+  const [showCalculator, setShowCalculator] = useState(false);
+  const [calcDisplay, setCalcDisplay] = useState('');
+  const [calcHistory, setCalcHistory] = useState<string[]>([]);
+
+  // Windows-Taskbar Style Auto-Hiding Bottom Footer (#7)
+  const [footerVisible, setFooterVisible] = useState(true);
+  const footerHoveringRef = useRef(false);
+  const footerTimerRef = useRef<number | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const overscrollAccumRef = useRef(0);
   const lastAutoAddAtRef = useRef(0);
+  const spaceHoldTimerRef = useRef<number | null>(null);
   const loadedVideoIdRef = useRef(videoId);
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
+  const liveCaretRef = useRef(liveCaret);
+  liveCaretRef.current = liveCaret;
 
-  // Reset in-memory draft notebook when switching to a different video (hydrating any previously PDF-exported pages from IndexedDB!)
+  const scheduleFooterHide = useCallback((delayMs = 2400) => {
+    if (footerTimerRef.current) {
+      window.clearTimeout(footerTimerRef.current);
+    }
+    footerTimerRef.current = window.setTimeout(() => {
+      if (!footerHoveringRef.current) {
+        setFooterVisible(false);
+      }
+    }, delayMs);
+  }, []);
+
+  const wakeFooter = useCallback(
+    (delayMs = 2400) => {
+      setFooterVisible(true);
+      scheduleFooterHide(delayMs);
+    },
+    [scheduleFooterHide]
+  );
+
+  useEffect(() => {
+    if (open) {
+      wakeFooter(2600);
+      // Ensure live blinking text cursor is ready immediately on Page 1 when entering Notebook Mode (#4)!
+      setToolState('none');
+      setLiveCaret((prev) => {
+        if (prev && pagesRef.current.some((p) => p.id === prev.pageId)) return prev;
+        const firstPage = pagesRef.current[0];
+        return firstPage
+          ? { pageId: firstPage.id, actionId: null, x: 96, y: 66, text: '' }
+          : null;
+      });
+    } else {
+      setShowBrushesMenu(false);
+      setShowShapesMore(false);
+      setShowCalculator(false);
+      setSpaceHandMode(false);
+    }
+    return () => {
+      if (footerTimerRef.current) window.clearTimeout(footerTimerRef.current);
+    };
+  }, [open, wakeFooter]);
+
+  // Reset in-memory draft notebook when switching to a different video
   useEffect(() => {
     if (loadedVideoIdRef.current !== videoId) {
       loadedVideoIdRef.current = videoId;
-      setPages(savedPages && savedPages.length > 0 ? savedPages : [createBlankWhiteboardPage('lined')]);
+      const initialPages =
+        savedPages && savedPages.length > 0 ? savedPages : [createBlankWhiteboardPage('lined')];
+      setPages(initialPages);
       setActivePageIdx(0);
       setSelectedId(null);
       setUndoStack([]);
       setRedoStack([]);
-      setHasUnsavedDraft(false);
+      setLiveCaret({
+        pageId: initialPages[0].id,
+        actionId: null,
+        x: 96,
+        y: 66,
+        text: '',
+      });
     }
   }, [videoId, savedPages]);
-
-  const currentPaperStyle: WhiteboardPaperStyle =
-    pages[activePageIdx]?.paperStyle ?? pages[0]?.paperStyle ?? 'lined';
 
   const handleUpdatePage = useCallback(
     (pageId: string, updater: (prev: WhiteboardPage) => WhiteboardPage, recordUndo = false) => {
       setPages((prev) => {
         if (recordUndo) {
-          setUndoStack((u) => [...u.slice(-29), prev]);
+          setUndoStack((u) => [...u.slice(-34), prev]);
           setRedoStack([]);
         }
         return prev.map((pg) => (pg.id === pageId ? updater(pg) : pg));
       });
-      setHasUnsavedDraft(true);
     },
     []
   );
 
-  const scrollToPageIndex = useCallback((idx: number) => {
+  // Commits any typed text at the active live blinking cursor onto its exact (x, y) page coordinates!
+  const commitLiveCaretSync = useCallback(
+    (advanceToNextLine: boolean, nextCaretOverride?: LiveNotebookCaret | null) => {
+      const cur = liveCaretRef.current;
+      if (!cur) {
+        if (nextCaretOverride !== undefined) setLiveCaret(nextCaretOverride);
+        return;
+      }
+      const trimmed = cur.text.replace(/\s+$/, '');
+      const lineStep = Math.round(textFormat.fontSize * 1.42);
+
+      if (trimmed.trim().length > 0) {
+        const committed: TextAction = {
+          id: cur.actionId ?? makeActionId(),
+          kind: 'text',
+          x: cur.x,
+          y: cur.y,
+          text: trimmed,
+          color,
+          size: brushSize,
+          ...textFormat,
+          bgFill: false,
+        };
+        handleUpdatePage(
+          cur.pageId,
+          (prev) => {
+            const exists = prev.actions.some((a) => a.id === committed.id);
+            return {
+              ...prev,
+              actions: exists
+                ? prev.actions.map((a) => (a.id === committed.id ? committed : a))
+                : [...prev.actions, committed],
+              updatedAt: new Date().toISOString(),
+            };
+          },
+          true
+        );
+      } else if (cur.actionId) {
+        // User cleared an existing text block -> remove it cleanly
+        const removeId = cur.actionId;
+        handleUpdatePage(
+          cur.pageId,
+          (prev) => ({
+            ...prev,
+            actions: prev.actions.filter((a) => a.id !== removeId),
+            updatedAt: new Date().toISOString(),
+          }),
+          true
+        );
+      }
+
+      if (nextCaretOverride !== undefined) {
+        setLiveCaret(nextCaretOverride);
+        return;
+      }
+
+      if (advanceToNextLine) {
+        const linesCount = Math.max(1, (trimmed || cur.text).split('\n').length);
+        const nextY = Math.min(WHITEBOARD_LOGICAL_H - 48, cur.y + linesCount * lineStep);
+        setLiveCaret({
+          pageId: cur.pageId,
+          actionId: null,
+          x: cur.x,
+          y: nextY,
+          text: '',
+        });
+      } else {
+        setLiveCaret({
+          pageId: cur.pageId,
+          actionId: null,
+          x: cur.x,
+          y: cur.y,
+          text: '',
+        });
+      }
+    },
+    [color, brushSize, textFormat, handleUpdatePage]
+  );
+
+  const handleCommitAndMoveCaret = useCallback(
+    (targetPageId: string, x: number, y: number, existingText?: TextAction) => {
+      if (existingText) {
+        setTextFormat({
+          fontSize: existingText.fontSize,
+          bold: existingText.bold,
+          italic: existingText.italic,
+          underline: existingText.underline,
+          strikethrough: existingText.strikethrough,
+          align: existingText.align,
+          bgFill: false,
+        });
+        setColorState(existingText.color);
+        commitLiveCaretSync(false, {
+          pageId: targetPageId,
+          actionId: existingText.id,
+          x: existingText.x,
+          y: existingText.y,
+          text: existingText.text,
+        });
+      } else {
+        commitLiveCaretSync(false, {
+          pageId: targetPageId,
+          actionId: null,
+          x,
+          y,
+          text: '',
+        });
+      }
+    },
+    [commitLiveCaretSync]
+  );
+
+  const setTool = useCallback(
+    (next: PaintTool | ((prev: PaintTool) => PaintTool)) => {
+      setToolState((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        if (resolved !== 'none') {
+          commitLiveCaretSync(false);
+        }
+        if (resolved !== 'select') {
+          setSelectedId(null);
+        }
+        return resolved;
+      });
+    },
+    [commitLiveCaretSync]
+  );
+
+  const selectColor = useCallback(
+    (hex: string) => {
+      setColorState(hex);
+      if (selectedId) {
+        const activePage = pagesRef.current[activePageIdx];
+        if (activePage && activePage.actions.some((a) => a.id === selectedId)) {
+          handleUpdatePage(
+            activePage.id,
+            (prev) => ({
+              ...prev,
+              actions: prev.actions.map((a) => (a.id === selectedId ? { ...a, color: hex } : a)),
+              updatedAt: new Date().toISOString(),
+            }),
+            true
+          );
+        }
+      }
+    },
+    [selectedId, activePageIdx, handleUpdatePage]
+  );
+
+  const updateTextFormatting = useCallback(
+    (patch: Partial<TextFormatting>) => {
+      setTextFormat((prev) => ({ ...prev, ...patch }));
+      if (selectedId) {
+        const activePage = pagesRef.current[activePageIdx];
+        const target = activePage?.actions.find((a) => a.id === selectedId);
+        if (activePage && target && target.kind === 'text') {
+          handleUpdatePage(
+            activePage.id,
+            (prev) => ({
+              ...prev,
+              actions: prev.actions.map((a) =>
+                a.id === selectedId && a.kind === 'text' ? { ...a, ...patch } : a
+              ),
+              updatedAt: new Date().toISOString(),
+            }),
+            true
+          );
+        }
+      }
+    },
+    [selectedId, activePageIdx, handleUpdatePage]
+  );
+
+  const currentPaperStyle: WhiteboardPaperStyle =
+    pages[activePageIdx]?.paperStyle ?? pages[0]?.paperStyle ?? 'lined';
+
+  const scrollToPageIndex = useCallback((idx: number, instant?: boolean) => {
     const scroller = scrollerRef.current;
     if (!scroller) return;
+    const useInstant = instant ?? Math.abs(idx - activePageIdx) > 2;
+    setActivePageIdx(idx);
+    if (idx === 0) {
+      scroller.scrollTo({ top: 0, behavior: useInstant ? 'auto' : 'smooth' });
+      return;
+    }
     const node = scroller.querySelector<HTMLElement>(`[data-testid="nb-page-${idx + 1}"]`);
     if (node) {
-      node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scroller.scrollTo({
+        top: Math.max(0, node.offsetTop - 4),
+        behavior: useInstant ? 'auto' : 'smooth',
+      });
     }
-  }, []);
+  }, [activePageIdx]);
+
+  const handleJumpToPageOne = useCallback(() => {
+    commitLiveCaretSync(false);
+    scrollToPageIndex(0, true);
+    const first = pagesRef.current[0];
+    if (first && tool === 'none') {
+      setLiveCaret({ pageId: first.id, actionId: null, x: 96, y: 66, text: '' });
+    }
+  }, [commitLiveCaretSync, scrollToPageIndex, tool]);
 
   const handleAddPage = useCallback(
     (source: 'manual' | 'scroll' = 'manual') => {
+      commitLiveCaretSync(false);
       const curr = pagesRef.current;
       if (curr.length >= MAX_WHITEBOARD_PAGES) {
         onNotify(`Maximum ${MAX_WHITEBOARD_PAGES} notebook pages reached for this lecture.`, 'info');
         return;
       }
-      // Prevent runaway blank pages on wild trackpad flicks: if the last 2 pages are BOTH blank, pause auto-add
       if (
         source === 'scroll' &&
         curr.length >= 2 &&
@@ -600,79 +1299,143 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       const nextStyle = curr[curr.length - 1]?.paperStyle ?? 'lined';
       const newPage = createBlankWhiteboardPage(nextStyle);
       const nextIdx = curr.length;
-      setUndoStack((u) => [...u.slice(-29), curr]);
+      setUndoStack((u) => [...u.slice(-34), curr]);
       setRedoStack([]);
       setPages([...curr, newPage]);
       setActivePageIdx(nextIdx);
-      setHasUnsavedDraft(true);
+      setLiveCaret({ pageId: newPage.id, actionId: null, x: 96, y: 66, text: '' });
       if (source === 'scroll') {
         onNotify(`Page ${nextIdx + 1} added automatically`, 'info');
       }
-      window.setTimeout(() => scrollToPageIndex(nextIdx), 60);
+      window.setTimeout(() => scrollToPageIndex(nextIdx), 50);
     },
-    [onNotify, scrollToPageIndex]
+    [commitLiveCaretSync, onNotify, scrollToPageIndex]
   );
 
   const handleClearPage = useCallback((pageId: string) => {
     setPages((prev) => {
-      setUndoStack((u) => [...u.slice(-29), prev]);
+      setUndoStack((u) => [...u.slice(-34), prev]);
       setRedoStack([]);
       return prev.map((pg) =>
         pg.id === pageId ? { ...pg, actions: [], docText: '', updatedAt: new Date().toISOString() } : pg
       );
     });
     setSelectedId(null);
-    setHasUnsavedDraft(true);
+    setLiveCaret({ pageId, actionId: null, x: 96, y: 66, text: '' });
   }, []);
 
   const handleDeletePage = useCallback((pageId: string) => {
     setPages((prev) => {
       if (prev.length <= 1) return prev;
-      setUndoStack((u) => [...u.slice(-29), prev]);
+      setUndoStack((u) => [...u.slice(-34), prev]);
       setRedoStack([]);
       const next = prev.filter((pg) => pg.id !== pageId);
-      setActivePageIdx((idx) => Math.max(0, Math.min(next.length - 1, idx)));
+      const nextIdx = Math.max(0, Math.min(next.length - 1, activePageIdx));
+      setActivePageIdx(nextIdx);
+      setLiveCaret({ pageId: next[nextIdx].id, actionId: null, x: 96, y: 66, text: '' });
       return next;
     });
     setSelectedId(null);
-    setHasUnsavedDraft(true);
-  }, []);
+  }, [activePageIdx]);
 
-  const handleChangePaperStyle = useCallback(
-    (style: WhiteboardPaperStyle) => {
-      const targetPage = pagesRef.current[activePageIdx];
-      if (!targetPage) return;
-      handleUpdatePage(targetPage.id, (prev) => ({ ...prev, paperStyle: style }), true);
-    },
-    [activePageIdx, handleUpdatePage]
-  );
+  const handleCyclePaperStyle = useCallback(() => {
+    const order: WhiteboardPaperStyle[] = ['lined', 'plain', 'grid'];
+    const nextStyle = order[(order.indexOf(currentPaperStyle) + 1) % order.length];
+    const targetPage = pagesRef.current[activePageIdx];
+    if (!targetPage) return;
+    handleUpdatePage(targetPage.id, (prev) => ({ ...prev, paperStyle: nextStyle }), true);
+    onNotify(`Paper style: ${nextStyle.toUpperCase()}`, 'info');
+  }, [currentPaperStyle, activePageIdx, handleUpdatePage, onNotify]);
 
   const handleUndo = useCallback(() => {
+    commitLiveCaretSync(false);
     setUndoStack((hist) => {
       if (hist.length === 0) return hist;
       const prev = hist[hist.length - 1];
-      setRedoStack((r) => [pagesRef.current, ...r.slice(0, 29)]);
+      setRedoStack((r) => [pagesRef.current, ...r.slice(0, 34)]);
       setPages(prev);
       setSelectedId(null);
       return hist.slice(0, -1);
     });
-  }, []);
+  }, [commitLiveCaretSync]);
 
   const handleRedo = useCallback(() => {
+    commitLiveCaretSync(false);
     setRedoStack((hist) => {
       if (hist.length === 0) return hist;
       const next = hist[0];
-      setUndoStack((u) => [...u.slice(-29), pagesRef.current]);
+      setUndoStack((u) => [...u.slice(-34), pagesRef.current]);
       setPages(next);
       setSelectedId(null);
       return hist.slice(1);
     });
-  }, []);
+  }, [commitLiveCaretSync]);
 
-  // Requirement #7: Export PDF AND persist vector pages to IndexedDB ONLY when Export PDF is clicked!
+  const handleCalcKey = useCallback(
+    (key: string) => {
+      if (key === 'C') setCalcDisplay('');
+      else if (key === '⌫') setCalcDisplay((d) => d.slice(0, -1));
+      else if (key === '√') {
+        const val = parseFloat(evaluateMathExpression(calcDisplay || '0'));
+        if (Number.isFinite(val) && val >= 0) {
+          const res = String(Math.round(Math.sqrt(val) * 1e10) / 1e10);
+          setCalcHistory((h) => [`√(${calcDisplay || '0'}) = ${res}`, ...h.slice(0, 3)]);
+          setCalcDisplay(res);
+        } else setCalcDisplay('Error');
+      } else if (key === 'x²') {
+        const val = parseFloat(evaluateMathExpression(calcDisplay || '0'));
+        if (Number.isFinite(val)) {
+          const res = String(Math.round(val * val * 1e10) / 1e10);
+          setCalcHistory((h) => [`(${calcDisplay || '0'})² = ${res}`, ...h.slice(0, 3)]);
+          setCalcDisplay(res);
+        } else setCalcDisplay('Error');
+      } else if (key === '=') {
+        const res = evaluateMathExpression(calcDisplay);
+        if (res !== 'Error' && calcDisplay.trim()) {
+          setCalcHistory((h) => [`${calcDisplay} = ${res}`, ...h.slice(0, 3)]);
+        }
+        setCalcDisplay(res);
+      } else {
+        setCalcDisplay((d) => (d === 'Error' ? key : d + key));
+      }
+    },
+    [calcDisplay]
+  );
+
+  // Export PDF AND persist vector pages to IndexedDB ONLY when Export PDF is clicked!
   const handleExportPdfAndPersist = useCallback(() => {
+    // Commit any active live caret text into a snapshot before exporting!
+    const curCaret = liveCaretRef.current;
+    let exportList = pagesRef.current;
+    if (curCaret && curCaret.text.trim().length > 0) {
+      const committed: TextAction = {
+        id: curCaret.actionId ?? makeActionId(),
+        kind: 'text',
+        x: curCaret.x,
+        y: curCaret.y,
+        text: curCaret.text.replace(/\s+$/, ''),
+        color,
+        size: brushSize,
+        ...textFormat,
+        bgFill: false,
+      };
+      exportList = exportList.map((pg) => {
+        if (pg.id !== curCaret.pageId) return pg;
+        const exists = pg.actions.some((a) => a.id === committed.id);
+        return {
+          ...pg,
+          actions: exists
+            ? pg.actions.map((a) => (a.id === committed.id ? committed : a))
+            : [...pg.actions, committed],
+          updatedAt: new Date().toISOString(),
+        };
+      });
+      setPages(exportList);
+      setLiveCaret({ ...curCaret, actionId: null, text: '', y: Math.min(WHITEBOARD_LOGICAL_H - 48, curCaret.y + 40) });
+    }
+
     const res = exportWhiteboardPagesToPdf({
-      pages: pagesRef.current,
+      pages: exportList,
       videoTitle,
       playlistName,
       timestampLabel: formatTime(currentTime),
@@ -682,12 +1445,11 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       return;
     }
     onPersistExportedPages(videoId, res.exportedPages);
-    setHasUnsavedDraft(false);
     onNotify(
-      `Exported ${res.exportedPages.length} ${res.exportedPages.length === 1 ? 'page' : 'pages'} to PDF & saved record to IndexedDB!`,
+      `Exported ${res.exportedPages.length} ${res.exportedPages.length === 1 ? 'page' : 'pages'} to Pro PDF & saved to IndexedDB!`,
       'success'
     );
-  }, [videoId, videoTitle, playlistName, currentTime, onPersistExportedPages, onNotify]);
+  }, [videoId, videoTitle, playlistName, currentTime, color, brushSize, textFormat, onPersistExportedPages, onNotify]);
 
   // Track which page is centered while scrolling
   const handleScrollerScroll = useCallback(() => {
@@ -695,7 +1457,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     if (!el) return;
     const sheetNodes = Array.from(el.querySelectorAll<HTMLElement>('.nb-page-sheet'));
     if (sheetNodes.length === 0) return;
-    const midY = el.scrollTop + el.clientHeight * 0.4;
+    const midY = el.scrollTop + el.clientHeight * 0.42;
     let bestIdx = 0;
     let bestDist = Infinity;
     sheetNodes.forEach((node, idx) => {
@@ -709,12 +1471,18 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     setActivePageIdx(bestIdx);
   }, []);
 
-  // Auto-add next page smoothly when user scrolls down past the bottom of the last page!
+  // Auto-add next page smoothly on bottom overscroll AND wake bottom footer when scrolling on bottom zone (#7)!
   const handleScrollerWheel = useCallback(
     (e: React.WheelEvent<HTMLDivElement>) => {
       e.stopPropagation();
       const el = scrollerRef.current;
       if (!el) return;
+
+      const shellRect = el.getBoundingClientRect();
+      if (e.clientY >= shellRect.bottom - 72) {
+        wakeFooter(2600);
+      }
+
       if (e.deltaY <= 0) {
         overscrollAccumRef.current = 0;
         return;
@@ -734,10 +1502,10 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         handleAddPage('scroll');
       }
     },
-    [handleAddPage]
+    [handleAddPage, wakeFooter]
   );
 
-  // Strict Notebook keyboard isolation (Ctrl+Z, Ctrl+Y, Delete selected, Tab -> Text tool)
+  // Strict Notebook keyboard shortcuts + Long-Press Spacebar Hand-Clone Mode (#5)!
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -745,6 +1513,19 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       const isTyping =
         Boolean(target) &&
         (target!.tagName === 'TEXTAREA' || target!.tagName === 'INPUT' || target!.isContentEditable);
+
+      if (e.key === ' ' && !isTyping) {
+        if (target && (target.tagName === 'BUTTON' || target.tagName === 'SELECT')) return;
+        e.preventDefault();
+        if (!e.repeat && !spaceHoldTimerRef.current && !spaceHandMode) {
+          spaceHoldTimerRef.current = window.setTimeout(() => {
+            spaceHoldTimerRef.current = null;
+            setSpaceHandMode(true);
+          }, 220);
+        }
+        return;
+      }
+
       if (isTyping) return;
 
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -775,22 +1556,71 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       }
       if (e.key === 'Tab') {
         e.preventDefault();
-        setTool('text');
+        setTool('none');
+        const activePage = pagesRef.current[activePageIdx];
+        if (activePage) {
+          setLiveCaret({ pageId: activePage.id, actionId: null, x: 96, y: 84, text: '' });
+        }
+        return;
+      }
+      if (e.key === 'Home' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        handleJumpToPageOne();
         return;
       }
       if (e.key === 'Escape') {
         e.preventDefault();
         setSelectedId(null);
+        setTool('none');
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, selectedId, activePageIdx, handleUndo, handleRedo, handleUpdatePage]);
 
-  const nonEmptyPageCount = useMemo(
-    () => pages.filter(isWhiteboardPageNonEmpty).length,
-    [pages]
-  );
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === ' ') {
+        if (spaceHoldTimerRef.current) {
+          window.clearTimeout(spaceHoldTimerRef.current);
+          spaceHoldTimerRef.current = null;
+        }
+        setSpaceHandMode(false);
+      }
+    };
+
+    const onBlur = () => {
+      if (spaceHoldTimerRef.current) {
+        window.clearTimeout(spaceHoldTimerRef.current);
+        spaceHoldTimerRef.current = null;
+      }
+      setSpaceHandMode(false);
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, [
+    open,
+    selectedId,
+    activePageIdx,
+    spaceHandMode,
+    handleUndo,
+    handleRedo,
+    handleUpdatePage,
+    setTool,
+    handleJumpToPageOne,
+  ]);
+
+  const nonEmptyPageCount = useMemo(() => {
+    const base = pages.filter(isWhiteboardPageNonEmpty).length;
+    if (liveCaret && liveCaret.text.trim().length > 0) {
+      const pg = pages.find((p) => p.id === liveCaret.pageId);
+      if (pg && !isWhiteboardPageNonEmpty(pg)) return base + 1;
+    }
+    return base;
+  }, [pages, liveCaret]);
 
   return (
     <div
@@ -801,196 +1631,543 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
+      onMouseMove={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (e.clientY >= rect.bottom - 26) {
+          wakeFooter(2500);
+        }
+      }}
     >
-      {/* 1. TOP PINNED WHITEBOARD & WORD EDITING TOOLBAR */}
-      <header className="nb-top-toolbar">
-        <div className="nb-tool-group">
-          <button
-            type="button"
-            className={`nb-tool-btn ${tool === 'write' ? 'active' : ''}`}
-            data-testid="nb-tool-write"
-            onClick={() => setTool('write')}
-            title="Word Typing Mode — Type notes directly onto the white page"
-          >
-            <FileText size={15} />
-            <span>Write</span>
-          </button>
-          <button
-            type="button"
-            className={`nb-tool-btn ${tool === 'select' ? 'active' : ''}`}
-            onClick={() => setTool('select')}
-            title="Select & Move Drawn Items"
-          >
-            <MousePointer2 size={15} />
-          </button>
-          <button
-            type="button"
-            className={`nb-tool-btn ${tool === 'pen' ? 'active' : ''}`}
-            data-testid="nb-tool-pen"
-            onClick={() => setTool('pen')}
-            title="Pen"
-          >
-            <Pencil size={15} />
-          </button>
-          <button
-            type="button"
-            className={`nb-tool-btn ${tool === 'highlighter' ? 'active' : ''}`}
-            onClick={() => setTool('highlighter')}
-            title="Highlighter"
-          >
-            <Highlighter size={15} />
-          </button>
-          <button
-            type="button"
-            className={`nb-tool-btn ${tool === 'text' ? 'active' : ''}`}
-            onClick={() => setTool('text')}
-            title="Floating Text / Formula Box (Tab)"
-          >
-            <Type size={15} />
-          </button>
-          <button
-            type="button"
-            className={`nb-tool-btn ${tool === 'eraser' ? 'active' : ''}`}
-            onClick={() => setTool('eraser')}
-            title="Eraser"
-          >
-            <Eraser size={15} />
-          </button>
-        </div>
-
-        <span className="nb-divider" />
-
-        <div className="nb-tool-group">
-          {(
-            [
-              ['line', Minus, 'Line'],
-              ['arrow', ArrowUpRight, 'Arrow'],
-              ['rect', Square, 'Rectangle'],
-              ['circle', Circle, 'Circle'],
-              ['triangle', Triangle, 'Triangle'],
-              ['diamond', Diamond, 'Diamond'],
-            ] as const
-          ).map(([id, Icon, lbl]) => (
+      {/* 1. SINGLE-ROW MS-PAINT STYLE TOP RIBBON (Image 2 Aesthetic — NO Write, NO T, NO Draft RAM clutter!) */}
+      <header className="nb-paint-ribbon-shell">
+        <div className="pause-top-ribbon nb-paint-ribbon" role="toolbar" aria-label="Notebook MS-Paint Studio Ribbon">
+          <div className="pause-ribbon-paint-side">
+            {/* Green Primary Return-to-Video Button (Mirrors Image 2's Green Play Button!) */}
             <button
-              key={id}
               type="button"
-              className={`nb-tool-btn ${tool === id ? 'active' : ''}`}
-              onClick={() => setTool(id)}
-              title={lbl}
+              className="pause-ribbon-play-btn"
+              onClick={() => {
+                commitLiveCaretSync(false);
+                onBackToVideo();
+              }}
+              title="Back to Fullscreen Video & Auto-Play"
+              aria-label="Back to Video"
             >
-              <Icon size={14} />
+              <ArrowUp size={14} strokeWidth={2.8} />
+              <span>Video</span>
             </button>
-          ))}
-        </div>
 
-        <span className="nb-divider" />
+            <div className="pause-ribbon-sep" />
 
-        {/* Ink Colors + Brush Size */}
-        <div className="nb-tool-group nb-color-row">
-          {NOTEBOOK_INK_COLORS.map((hex) => (
+            {/* Prominent Select Button in Slot 1 (Where Write used to be — #9 & #14!) */}
+            <div className="pause-ribbon-group">
+              <button
+                type="button"
+                className={`pause-ribbon-tall-btn ${tool === 'select' ? 'active' : ''}`}
+                data-testid="nb-tool-select"
+                onClick={() => setTool((t) => (t === 'select' ? 'none' : 'select'))}
+                title="Select, Move & Resize Shapes/Text (Click again to return to click-anywhere typing · Hold Space to Clone!)"
+                aria-label="Select tool"
+              >
+                <SquareDashed size={17} />
+                <span>Select</span>
+              </button>
+            </div>
+
+            <div className="pause-ribbon-sep" />
+
+            {/* Tools 2x2 MS-Paint Grid (NO Write button & NO Text 'T' button in Notebook Mode — #4!) */}
+            <div className="pause-ribbon-group">
+              <div className="pause-ribbon-tools-grid nb-tools-grid-2x2">
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${tool === 'pen' ? 'active' : ''}`}
+                  data-testid="nb-tool-pen"
+                  onClick={() => setTool((t) => (t === 'pen' ? 'none' : 'pen'))}
+                  title="Pencil (Click again to return to click-anywhere typing)"
+                  aria-label="Pencil"
+                >
+                  <Pencil size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${tool === 'fill' ? 'active' : ''}`}
+                  data-testid="nb-tool-fill"
+                  onClick={() => setTool((t) => (t === 'fill' ? 'none' : 'fill'))}
+                  title="Fill Bucket (Click inside any closed shape to fill)"
+                  aria-label="Fill bucket"
+                >
+                  <PaintBucket size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${tool === 'highlighter' ? 'active' : ''}`}
+                  data-testid="nb-tool-highlighter"
+                  onClick={() => setTool((t) => (t === 'highlighter' ? 'none' : 'highlighter'))}
+                  title="Highlighter"
+                  aria-label="Highlighter"
+                >
+                  <Highlighter size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${tool === 'eraser' ? 'active' : ''}`}
+                  data-testid="nb-tool-eraser"
+                  onClick={() => setTool((t) => (t === 'eraser' ? 'none' : 'eraser'))}
+                  title="Eraser (Click shape/text or swipe)"
+                  aria-label="Eraser"
+                >
+                  <Eraser size={14} />
+                </button>
+              </div>
+              <span className="pause-ribbon-group-lbl">Tools</span>
+            </div>
+
+            <div className="pause-ribbon-sep" />
+
+            {/* Brush Thickness & Style (Default 7px!) */}
+            <div className="pause-ribbon-group pause-ribbon-pop-anchor">
+              <button
+                type="button"
+                className={`pause-ribbon-tall-btn ${showBrushesMenu ? 'active' : ''}`}
+                onClick={() => {
+                  setShowBrushesMenu((v) => !v);
+                  setShowShapesMore(false);
+                }}
+                title="Brushes & Thickness"
+                aria-label="Brushes"
+              >
+                <Paintbrush size={16} />
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  {brushSize}px <ChevronDown size={10} />
+                </span>
+              </button>
+              {showBrushesMenu && (
+                <div className="pause-ribbon-dropdown">
+                  <div className="pause-drop-title">Brush Style</div>
+                  <div className="pause-drop-grid-2">
+                    {(
+                      [
+                        ['pen', 'Pencil / Pen'],
+                        ['highlighter', 'Highlighter'],
+                        ['calligraphy', 'Calligraphy'],
+                        ['dashed', 'Dashed Pen'],
+                      ] as const
+                    ).map(([id, lbl]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`pause-drop-opt ${brushStyle === id ? 'active' : ''}`}
+                        onClick={() => {
+                          setBrushStyle(id);
+                          setTool(id === 'highlighter' ? 'highlighter' : 'pen');
+                          setShowBrushesMenu(false);
+                        }}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pause-drop-title" style={{ marginTop: 8 }}>
+                    Size ({brushSize}px)
+                  </div>
+                  <div className="pause-drop-sizes">
+                    {[2, 4, 7, 10, 16].map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        className={`pause-drop-opt ${brushSize === sz ? 'active' : ''}`}
+                        onClick={() => {
+                          setBrushSize(sz);
+                          setShowBrushesMenu(false);
+                        }}
+                      >
+                        {sz}px
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="pause-ribbon-sep" />
+
+            {/* All 24 Shapes (2x5 Quick MS-Paint Box + Expand Dropdown — #6) */}
+            <div className="pause-ribbon-group pause-ribbon-pop-anchor">
+              <div className="pause-ribbon-shapes-wrap">
+                <div className="pause-ribbon-shapes-grid">
+                  {QUICK_NOTEBOOK_SHAPES.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`pause-ribbon-shape-btn ${tool === id ? 'active' : ''}`}
+                      data-testid={`nb-shape-${id}`}
+                      onClick={() => setTool((t) => (t === id ? 'none' : id))}
+                      title={SHAPE_LABELS[id]}
+                      aria-label={SHAPE_LABELS[id]}
+                    >
+                      <PaintShapeGlyph kind={id} size={13} />
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                  <button
+                    type="button"
+                    className={`pause-ribbon-mini-btn ${showShapesMore ? 'active' : ''}`}
+                    data-testid="nb-shapes-more-btn"
+                    onClick={() => {
+                      setShowShapesMore((v) => !v);
+                      setShowBrushesMenu(false);
+                    }}
+                    title={`All ${SHAPE_KINDS.length} Shapes`}
+                    aria-label="More shapes"
+                  >
+                    <ChevronDown size={12} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`pause-ribbon-mini-btn ${shapeFillMode !== 'none' ? 'active' : ''}`}
+                    onClick={() =>
+                      setShapeFillMode((m) => (m === 'none' ? 'soft' : m === 'soft' ? 'solid' : 'none'))
+                    }
+                    title={`Shape Fill: ${shapeFillMode}`}
+                    aria-label="Toggle shape fill"
+                  >
+                    <PaintBucket size={11} />
+                  </button>
+                </div>
+              </div>
+              <span className="pause-ribbon-group-lbl">Shapes</span>
+
+              {showShapesMore && (
+                <div className="pause-ribbon-dropdown" style={{ width: 256 }}>
+                  <div className="pause-drop-title">All {SHAPE_KINDS.length} Shapes</div>
+                  <div className="pause-drop-shapes-all" style={{ gridTemplateColumns: 'repeat(6, 1fr)' }}>
+                    {SHAPE_KINDS.map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`pause-drop-opt ${tool === id ? 'active' : ''}`}
+                        data-testid={`nb-allshape-${id}`}
+                        style={{ justifyContent: 'center', padding: '6px 0' }}
+                        onClick={() => {
+                          setTool(id);
+                          setShowShapesMore(false);
+                        }}
+                        title={SHAPE_LABELS[id]}
+                      >
+                        <PaintShapeGlyph kind={id} size={15} />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="pause-drop-title" style={{ marginTop: 8 }}>
+                    Shape Fill
+                  </div>
+                  <div className="pause-drop-sizes">
+                    {(
+                      [
+                        ['none', 'Outline'],
+                        ['soft', 'Soft'],
+                        ['solid', 'Solid'],
+                      ] as const
+                    ).map(([m, lbl]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className={`pause-drop-opt ${shapeFillMode === m ? 'active' : ''}`}
+                        onClick={() => setShapeFillMode(m)}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="pause-ribbon-sep" />
+
+            {/* 2x10 MS-Paint Color Swatches + Active Color Box + Rainbow Picker */}
+            <div className="pause-ribbon-group">
+              <div className="pause-ribbon-colors-wrap">
+                <div
+                  className="pause-active-color-ring"
+                  style={{ background: color }}
+                  title={`Active Ink: ${color.toUpperCase()}`}
+                />
+                <div className="pause-ribbon-swatches">
+                  <div className="pause-swatch-row">
+                    {PAINT_COLORS_ROW1.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className={`pause-swatch-dot ${color.toLowerCase() === hex ? 'active' : ''}`}
+                        style={{ background: hex }}
+                        onClick={() => selectColor(hex)}
+                        title={hex}
+                        aria-label={`Color ${hex}`}
+                      />
+                    ))}
+                  </div>
+                  <div className="pause-swatch-row">
+                    {PAINT_COLORS_ROW2.map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        className={`pause-swatch-dot ${color.toLowerCase() === hex ? 'active' : ''}`}
+                        style={{ background: hex }}
+                        onClick={() => selectColor(hex)}
+                        title={hex}
+                        aria-label={`Color ${hex}`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                <label className="pause-color-wheel-btn" title="Custom color">
+                  <input
+                    type="color"
+                    value={color}
+                    onChange={(e) => selectColor(e.target.value)}
+                    aria-label="Pick custom color"
+                  />
+                </label>
+              </div>
+              <span className="pause-ribbon-group-lbl">Colors</span>
+            </div>
+
+            <div className="pause-ribbon-sep" />
+
+            {/* Compact Default Text Formatting Group (A-, px, A+, Bold, Italic, Underline, Strike, Align — #8!) */}
+            <div className="pause-ribbon-group">
+              <div className="nb-ribbon-text-tools" role="group" aria-label="Text Formatting">
+                <button
+                  type="button"
+                  className="pause-ribbon-tool-btn nb-font-step-btn"
+                  data-testid="nb-font-smaller"
+                  onClick={() =>
+                    updateTextFormatting({ fontSize: Math.max(14, textFormat.fontSize - 4) })
+                  }
+                  title="Make Text Smaller (A-)"
+                >
+                  A-
+                </button>
+                <select
+                  className="nb-ribbon-font-select"
+                  value={textFormat.fontSize}
+                  onChange={(e) => updateTextFormatting({ fontSize: Number(e.target.value) })}
+                  aria-label="Text font size"
+                  title="Text Size"
+                >
+                  {TEXT_FONT_SIZES.map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz}px
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="pause-ribbon-tool-btn nb-font-step-btn"
+                  data-testid="nb-font-larger"
+                  onClick={() =>
+                    updateTextFormatting({ fontSize: Math.min(72, textFormat.fontSize + 4) })
+                  }
+                  title="Make Text Larger (A+)"
+                >
+                  A+
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${textFormat.bold ? 'active' : ''}`}
+                  data-testid="nb-font-bold"
+                  onClick={() => updateTextFormatting({ bold: !textFormat.bold })}
+                  title="Bold"
+                >
+                  <Bold size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${textFormat.italic ? 'active' : ''}`}
+                  onClick={() => updateTextFormatting({ italic: !textFormat.italic })}
+                  title="Italic"
+                >
+                  <Italic size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${textFormat.underline ? 'active' : ''}`}
+                  data-testid="nb-font-underline"
+                  onClick={() => updateTextFormatting({ underline: !textFormat.underline })}
+                  title="Underline"
+                >
+                  <Underline size={13} />
+                </button>
+                <button
+                  type="button"
+                  className={`pause-ribbon-tool-btn ${textFormat.strikethrough ? 'active' : ''}`}
+                  data-testid="nb-font-strike"
+                  onClick={() => updateTextFormatting({ strikethrough: !textFormat.strikethrough })}
+                  title="Strikethrough"
+                >
+                  <Strikethrough size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="pause-ribbon-tool-btn"
+                  onClick={() =>
+                    updateTextFormatting({
+                      align:
+                        textFormat.align === 'left'
+                          ? 'center'
+                          : textFormat.align === 'center'
+                          ? 'right'
+                          : 'left',
+                    })
+                  }
+                  title={`Text Align: ${textFormat.align}`}
+                >
+                  {textFormat.align === 'center' ? (
+                    <AlignCenter size={13} />
+                  ) : textFormat.align === 'right' ? (
+                    <AlignRight size={13} />
+                  ) : (
+                    <AlignLeft size={13} />
+                  )}
+                </button>
+              </div>
+              <span className="pause-ribbon-group-lbl">Text</span>
+            </div>
+
+            <div className="pause-ribbon-sep" />
+
+            {/* History (Undo / Redo) */}
+            <div className="pause-ribbon-group">
+              <div className="pause-ribbon-history">
+                <button
+                  type="button"
+                  className="pause-ribbon-tool-btn"
+                  disabled={undoStack.length === 0}
+                  onClick={handleUndo}
+                  title="Undo (Ctrl+Z)"
+                  aria-label="Undo"
+                >
+                  <Undo2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="pause-ribbon-tool-btn"
+                  disabled={redoStack.length === 0}
+                  onClick={handleRedo}
+                  title="Redo (Ctrl+Y)"
+                  aria-label="Redo"
+                >
+                  <Redo2 size={14} />
+                </button>
+              </div>
+              <span className="pause-ribbon-group-lbl">History</span>
+            </div>
+          </div>
+
+          <div className="pause-ribbon-major-split" />
+
+          {/* RIGHT SIDE OF RIBBON: Paper Style (Useful Layer Replacement!), Calculator, + Single-Row PDF Button (Image 2 — NO Draft RAM text!) */}
+          <div className="pause-ribbon-studio-side">
             <button
-              key={hex}
               type="button"
-              className={`nb-swatch ${color.toLowerCase() === hex.toLowerCase() ? 'active' : ''}`}
-              style={{ background: hex }}
-              onClick={() => setColor(hex)}
-              title={`Ink ${hex}`}
-              aria-label={`Color ${hex}`}
+              className="pause-ribbon-studio-btn"
+              onClick={handleCyclePaperStyle}
+              title={`Paper Style: ${currentPaperStyle.toUpperCase()} (Click to cycle Ruled / Plain / Dot Grid)`}
+              aria-label="Cycle paper style"
+            >
+              {currentPaperStyle === 'grid' ? <Grid3X3 size={15} /> : <Layers size={15} />}
+            </button>
+
+            <button
+              type="button"
+              className={`pause-ribbon-studio-btn ${showCalculator ? 'accent' : ''}`}
+              onClick={() => setShowCalculator((s) => !s)}
+              title="Study Calculator"
+              aria-label="Toggle Calculator"
+            >
+              <Calculator size={15} />
+            </button>
+
+            <button
+              type="button"
+              className={`pause-ribbon-pdf-btn ${nonEmptyPageCount > 0 ? 'has-items' : ''}`}
+              data-testid="nb-export-pdf-btn"
+              disabled={nonEmptyPageCount === 0}
+              onClick={handleExportPdfAndPersist}
+              title="Export Pro Landscape PDF & save pages to IndexedDB"
+              aria-label="Export Notebook PDF"
+            >
+              <FileDown size={15} />
+              <span>PDF{nonEmptyPageCount > 0 ? ` (${nonEmptyPageCount})` : ''}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Floating Study Calculator Popover */}
+        {open && showCalculator && (
+          <div className="pause-top-popover pause-top-calc" style={{ right: 14 }} role="dialog" aria-label="Notebook Calculator">
+            <div className="pause-panel-head">
+              <span>Calculator</span>
+              <button
+                type="button"
+                className="pause-mini-btn"
+                onClick={() => setShowCalculator(false)}
+                aria-label="Close calculator"
+              >
+                <X size={12} />
+              </button>
+            </div>
+            {calcHistory.length > 0 && (
+              <div className="pause-calc-hist">
+                {calcHistory.map((line, i) => (
+                  <div key={i}>{line}</div>
+                ))}
+              </div>
+            )}
+            <input
+              className="pause-calc-screen"
+              value={calcDisplay}
+              placeholder="0"
+              onChange={(e) => setCalcDisplay(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleCalcKey('=');
+                }
+              }}
+              onKeyUp={(e) => e.stopPropagation()}
             />
-          ))}
-          <label className="nb-custom-color" title="Custom ink color">
-            <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
-          </label>
-          <select
-            className="nb-size-select"
-            value={brushSize}
-            onChange={(e) => setBrushSize(Number(e.target.value))}
-            aria-label="Pen thickness"
-            title="Pen thickness"
-          >
-            {BRUSH_SIZES.map((sz) => (
-              <option key={sz} value={sz}>
-                {sz}px
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <span className="nb-divider" />
-
-        {/* Paper Style + Undo/Redo */}
-        <div className="nb-tool-group">
-          <button
-            type="button"
-            className={`nb-tool-btn ${currentPaperStyle === 'plain' ? 'active' : ''}`}
-            onClick={() => handleChangePaperStyle('plain')}
-            title="Plain Pure White Paper"
-          >
-            <span>Plain</span>
-          </button>
-          <button
-            type="button"
-            className={`nb-tool-btn ${currentPaperStyle === 'lined' ? 'active' : ''}`}
-            onClick={() => handleChangePaperStyle('lined')}
-            title="Ruled Notebook Paper"
-          >
-            <Layers size={14} />
-          </button>
-          <button
-            type="button"
-            className={`nb-tool-btn ${currentPaperStyle === 'grid' ? 'active' : ''}`}
-            onClick={() => handleChangePaperStyle('grid')}
-            title="Dot Grid Paper"
-          >
-            <Grid3X3 size={14} />
-          </button>
-          <button
-            type="button"
-            className="nb-tool-btn"
-            disabled={undoStack.length === 0}
-            onClick={handleUndo}
-            title="Undo (Ctrl+Z)"
-          >
-            <Undo2 size={14} />
-          </button>
-          <button
-            type="button"
-            className="nb-tool-btn"
-            disabled={redoStack.length === 0}
-            onClick={handleRedo}
-            title="Redo (Ctrl+Y)"
-          >
-            <Redo2 size={14} />
-          </button>
-        </div>
-
-        <div className="nb-top-right">
-          <span
-            className={`nb-storage-pill ${hasUnsavedDraft ? 'is-draft' : 'is-saved'}`}
-            data-testid="nb-storage-status"
-            title={
-              hasUnsavedDraft
-                ? 'Draft in RAM only (0 bytes written to disk until you click Export PDF)'
-                : 'Saved in IndexedDB Vault'
-            }
-          >
-            {hasUnsavedDraft ? 'Draft (RAM)' : savedPages?.length ? 'Saved ✓' : '0 B Disk'}
-          </span>
-          <button
-            type="button"
-            className="nb-export-btn"
-            data-testid="nb-export-pdf-btn"
-            disabled={nonEmptyPageCount === 0}
-            onClick={handleExportPdfAndPersist}
-            title="Export all written pages as 1 PDF AND save record in IndexedDB"
-          >
-            <FileDown size={15} />
-            <span>Export PDF{nonEmptyPageCount > 0 ? ` (${nonEmptyPageCount})` : ''}</span>
-          </button>
-        </div>
+            <div className="pause-calc-grid">
+              {['C', '⌫', '(', ')', '7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '-', '0', '.', '%', '+', '√', 'x²', '^', '='].map(
+                (k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`pause-calc-key ${k === '=' ? 'eq' : ['÷', '×', '-', '+', '%', '^', '√', 'x²'].includes(k) ? 'op' : ''}`}
+                    onClick={() => handleCalcKey(k)}
+                  >
+                    {k}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
-      {/* 2. SCROLLABLE INFINITE MULTI-PAGE PURE WHITEBOARD DESK */}
+      {/* Spacebar Long-Press Hand-Clone Live Pill (#5) */}
+      {spaceHandMode && (
+        <div className="pause-hand-clone-pill nb-hand-clone-pill" role="status">
+          <Hand size={14} />
+          <span>Hand Clone Mode — Hover &amp; grab any element to peel off copies (unlimited!)</span>
+        </div>
+      )}
+
+      {/* 2. FULL-WIDTH EDGE-TO-EDGE SCROLLABLE WHITEBOARD DESK (Image 1!) */}
       <div
         ref={scrollerRef}
         className="nb-pages-scroller"
@@ -1007,14 +2184,24 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
               totalPages={pages.length}
               isNearViewport={Math.abs(idx - activePageIdx) <= 2}
               tool={tool}
+              spaceHandMode={spaceHandMode}
+              brushStyle={brushStyle}
+              shapeFillMode={shapeFillMode}
               color={color}
               brushSize={brushSize}
+              textFormat={textFormat}
               selectedId={selectedId}
+              liveCaret={liveCaret}
+              onSetLiveCaret={setLiveCaret}
+              onCommitAndMoveCaret={handleCommitAndMoveCaret}
+              onCommitLiveCaret={(adv) => commitLiveCaretSync(adv)}
+              onActivateSpaceHandFromEmptyCaret={() => setSpaceHandMode(true)}
               onSelectId={setSelectedId}
               onFocusPage={setActivePageIdx}
               onUpdatePage={handleUpdatePage}
               onClearPage={handleClearPage}
               onDeletePage={handleDeletePage}
+              onNotify={onNotify}
             />
           ))}
 
@@ -1032,15 +2219,55 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         </div>
       </div>
 
-      {/* 3. BOTTOM NOTEBOOK TOOL BAR (REPLACES VIDEO CONTROLS COMPLETELY!) */}
-      <footer className="nb-bottom-bar" data-testid="nb-bottom-bar">
+      {/* Unobtrusive 1-Click Floating "Page 1" Return Pill whenever user is on Page 2+ (#10)! */}
+      {activePageIdx > 0 && !footerVisible && (
+        <button
+          type="button"
+          className="nb-quick-page1-fab"
+          data-testid="nb-floating-page1-pill"
+          onClick={handleJumpToPageOne}
+          title="Jump instantly back to Page 1"
+        >
+          <ChevronsUp size={13} />
+          <span>Page 1</span>
+        </button>
+      )}
+
+      {/* Windows-Taskbar Bottom Edge Sensor Strip — Hover or Scroll here to reveal auto-hidden footer (#7)! */}
+      <div
+        className="nb-footer-hover-sensor"
+        data-testid="nb-footer-sensor"
+        onMouseEnter={() => {
+          footerHoveringRef.current = true;
+          setFooterVisible(true);
+        }}
+        onWheel={() => wakeFooter(2600)}
+      />
+
+      {/* 3. WINDOWS-TASKBAR STYLE AUTO-HIDING BOTTOM FOOTER (#7, #10, #13) */}
+      <footer
+        className={`nb-bottom-bar ${footerVisible ? 'is-visible' : 'is-autohidden'}`}
+        data-testid="nb-bottom-bar"
+        onMouseEnter={() => {
+          footerHoveringRef.current = true;
+          if (footerTimerRef.current) window.clearTimeout(footerTimerRef.current);
+          setFooterVisible(true);
+        }}
+        onMouseLeave={() => {
+          footerHoveringRef.current = false;
+          scheduleFooterHide(1800);
+        }}
+      >
         <div className="nb-bottom-left">
           <button
             type="button"
             className="nb-back-video-btn"
             data-testid="nb-back-to-video-btn"
-            onClick={onBackToVideo}
-            title="Scroll back up to Fullscreen Video & Play immediately"
+            onClick={() => {
+              commitLiveCaretSync(false);
+              onBackToVideo();
+            }}
+            title="Return to Fullscreen Video & Auto-Play"
           >
             <ArrowUp size={16} strokeWidth={2.6} />
             <span>Back to Video</span>
@@ -1052,7 +2279,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
               className="nb-show-pip-btn"
               data-testid="nb-show-pip-btn"
               onClick={onShowPip}
-              title="Re-open bottom-left mini video preview"
+              title="Re-open draggable mini video preview"
             >
               <PictureInPicture2 size={14} />
               <span>Show Video PiP</span>
@@ -1061,35 +2288,56 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         </div>
 
         <div className="nb-bottom-center">
+          {/* Instant 1-Click Jump Back to Page 1 from Page 10+ (#10)! */}
+          {pages.length > 1 && (
+            <button
+              type="button"
+              className={`nb-page1-jump-btn ${activePageIdx > 0 ? 'is-active' : ''}`}
+              data-testid="nb-jump-page-1"
+              disabled={activePageIdx === 0}
+              onClick={handleJumpToPageOne}
+              title="Jump instantly to Page 1"
+            >
+              <ChevronsUp size={14} />
+              <span>Page 1</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="nb-nav-btn"
             disabled={activePageIdx <= 0}
-            onClick={() => {
-              const target = Math.max(0, activePageIdx - 1);
-              setActivePageIdx(target);
-              scrollToPageIndex(target);
-            }}
+            onClick={() => scrollToPageIndex(Math.max(0, activePageIdx - 1))}
             aria-label="Previous page"
           >
             <ChevronLeft size={15} />
           </button>
-          <span className="nb-page-counter" data-testid="nb-page-counter">
-            Page {activePageIdx + 1} / {pages.length}
-          </span>
+
+          <select
+            className="nb-page-jump-select"
+            data-testid="nb-page-counter"
+            value={activePageIdx}
+            onChange={(e) => scrollToPageIndex(Number(e.target.value))}
+            aria-label="Jump to page"
+            title="Jump directly to any page"
+          >
+            {pages.map((pg, idx) => (
+              <option key={pg.id} value={idx}>
+                Page {idx + 1}
+              </option>
+            ))}
+          </select>
+
           <button
             type="button"
             className="nb-nav-btn"
             disabled={activePageIdx >= pages.length - 1}
-            onClick={() => {
-              const target = Math.min(pages.length - 1, activePageIdx + 1);
-              setActivePageIdx(target);
-              scrollToPageIndex(target);
-            }}
+            onClick={() => scrollToPageIndex(Math.min(pages.length - 1, activePageIdx + 1))}
             aria-label="Next page"
           >
             <ChevronRight size={15} />
           </button>
+
           <button
             type="button"
             className="nb-add-page-pill"
@@ -1103,12 +2351,10 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         </div>
 
         <div className="nb-bottom-right">
-          <span className="nb-lecture-stamp" title={videoTitle}>
-            @ {formatTime(currentTime)} · {videoTitle.slice(0, 28)}
-          </span>
           <button
             type="button"
             className="nb-export-btn compact"
+            data-testid="nb-footer-export-pdf-btn"
             disabled={nonEmptyPageCount === 0}
             onClick={handleExportPdfAndPersist}
           >
@@ -1120,6 +2366,3 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     </div>
   );
 };
-
-// Keep PAINT_COLORS_ROW1 reference available if needed for future palette extensions
-export { PAINT_COLORS_ROW1, ArrowLeft };

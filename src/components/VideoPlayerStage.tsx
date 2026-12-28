@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   BookOpen,
   Bookmark as BookmarkIcon,
   Camera,
@@ -15,6 +16,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Minus,
   PanelRightClose,
   Pause,
   PictureInPicture2,
@@ -322,6 +324,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const isFullscreen = isNativeFullscreen || isPseudoFullscreen;
   const [notebookMode, setNotebookMode] = useState(false);
   const [notebookPipOpen, setNotebookPipOpen] = useState(true);
+  const [notebookPipSize, setNotebookPipSize] = useState<'minimized' | 'normal' | 'maximized'>('normal');
+  const [notebookPipPos, setNotebookPipPos] = useState<{ x: number; y: number } | null>(null);
+  const [notebookPipDragging, setNotebookPipDragging] = useState(false);
   const notebookModeRef = useRef(false);
   notebookModeRef.current = notebookMode;
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
@@ -1959,8 +1964,51 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       toggleFullscreen();
     }
     setNotebookPipOpen(true);
+    setNotebookPipSize((prev) => (prev === 'minimized' ? 'normal' : prev));
     setNotebookMode(true);
   }, [isFullscreen, toggleFullscreen]);
+
+  const startNotebookPipDrag = useCallback((e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    const pipEl = viewportRef.current;
+    const hostEl = pipEl?.offsetParent as HTMLElement | null;
+    if (!pipEl || !hostEl) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    const hostRect = hostEl.getBoundingClientRect();
+    const pipRect = pipEl.getBoundingClientRect();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const startLeft = pipRect.left - hostRect.left;
+    const startTop = pipRect.top - hostRect.top;
+    const pipW = pipRect.width;
+    const pipH = pipRect.height;
+
+    setNotebookPipDragging(true);
+
+    const onMove = (ev: PointerEvent) => {
+      const nextX = Math.max(
+        8,
+        Math.min(hostRect.width - pipW - 8, Math.round(startLeft + (ev.clientX - startClientX)))
+      );
+      const nextY = Math.max(
+        52,
+        Math.min(hostRect.height - pipH - 8, Math.round(startTop + (ev.clientY - startClientY)))
+      );
+      setNotebookPipPos({ x: nextX, y: nextY });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setNotebookPipDragging(false);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, []);
 
   const handleCloseNotebookPip = useCallback(() => {
     setNotebookPipOpen(false);
@@ -3150,75 +3198,170 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             </div>
           )}
 
-          {/* Video Viewport (morphs smoothly into Bottom-Left Corner PiP when Notebook Mode is open!) */}
+          {/* Video Viewport (morphs smoothly into Draggable / Minimize / Maximize Corner PiP when Notebook Mode is open!) */}
           <div
             ref={viewportRef}
             className={`video-viewport ${
-              notebookMode ? (notebookPipOpen ? 'is-notebook-pip' : 'is-notebook-hidden') : ''
+              notebookMode
+                ? notebookPipOpen
+                  ? `is-notebook-pip is-pip-${notebookPipSize} ${notebookPipDragging ? 'is-pip-dragging' : ''}`
+                  : 'is-notebook-hidden'
+                : ''
             }`}
+            style={
+              notebookMode && notebookPipOpen && notebookPipPos
+                ? {
+                    left: `${notebookPipPos.x}px`,
+                    top: `${notebookPipPos.y}px`,
+                    bottom: 'auto',
+                    right: 'auto',
+                  }
+                : undefined
+            }
             onDoubleClick={notebookMode ? undefined : handleStageDoubleClick}
           >
             {notebookMode && notebookPipOpen && video && !video.isEphemeral && (
               <div
-                className="nb-pip-chrome"
+                className={`nb-pip-chrome ${notebookPipSize === 'minimized' ? 'is-minimized' : ''}`}
                 data-testid="nb-corner-pip"
                 onClick={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
+                onPointerDown={startNotebookPipDrag}
+                onDoubleClick={(e) => {
+                  if ((e.target as HTMLElement).closest('button')) return;
+                  setNotebookPipPos(null);
+                }}
               >
-                <div className="nb-pip-top">
-                  <span className="nb-pip-badge">LIVE VIDEO</span>
-                  <div style={{ display: 'flex', gap: 4 }}>
+                {notebookPipSize === 'minimized' ? (
+                  <div className="nb-pip-min-row">
+                    <span className="nb-pip-drag-pill" data-testid="nb-pip-drag-handle" title="Drag to move anywhere">
+                      <GripHorizontal size={12} />
+                      <span>AUDIO</span>
+                    </span>
                     <button
                       type="button"
-                      className="nb-pip-btn"
+                      className="nb-pip-btn primary sm"
+                      data-testid="nb-pip-play-pause"
+                      onClick={togglePlay}
+                      title={isPlaying ? 'Pause' : 'Play'}
+                      aria-label={isPlaying ? 'Pause' : 'Play'}
+                    >
+                      {isPlaying ? <Pause size={12} /> : <Play size={12} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="nb-pip-btn sm"
+                      data-testid="nb-pip-maximize"
+                      onClick={() => setNotebookPipSize('normal')}
+                      title="Restore Video Preview"
+                      aria-label="Restore mini video"
+                    >
+                      <Maximize2 size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      className="nb-pip-btn sm"
+                      data-testid="nb-pip-expand"
                       onClick={handleBackToVideoFromNotebook}
                       title="Back to Fullscreen Video & Play"
                       aria-label="Expand back to video"
                     >
-                      <Maximize2 size={12} />
+                      <ArrowUpRight size={12} />
                     </button>
                     <button
                       type="button"
-                      className="nb-pip-btn danger"
+                      className="nb-pip-btn danger sm"
                       data-testid="nb-pip-close"
                       onClick={handleCloseNotebookPip}
                       title="Close Mini-Video & Pause"
                       aria-label="Close mini video and pause"
                     >
-                      <X size={13} />
+                      <X size={12} />
                     </button>
                   </div>
-                </div>
-                <div className="nb-pip-bottom">
-                  <button
-                    type="button"
-                    className="nb-pip-btn"
-                    onClick={() => seekRelative(-10)}
-                    title="Rewind 10s"
-                    aria-label="Rewind 10 seconds"
-                  >
-                    <RotateCcw size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    className="nb-pip-btn primary"
-                    data-testid="nb-pip-play-pause"
-                    onClick={togglePlay}
-                    title={isPlaying ? 'Pause' : 'Play'}
-                    aria-label={isPlaying ? 'Pause' : 'Play'}
-                  >
-                    {isPlaying ? <Pause size={13} /> : <Play size={13} />}
-                  </button>
-                  <button
-                    type="button"
-                    className="nb-pip-btn"
-                    onClick={() => seekRelative(10)}
-                    title="Forward 10s"
-                    aria-label="Forward 10 seconds"
-                  >
-                    <RotateCw size={12} />
-                  </button>
-                </div>
+                ) : (
+                  <>
+                    <div className="nb-pip-top" data-testid="nb-pip-drag-handle" title="Drag anywhere to move PiP (double-click to reset)">
+                      <span className="nb-pip-badge">
+                        <GripHorizontal size={11} />
+                        <span>LIVE</span>
+                      </span>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="nb-pip-btn"
+                          data-testid="nb-pip-minimize"
+                          onClick={() => setNotebookPipSize('minimized')}
+                          title="Minimize to compact audio pill"
+                          aria-label="Minimize mini video"
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="nb-pip-btn"
+                          data-testid="nb-pip-maximize"
+                          onClick={() =>
+                            setNotebookPipSize((s) => (s === 'maximized' ? 'normal' : 'maximized'))
+                          }
+                          title={notebookPipSize === 'maximized' ? 'Normal PiP size' : 'Maximize PiP size'}
+                          aria-label={notebookPipSize === 'maximized' ? 'Restore PiP size' : 'Maximize PiP size'}
+                        >
+                          {notebookPipSize === 'maximized' ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="nb-pip-btn"
+                          data-testid="nb-pip-expand"
+                          onClick={handleBackToVideoFromNotebook}
+                          title="Back to Fullscreen Video & Play"
+                          aria-label="Expand back to video"
+                        >
+                          <ArrowUpRight size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="nb-pip-btn danger"
+                          data-testid="nb-pip-close"
+                          onClick={handleCloseNotebookPip}
+                          title="Close Mini-Video & Pause"
+                          aria-label="Close mini video and pause"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+                    <div className="nb-pip-bottom">
+                      <button
+                        type="button"
+                        className="nb-pip-btn"
+                        onClick={() => seekRelative(-10)}
+                        title="Rewind 10s"
+                        aria-label="Rewind 10 seconds"
+                      >
+                        <RotateCcw size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="nb-pip-btn primary"
+                        data-testid="nb-pip-play-pause"
+                        onClick={togglePlay}
+                        title={isPlaying ? 'Pause' : 'Play'}
+                        aria-label={isPlaying ? 'Pause' : 'Play'}
+                      >
+                        {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+                      </button>
+                      <button
+                        type="button"
+                        className="nb-pip-btn"
+                        onClick={() => seekRelative(10)}
+                        title="Forward 10s"
+                        aria-label="Forward 10 seconds"
+                      >
+                        <RotateCw size={12} />
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
             )}
             {!video ? (
@@ -4704,7 +4847,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
               currentTime={currentTime}
               savedPages={video.whiteboardPages}
               pipVisible={notebookPipOpen}
-              onShowPip={() => setNotebookPipOpen(true)}
+              onShowPip={() => {
+                setNotebookPipOpen(true);
+                setNotebookPipSize('normal');
+              }}
               onBackToVideo={handleBackToVideoFromNotebook}
               onPersistExportedPages={(vidId, pages) => {
                 onSaveWhiteboardPages?.(vidId, pages);

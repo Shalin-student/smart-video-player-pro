@@ -63,6 +63,9 @@ describe('Client-Side Pause Study PDF Generator', () => {
       ],
     });
     const text = new TextDecoder('latin1').decode(new Uint8Array(await blob.arrayBuffer()));
+    expect(text).toContain('/MediaBox [0 0 842 595]');
+    expect(text).not.toContain('Paused @');
+    expect(text).not.toContain('FIG 01');
     expect(text).toContain('Page 1 of 2');
     expect(text).toContain('Page 2 of 2');
     expect(text).toContain('Formula 1: a^2 - b^2 = \\(a-b\\)\\(a+b\\)');

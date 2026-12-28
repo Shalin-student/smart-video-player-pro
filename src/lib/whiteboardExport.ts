@@ -3,11 +3,11 @@ import { drawActionOnContext } from './pauseCanvas';
 import { downloadStudyPdf, PdfCaptureItem } from './pdfExport';
 import { generateId } from '../utils/format';
 
-export const WHITEBOARD_LOGICAL_W = 1400;
-export const WHITEBOARD_LOGICAL_H = 880;
+export const WHITEBOARD_LOGICAL_W = 1480;
+export const WHITEBOARD_LOGICAL_H = 920;
 export const MAX_WHITEBOARD_PAGES = 100;
 
-export function createBlankWhiteboardPage(paperStyle: WhiteboardPaperStyle = 'plain'): WhiteboardPage {
+export function createBlankWhiteboardPage(paperStyle: WhiteboardPaperStyle = 'lined'): WhiteboardPage {
   return {
     id: generateId('wbp'),
     paperStyle,
@@ -21,12 +21,13 @@ export function isWhiteboardPageNonEmpty(page: WhiteboardPage): boolean {
   return page.actions.length > 0 || Boolean(page.docText && page.docText.trim().length > 0);
 }
 
-/** Paints crisp pure-white paper background + optional Word-style lines / dot grid. */
+/** Paints crisp pure-white paper background + optional ruled notebook lines or math dot grid. */
 export function drawWhiteboardPaper(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
-  style: WhiteboardPaperStyle = 'plain'
+  style: WhiteboardPaperStyle = 'plain',
+  scale = 1
 ): void {
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
@@ -34,30 +35,29 @@ export function drawWhiteboardPaper(
   if (style === 'lined') {
     ctx.save();
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-    ctx.lineWidth = 1;
-    const step = 42;
-    for (let y = 78; y < h - 24; y += step) {
+    ctx.lineWidth = Math.max(1, scale);
+    const step = 42 * scale;
+    for (let y = 64 * scale; y < h - 24 * scale; y += step) {
       ctx.beginPath();
-      ctx.moveTo(42, y);
-      ctx.lineTo(w - 42, y);
+      ctx.moveTo(28 * scale, y);
+      ctx.lineTo(w - 28 * scale, y);
       ctx.stroke();
     }
-    // Subtle left notebook margin line
-    ctx.strokeStyle = 'rgba(239, 68, 68, 0.24)';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(239, 68, 68, 0.22)';
+    ctx.lineWidth = 1.4 * scale;
     ctx.beginPath();
-    ctx.moveTo(96, 0);
-    ctx.lineTo(96, h);
+    ctx.moveTo(76 * scale, 0);
+    ctx.lineTo(76 * scale, h);
     ctx.stroke();
     ctx.restore();
   } else if (style === 'grid') {
     ctx.save();
     ctx.fillStyle = 'rgba(100, 116, 139, 0.28)';
-    const step = 32;
-    for (let y = 36; y < h - 20; y += step) {
-      for (let x = 36; x < w - 20; x += step) {
+    const step = 32 * scale;
+    for (let y = 32 * scale; y < h - 18 * scale; y += step) {
+      for (let x = 32 * scale; x < w - 18 * scale; x += step) {
         ctx.beginPath();
-        ctx.arc(x, y, 1.4, 0, Math.PI * 2);
+        ctx.arc(x, y, 1.35 * scale, 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -65,22 +65,28 @@ export function drawWhiteboardPaper(
   }
 }
 
-function drawWrappedDocText(ctx: CanvasRenderingContext2D, text: string, w: number, h: number): void {
+function drawWrappedDocText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  w: number,
+  h: number,
+  scale = 1
+): void {
   if (!text || !text.trim()) return;
   ctx.save();
   ctx.fillStyle = '#0f172a';
-  ctx.font = '600 22px "Plus Jakarta Sans", "Segoe UI", sans-serif';
+  ctx.font = `600 ${Math.round(22 * scale)}px "Plus Jakarta Sans", "Segoe UI", sans-serif`;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
 
-  const padX = 56;
+  const padX = 52 * scale;
   const maxWidth = w - padX * 2;
-  const lineH = 34;
-  let y = 44;
+  const lineH = 34 * scale;
+  let y = 40 * scale;
 
   const paragraphs = text.replace(/\r\n/g, '\n').split('\n');
   for (const para of paragraphs) {
-    if (y > h - 40) break;
+    if (y > h - 36 * scale) break;
     if (!para.trim()) {
       y += lineH * 0.65;
       continue;
@@ -95,12 +101,12 @@ function drawWrappedDocText(ctx: CanvasRenderingContext2D, text: string, w: numb
         if (line) {
           ctx.fillText(line, padX, y);
           y += lineH;
-          if (y > h - 40) break;
+          if (y > h - 36 * scale) break;
         }
         line = word;
       }
     }
-    if (line && y <= h - 40) {
+    if (line && y <= h - 36 * scale) {
       ctx.fillText(line, padX, y);
       y += lineH;
     }
@@ -109,47 +115,36 @@ function drawWrappedDocText(ctx: CanvasRenderingContext2D, text: string, w: numb
 }
 
 /**
- * Renders a pure vector WhiteboardPage onto an offscreen high-clarity canvas and returns
- * a lightweight JPEG data URL suitable for offline multi-page PDF generation.
+ * Renders a pure vector WhiteboardPage onto an offscreen HD print canvas (1.25x logical resolution)
+ * with zero top timing headers and zero duplicate summary dumps.
  */
 export function renderWhiteboardPageToJpeg(
-  page: WhiteboardPage,
-  pageNumber: number,
-  totalPages: number
+  page: WhiteboardPage
 ): { jpegDataUrl: string; width: number; height: number } | null {
   if (typeof document === 'undefined') return null;
-  const w = WHITEBOARD_LOGICAL_W;
-  const h = WHITEBOARD_LOGICAL_H;
+  const EXPORT_SCALE = 1.25;
+  const w = Math.round(WHITEBOARD_LOGICAL_W * EXPORT_SCALE);
+  const h = Math.round(WHITEBOARD_LOGICAL_H * EXPORT_SCALE);
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  drawWhiteboardPaper(ctx, w, h, page.paperStyle ?? 'plain');
-  drawWrappedDocText(ctx, page.docText ?? '', w, h);
+  drawWhiteboardPaper(ctx, w, h, page.paperStyle ?? 'plain', EXPORT_SCALE);
+  drawWrappedDocText(ctx, page.docText ?? '', w, h, EXPORT_SCALE);
 
-  // Render vector actions (note: eraser draws white ink on white paper!)
   for (const action of page.actions) {
     if (action.kind === 'eraser') {
-      drawActionOnContext(ctx, { ...action, kind: 'pen', color: '#ffffff' });
+      drawActionOnContext(ctx, { ...action, kind: 'pen', color: '#ffffff' }, EXPORT_SCALE, EXPORT_SCALE, true);
     } else {
-      drawActionOnContext(ctx, action);
+      drawActionOnContext(ctx, action, EXPORT_SCALE, EXPORT_SCALE, true);
     }
   }
 
-  // Subtle bottom-right page stamp
-  ctx.save();
-  ctx.fillStyle = '#64748b';
-  ctx.font = '700 15px "JetBrains Mono", monospace';
-  ctx.textAlign = 'right';
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(`Page ${pageNumber} / ${totalPages}`, w - 28, h - 18);
-  ctx.restore();
-
   try {
     return {
-      jpegDataUrl: canvas.toDataURL('image/jpeg', 0.86),
+      jpegDataUrl: canvas.toDataURL('image/jpeg', 0.9),
       width: w,
       height: h,
     };
@@ -159,46 +154,39 @@ export function renderWhiteboardPageToJpeg(
 }
 
 /**
- * Exports all non-empty whiteboard pages into a single offline multi-page PDF download.
- * Returns the exported filename and cleaned non-empty pages to commit to IndexedDB.
+ * Exports all non-empty whiteboard pages in exact page order (Page 1, Page 2, ...)
+ * into a clean full-bleed Landscape A4 PDF (zero top timing headers, zero duplicate text pages!).
  */
 export function exportWhiteboardPagesToPdf(params: {
   pages: WhiteboardPage[];
   videoTitle: string;
   playlistName: string;
-  timestampLabel: string;
+  timestampLabel?: string;
 }): { fileName: string; exportedPages: WhiteboardPage[] } | null {
   const nonEmpty = params.pages.filter(isWhiteboardPageNonEmpty);
   if (nonEmpty.length === 0) return null;
 
   const captures: PdfCaptureItem[] = [];
-  const docNotesSummary: string[] = [];
 
   nonEmpty.forEach((pg, idx) => {
-    const rendered = renderWhiteboardPageToJpeg(pg, idx + 1, nonEmpty.length);
+    const rendered = renderWhiteboardPageToJpeg(pg);
     if (rendered) {
       captures.push({
         id: pg.id,
-        label: `Whiteboard Page ${idx + 1}`,
-        timestamp: params.timestampLabel,
-        note: pg.docText?.trim() ? pg.docText.trim().slice(0, 220) : undefined,
+        label: `Page ${idx + 1}`,
         jpegDataUrl: rendered.jpegDataUrl,
         width: rendered.width,
         height: rendered.height,
       });
-    }
-    if (pg.docText?.trim()) {
-      docNotesSummary.push(`# Page ${idx + 1}\n${pg.docText.trim()}`);
     }
   });
 
   if (captures.length === 0) return null;
 
   const fileName = downloadStudyPdf({
-    videoTitle: `${params.videoTitle} Whiteboard`,
+    videoTitle: `${params.videoTitle} - Notebook`,
     playlistName: params.playlistName,
-    timestampLabel: params.timestampLabel,
-    noteText: docNotesSummary.join('\n\n'),
+    noteText: '',
     captures,
   });
 

@@ -3,30 +3,20 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ArrowUpRight,
   Bold,
   Bookmark as BookmarkIcon,
   Calculator,
   Camera,
   Check,
   ChevronDown,
-  Circle,
   Copy,
   Crop,
-  Diamond,
   Edit3,
   Eraser,
   FileDown,
   Hand,
-  Hexagon,
   Italic,
   Layers,
-  MessageSquare,
-  Minus,
   Move,
   PaintBucket,
   Paintbrush,
@@ -35,14 +25,11 @@ import {
   Play,
   Redo2,
   Sliders,
-  Square,
   SquareDashed,
-  Star,
   StickyNote,
   Strikethrough,
   Timer,
   Trash2,
-  Triangle,
   Type,
   Underline,
   Undo2,
@@ -53,11 +40,15 @@ import {
   BoundingBox,
   BrushStyle,
   DEFAULT_TEXT_FORMAT,
+  ERASER_CURSOR_CSS,
   PAINT_COLORS_ROW1,
   PAINT_COLORS_ROW2,
+  PENCIL_CURSOR_CSS,
   PaintAction,
   PaintTool,
   ResizeCorner,
+  SHAPE_KINDS,
+  SHAPE_LABELS,
   ShapeFillMode,
   ShapeKind,
   TextAction,
@@ -67,12 +58,15 @@ import {
   evaluateMathExpression,
   getActionBounds,
   hitTestActions,
+  hitTestActionsInMarquee,
+  isOpenLineLikeShape,
   isShapeTool,
   makeActionId,
   resizeActionFromCorner,
   translateAction,
 } from '../lib/pauseCanvas';
 import { PdfCaptureItem } from '../lib/pdfExport';
+import { PaintShapeGlyph } from './PaintShapeGlyph';
 import { PdfQueueItem } from '../types/player';
 import { formatTime } from '../utils/format';
 
@@ -656,7 +650,7 @@ export function usePauseStudySession({
       if (autoCap) {
         out.push({
           timestamp: currentTime,
-          timestampLabel: autoCap.timestamp,
+          timestampLabel: autoCap.timestamp || formatTime(currentTime),
           label: autoCap.label,
           note: trimmedNote || undefined,
           jpegDataUrl: autoCap.jpegDataUrl,
@@ -823,6 +817,12 @@ export const PausePaintLayer: React.FC<{
   const emptyVideoResumeDownRef = useRef<{ x: number; y: number } | null>(null);
 
   const [hoveredCloneId, setHoveredCloneId] = useState<string | null>(null);
+  const [selectMarquee, setSelectMarquee] = useState<{
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  } | null>(null);
 
   const logicalW = 1920;
   const aspect = frameRect && frameRect.aspect > 0.2 ? frameRect.aspect : 16 / 9;
@@ -958,11 +958,18 @@ export const PausePaintLayer: React.FC<{
       return;
     }
 
-    // 2. DEFAULT UNSELECTED ARROW ('none'): click an annotation to select/move,
-    //    or click empty video screen (when nothing is selected) to seamlessly PLAY/RESUME in Fullscreen!
+    // 2. DEFAULT UNSELECTED ARROW ('none'): MS-Paint discipline — shapes stay locked against accidental dragging!
+    //    Only Arrow (-> / <->), Dashed Line, Pencil/Freehand strokes, or Text can be nudged directly when clicked right on their stroke,
+    //    and clicking empty video screen seamlessly RESUMES playback in Fullscreen!
     if (session.tool === 'none') {
       const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
-      if (hit) {
+      const isDirectlyMovableInIdle =
+        hit &&
+        (!isShapeTool(hit.kind) ||
+          hit.kind === 'arrow' ||
+          hit.kind === 'doubleArrow' ||
+          hit.kind === 'dashedLine');
+      if (hit && isDirectlyMovableInIdle) {
         beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
       } else if (session.selectedId) {
         session.setSelectedId(null);
@@ -972,13 +979,17 @@ export const PausePaintLayer: React.FC<{
       return;
     }
 
-    // 3. EXPLICIT SELECT TOOL ('select'): grab any element to select & move, or click empty canvas to deselect
+    // 3. EXPLICIT MS-PAINT SELECT TOOL ('select'): click any shape/text/stroke to select & move,
+    //    OR drag a dashed rectangular MS-Paint marquee on empty canvas to select items inside it!
     if (session.tool === 'select') {
       const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
       if (hit) {
         beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
       } else {
         session.setSelectedId(null);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        session.isDrawingRef.current = true;
+        setSelectMarquee({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
       }
       return;
     }
@@ -999,10 +1010,10 @@ export const PausePaintLayer: React.FC<{
       return;
     }
 
-    // 6. FILL BUCKET
+    // 6. FILL BUCKET (MS-Paint style: fills any closed shape on 1 click without popping selection clutter)
     if (session.tool === 'fill') {
       const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
-      if (hit && isShapeTool(hit.kind) && hit.kind !== 'line' && hit.kind !== 'arrow') {
+      if (hit && isShapeTool(hit.kind) && !isOpenLineLikeShape(hit.kind)) {
         session.commitActionsChange((prev) =>
           prev.map((a) =>
             a.id === hit.id && isShapeTool(a.kind)
@@ -1010,10 +1021,9 @@ export const PausePaintLayer: React.FC<{
               : a
           )
         );
-        session.setSelectedId(hit.id);
       } else {
         session.setShapeFillMode((m) => (m === 'solid' ? 'soft' : 'solid'));
-        session.onNotify('Shape fill active — click a shape or draw a filled shape');
+        session.onNotify('Shape fill active — click a closed shape or draw a filled shape');
       }
       return;
     }
@@ -1093,9 +1103,13 @@ export const PausePaintLayer: React.FC<{
       return;
     }
 
-    // Active drawing
+    // Active drawing or MS-Paint selection marquee
     if (session.isDrawingRef.current) {
       e.stopPropagation();
+      if (session.tool === 'select') {
+        setSelectMarquee((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
+        return;
+      }
       if (session.tool === 'crop') {
         session.setCropRect((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
         return;
@@ -1175,6 +1189,25 @@ export const PausePaintLayer: React.FC<{
     const down = session.pointerDownPosRef.current;
     const movedDist = down ? Math.hypot(pt.x - down.x, pt.y - down.y) : 99;
 
+    if (session.tool === 'select' && selectMarquee) {
+      const box = {
+        x: Math.min(selectMarquee.x1, selectMarquee.x2),
+        y: Math.min(selectMarquee.y1, selectMarquee.y2),
+        w: Math.abs(selectMarquee.x2 - selectMarquee.x1),
+        h: Math.abs(selectMarquee.y2 - selectMarquee.y1),
+      };
+      setSelectMarquee(null);
+      if (box.w >= 6 || box.h >= 6) {
+        const hit = hitTestActionsInMarquee(
+          session.actions,
+          box,
+          session.canvasRef.current?.getContext('2d')
+        );
+        session.setSelectedId(hit ? hit.id : null);
+      }
+      return;
+    }
+
     if (session.tool === 'crop') {
       if (session.cropRect && movedDist >= 16) {
         const cap = session.captureCompositeJpeg(session.cropRect, 'Area Crop Screenshot');
@@ -1195,9 +1228,9 @@ export const PausePaintLayer: React.FC<{
         return;
       }
       session.commitActionsChange((prev) => [...prev, finished]);
-      if (isShapeTool(finished.kind)) {
-        session.setSelectedId(finished.id);
-      }
+      // MS-Paint clean finish: do NOT pop up a cluttered selection toolbar over newly drawn closed shapes;
+      // use Select tool (or Spacebar Hand-Clone) anytime you want to move/resize shapes!
+      session.setSelectedId(null);
       session.setDraftAction(null);
     }
   };
@@ -1353,6 +1386,31 @@ export const PausePaintLayer: React.FC<{
       }
     : null;
 
+  const normalizedMarqueeStyle = selectMarquee
+    ? toPctBox(
+        Math.min(selectMarquee.x1, selectMarquee.x2),
+        Math.min(selectMarquee.y1, selectMarquee.y2),
+        Math.abs(selectMarquee.x2 - selectMarquee.x1),
+        Math.abs(selectMarquee.y2 - selectMarquee.y1)
+      )
+    : null;
+
+  const paintCursorStyle: string | undefined = session.spaceHandMode
+    ? 'grab'
+    : session.tool === 'pen'
+    ? PENCIL_CURSOR_CSS
+    : session.tool === 'eraser'
+    ? ERASER_CURSOR_CSS
+    : session.tool === 'text'
+    ? 'text'
+    : session.tool === 'select' ||
+      session.tool === 'highlighter' ||
+      session.tool === 'crop' ||
+      session.tool === 'eyedropper' ||
+      isShapeTool(session.tool)
+    ? 'crosshair'
+    : undefined;
+
   const canvasClass = [
     'pause-paint-canvas',
     `tool-${session.tool}`,
@@ -1388,6 +1446,7 @@ export const PausePaintLayer: React.FC<{
       <canvas
         ref={session.canvasRef}
         className={canvasClass}
+        style={paintCursorStyle ? { cursor: paintCursorStyle } : undefined}
         onPointerDown={handleCanvasPointerDown}
         onPointerMove={handleCanvasPointerMove}
         onPointerUp={handleCanvasPointerUp}
@@ -1416,6 +1475,10 @@ export const PausePaintLayer: React.FC<{
             {Math.round(normalizedCropPx.width)} × {Math.round(normalizedCropPx.height)}
           </span>
         </div>
+      )}
+
+      {normalizedMarqueeStyle && (
+        <div className="pause-marquee-box" style={normalizedMarqueeStyle} />
       )}
 
       {/* Spacebar Hand-Clone Highlight Preview */}
@@ -1712,22 +1775,17 @@ export const PausePaintLayer: React.FC<{
 //    - (Bookmarks, Filters/EQ, Timer, Save & PDF live cleanly in BOTTOM-CENTER!)
 // ============================================================================
 
-const SHAPE_GALLERY: { id: ShapeKind; label: string; icon: React.ComponentType<{ size?: number }> }[] = [
-  { id: 'line', label: 'Line', icon: Minus },
-  { id: 'arrow', label: 'Arrow', icon: ArrowUpRight },
-  { id: 'circle', label: 'Oval / Circle', icon: Circle },
-  { id: 'rect', label: 'Rectangle', icon: Square },
-  { id: 'roundRect', label: 'Rounded Rectangle', icon: Square },
-  { id: 'triangle', label: 'Triangle', icon: Triangle },
-  { id: 'rightTriangle', label: 'Right Triangle', icon: Triangle },
-  { id: 'diamond', label: 'Diamond', icon: Diamond },
-  { id: 'hexagon', label: 'Hexagon', icon: Hexagon },
-  { id: 'arrowRight', label: 'Right Arrow', icon: ArrowRight },
-  { id: 'arrowLeft', label: 'Left Arrow', icon: ArrowLeft },
-  { id: 'arrowUp', label: 'Up Arrow', icon: ArrowUp },
-  { id: 'arrowDown', label: 'Down Arrow', icon: ArrowDown },
-  { id: 'star', label: 'Star', icon: Star },
-  { id: 'callout', label: 'Callout Bubble', icon: MessageSquare },
+const QUICK_RIBBON_SHAPES: ShapeKind[] = [
+  'line',
+  'dashedLine',
+  'arrow',
+  'doubleArrow',
+  'circle',
+  'rect',
+  'roundRect',
+  'triangle',
+  'diamond',
+  'axes',
 ];
 
 export interface PauseTopStudioRibbonProps {
@@ -2043,25 +2101,22 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
 
           <div className="pause-ribbon-sep" />
 
-          {/* Shapes — always full 10-shape grid; never jumps or shrinks when Text opens! */}
+          {/* Shapes — 10-shape quick MS-Paint grid + All 24 Shapes dropdown; never jumps or shrinks! */}
           <div className="pause-ribbon-group pause-ribbon-pop-anchor">
             <div className="pause-ribbon-shapes-wrap">
               <div className="pause-ribbon-shapes-grid">
-                {SHAPE_GALLERY.slice(0, 10).map((sh) => {
-                  const Icon = sh.icon;
-                  return (
-                    <button
-                      key={sh.id}
-                      type="button"
-                      className={`pause-ribbon-shape-btn ${session.tool === sh.id ? 'active' : ''}`}
-                      onClick={() => session.setTool(sh.id)}
-                      title={sh.label}
-                      aria-label={sh.label}
-                    >
-                      <Icon size={13} />
-                    </button>
-                  );
-                })}
+                {QUICK_RIBBON_SHAPES.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`pause-ribbon-shape-btn ${session.tool === id ? 'active' : ''}`}
+                    onClick={() => session.setTool((t) => (t === id ? 'none' : id))}
+                    title={SHAPE_LABELS[id]}
+                    aria-label={SHAPE_LABELS[id]}
+                  >
+                    <PaintShapeGlyph kind={id} size={13} />
+                  </button>
+                ))}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                 <button
@@ -2071,7 +2126,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
                     setShowShapesMore((v) => !v);
                     setShowBrushesMenu(false);
                   }}
-                  title="All 15 Shapes"
+                  title={`All ${SHAPE_KINDS.length} Shapes`}
                   aria-label="More shapes"
                 >
                   <ChevronDown size={12} />
@@ -2092,27 +2147,24 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
             <span className="pause-ribbon-group-lbl">Shapes</span>
 
             {showShapesMore && (
-              <div className="pause-ribbon-dropdown" style={{ width: 224 }}>
-                <div className="pause-drop-title">All Shapes</div>
-                <div className="pause-drop-shapes-all">
-                  {SHAPE_GALLERY.map((sh) => {
-                    const Icon = sh.icon;
-                    return (
-                      <button
-                        key={sh.id}
-                        type="button"
-                        className={`pause-drop-opt ${session.tool === sh.id ? 'active' : ''}`}
-                        style={{ justifyContent: 'center', padding: '6px 0' }}
-                        onClick={() => {
-                          session.setTool(sh.id);
-                          setShowShapesMore(false);
-                        }}
-                        title={sh.label}
-                      >
-                        <Icon size={15} />
-                      </button>
-                    );
-                  })}
+              <div className="pause-ribbon-dropdown" style={{ width: 256 }}>
+                <div className="pause-drop-title">All {SHAPE_KINDS.length} Shapes</div>
+                <div className="pause-drop-shapes-all" style={{ gridTemplateColumns: 'repeat(6, 1fr)' }}>
+                  {SHAPE_KINDS.map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`pause-drop-opt ${session.tool === id ? 'active' : ''}`}
+                      style={{ justifyContent: 'center', padding: '6px 0' }}
+                      onClick={() => {
+                        session.setTool(id);
+                        setShowShapesMore(false);
+                      }}
+                      title={SHAPE_LABELS[id]}
+                    >
+                      <PaintShapeGlyph kind={id} size={15} />
+                    </button>
+                  ))}
                 </div>
                 <div className="pause-drop-title" style={{ marginTop: 8 }}>
                   Shape Fill
