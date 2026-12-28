@@ -10,6 +10,8 @@ interface CommandPaletteProps {
   onJumpToVideo: (playlistId: string, videoId: string, timestamp?: number) => void;
   onNavigate: (view: AppView) => void;
   onOpenImport: () => void;
+  canInstallPwa?: boolean;
+  onInstallPwa?: () => void;
   onSelectTheme: (theme: ThemeMode) => void;
   onSetSpeed: (rate: number) => void;
 }
@@ -30,6 +32,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onJumpToVideo,
   onNavigate,
   onOpenImport,
+  canInstallPwa,
+  onInstallPwa,
   onSelectTheme,
   onSetSpeed,
 }) => {
@@ -56,6 +60,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       { label: 'Set Playback Speed 2.0×', kw: 'speed 2 2x fast', run: () => { onSetSpeed(2.0); onClose(); } },
       { label: 'Reset Playback Speed 1.0×', kw: 'speed 1 normal reset', run: () => { onSetSpeed(1.0); onClose(); } },
       { label: 'Import Local Folder / YouTube', kw: 'import upload folder youtube', run: () => { onClose(); onOpenImport(); } },
+      ...(canInstallPwa && onInstallPwa
+        ? [{ label: 'Install Desktop App (PWA)', kw: 'install pwa download desktop app offline', run: () => { onClose(); onInstallPwa(); } }]
+        : []),
       { label: 'Go to My Playlists Hub', kw: 'home library playlists', run: () => { onNavigate('home'); onClose(); } },
       { label: 'See My Progress (Dashboard & Storage)', kw: 'analytics dashboard progress heatmap storage', run: () => { onNavigate('analytics'); onClose(); } },
       { label: 'Go to Video Planning Calendar', kw: 'planner planning schedule calendar', run: () => { onNavigate('planning'); onClose(); } },
@@ -124,6 +131,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onJumpToVideo,
     onNavigate,
     onOpenImport,
+    canInstallPwa,
+    onInstallPwa,
     onSelectTheme,
     onSetSpeed,
   ]);

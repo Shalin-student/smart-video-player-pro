@@ -13827,3 +13827,104 @@ button:active:not(:disabled),
 
 
 
+
+/* ==========================================================================
+   DESKTOP PWA INSTALL BUTTON & MODAL
+   ========================================================================== */
+.sp-btn-install-pwa {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 15px;
+  background: #ffffff;
+  color: #000000;
+  border: 3px solid #000000;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 4px 4px 0 #000000;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 140ms ease, box-shadow 140ms ease;
+}
+.sp-btn-install-pwa.ready {
+  background: #4ade80;
+  color: #000000;
+}
+.sp-btn-install-pwa:hover {
+  background: #ffe033;
+  transform: translate(-2px, -2px) scale(1.02);
+  box-shadow: 5px 5px 0 #000000;
+}
+[data-theme='obsidian'] .sp-btn-install-pwa,
+[data-theme='oled'] .sp-btn-install-pwa {
+  background: rgba(255, 255, 255, 0.07);
+  color: #e2e8f0;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(10px);
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+[data-theme='obsidian'] .sp-btn-install-pwa.ready,
+[data-theme='oled'] .sp-btn-install-pwa.ready {
+  background: linear-gradient(135deg, rgba(46, 103, 248, 0.9), rgba(23, 64, 194, 0.92));
+  border-color: rgba(147, 197, 253, 0.38);
+  color: #ffffff;
+}
+[data-theme='obsidian'] .sp-btn-install-pwa:hover,
+[data-theme='oled'] .sp-btn-install-pwa:hover {
+  background: rgba(46, 103, 248, 0.95);
+  border-color: rgba(147, 197, 253, 0.5);
+  color: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(46, 103, 248, 0.32);
+}
+[data-theme='alabaster'] .sp-btn-install-pwa {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid rgba(15, 23, 42, 0.15);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0.01em;
+}
+[data-theme='alabaster'] .sp-btn-install-pwa.ready {
+  background: #ecfdf5;
+  color: #065f46;
+  border-color: #6ee7b7;
+}
+[data-theme='alabaster'] .sp-btn-install-pwa:hover {
+  background: #eef2ff;
+  color: #1e40af;
+  border-color: #93c5fd;
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px rgba(30, 64, 175, 0.12);
+}
+.pwa-install-status-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  font-size: 13px;
+}
+.pwa-install-status-box.success {
+  border-color: rgba(34, 197, 94, 0.45);
+  background: rgba(34, 197, 94, 0.1);
+  color: var(--text-primary);
+}
+.pwa-install-steps {
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}

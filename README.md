@@ -94,7 +94,7 @@ Launch **Notebook Mode** right from the fullscreen controls to write structured 
 
 ## 7. Home Hub, Per-Playlist Analytics, Planner & Focus Timer
 
-- **Home Hub**: Live digital clock, daily study streak & goal progress bar, instant search + `Ctrl + K` Command Palette, playlist filters (`All`, `Local`, `In Progress`, `Notes`), custom playlist cover uploader (local image, URL, or studio gradient), **Customize Hub** modal, and an optional **Local Profile + 4–6 digit PIN Lock Screen**.
+- **Home Hub**: Live digital clock, daily study streak & goal progress bar, instant search + `Ctrl + K` Command Palette, playlist filters (`All`, `Local`, `In Progress`, `Notes`), **`INSTALL APP`** button for installing as a standalone Desktop PWA (also accessible from the `☰` Quick Menu and `Ctrl + K`), custom playlist cover uploader (local image, URL, or studio gradient), **Customize Hub** modal, and an optional **Local Profile + 4–6 digit PIN Lock Screen**.
 - **Per-Playlist & Global Analytics (`#analytics`)**: View stats across **All Playlists** or isolate any individual playlist. Includes adaptive **Monthly** and **365-Day Yearly** study heatmaps that track each playlist from its own **`START`** date (so courses added months later display accurate per-course progress and consistency), current/best streaks, **Course ETA Predictor**, and **Time Saved** from `>1×` playback.
 - **Study Planner (`#planning`)**: Calendar scheduler with bulk multi-lesson scheduling, status tracking (`Scheduled`, `In Progress`, `Completed`, `Missed`), and automatic completion sync when you finish lectures.
 - **Focus / Sleep Timer & Break Screen**: App-level wall-clock timer (keeps running even if the Studio Sidebar is closed) with presets + custom minute input and optional auto-pause at `0:00` that opens an animated full-screen break overlay (*Keep Break · Eat Food · Go to Walk* with Stay Paused, Resume, or `+15 min`).
@@ -106,6 +106,7 @@ Launch **Notebook Mode** right from the fullscreen controls to write structured 
 - **IndexedDB Primary + Compact Mirror**: Saves full library state in IndexedDB (`smart-video-player-pro-state`) with a lightweight `localStorage` fallback mirror and throttled **live playback progress** saves that persist resume timestamps without rewriting heavy playlists on every second.
 - **Versioned SHA-256 JSON Backup & Restore**: Export your entire workspace (playlists, progress, notes, bookmarks, whiteboard pages, settings, planner, daily stats) to a checksum-verified `.json` file. Restoring previews counts beforehand, saves an automatic safety copy, verifies integrity across reload, and supports **1-click Undo last restore**.
 - **Cross-Tab Protection & Undo Removed Lectures**: Detects simultaneous open tabs to prevent accidental overwrites (`TabNotice`), and shows an **Undo** bar after deleting lectures so accidental removals can be restored cleanly.
+- **Installable Desktop PWA & Offline App Shell**: Subpath-scoped Web App Manifest (`manifest.webmanifest` with `192×192`, `512×512`, and maskable PNG icons) + Service Worker (`sw.js`, network-first HTML + media byte-range bypass). Click **`INSTALL APP`** on the Home Hub (or **`☰` Quick Menu → `INSTALL DESKTOP APP`**, or **`Ctrl + K` → `Install Desktop App`**) to install Smart Video Player Pro as a standalone desktop window that launches from your Start Menu / Desktop and works offline for local folders, Paint Studio, Notebook Mode, and PDF exports. Automatically hides once running in standalone app mode.
 
 ---
 
@@ -184,8 +185,12 @@ smart-video-player-v2/
 ├── .github/workflows/deploy.yml       # Automated Node 24 GitHub Pages deployment
 ├── public/
 │   ├── cursors/                       # Custom pointer & theme cursor assets
-│   ├── logo.svg                       # App icon
-│   ├── manifest.webmanifest           # PWA manifest
+│   ├── apple-touch-icon.png           # 180×180 touch icon
+│   ├── icon-192.png                   # 192×192 PWA app icon
+│   ├── icon-512.png                   # 512×512 PWA app icon
+│   ├── icon-maskable-512.png          # 512×512 maskable PWA app icon
+│   ├── logo.svg                       # Vector app icon
+│   ├── manifest.webmanifest           # Subpath-safe Desktop PWA manifest
 │   └── sw.js                          # Service worker (network-first HTML + Range/media bypass)
 ├── src/
 │   ├── App.tsx                        # Root state, hash routing, IDB sync, backup, timer, modals
@@ -210,6 +215,7 @@ smart-video-player-v2/
 │   │   ├── PlaylistEditorModal.tsx    # Cover image uploader, gradients & playlist metadata editor
 │   │   ├── LocalLoginScreen.tsx       # Optional local profile & PIN lock screen
 │   │   ├── CommandPalette.tsx         # Ctrl+K global command & search modal
+│   │   ├── PwaInstallModal.tsx        # Desktop PWA install dialog & browser fallback guide
 │   │   ├── DocsAndShortcutsView.tsx   # In-app shortcuts reference & guide
 │   │   ├── TabNotice.tsx              # Multi-tab write protection banner
 │   │   ├── UndoBar.tsx                # Undo Removed Lectures recovery toast
@@ -236,12 +242,13 @@ smart-video-player-v2/
 │   │   ├── waveform.ts                # OOM-guarded 128-peak audio waveform extractor
 │   │   ├── youtubeBridge.ts           # YouTube IFrame Player API bridge
 │   │   ├── mediaSession.ts            # OS hardware media key integration
+│   │   ├── pwaInstall.ts              # Early beforeinstallprompt capture & standalone hook
 │   │   └── miniPlayer.ts              # 4-corner magnetic snapping & reorder helpers
 │   ├── utils/
 │   │   ├── format.ts                  # Time/bytes formatting, URL normalizer, image compression
 │   │   └── subtitles.ts               # SRT/VTT parser, karaoke stripper & Markdown export
 │   ├── styles/theme.css               # Design tokens, 4 themes, Paint ribbon, Notebook & layout CSS
-│   └── __tests__/                     # 19 Vitest unit test suites (115 tests)
+│   └── __tests__/                     # 20 Vitest unit test suites (118 tests)
 └── package.json
 ```
 
@@ -258,7 +265,7 @@ npm install
 # Start local dev server (http://localhost:5199)
 npm run dev
 
-# Run all 19 Vitest unit test suites (115 tests)
+# Run all 20 Vitest unit test suites (118 tests)
 npm test
 
 # Type-check & build production bundle

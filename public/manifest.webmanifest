@@ -1,16 +1,38 @@
 {
+  "id": "./",
   "name": "Smart Video Player Pro",
   "short_name": "SmartPlayer Pro",
-  "description": "100% local, privacy-first video learning studio with Audio Waveform Seekbar, 5-band EQ, Silence Skipper, Visual Bookmarks, SM-2 Flashcards & Analytics.",
-  "start_url": "/",
+  "description": "Desktop-first, privacy-focused web video learning studio with direct local folder playback, Smart Adaptive speech pace, 5-band EQ, Fullscreen Pause Paint Studio, Notebook Mode, and offline PDF export.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#0b0c10",
-  "theme_color": "#6366f1",
+  "background_color": "#4452ff",
+  "theme_color": "#4452ff",
+  "categories": ["education", "productivity", "utilities"],
   "icons": [
     {
-      "src": "/logo.svg",
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "./logo.svg",
       "sizes": "any",
-      "type": "image/svg+xml"
+      "type": "image/svg+xml",
+      "purpose": "any"
     }
   ]
 }

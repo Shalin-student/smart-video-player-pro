@@ -1,5 +1,12 @@
-const CACHE_NAME = 'smart-video-player-pro-v4';
-const PRECACHE_URLS = ['./logo.svg', './manifest.webmanifest'];
+const CACHE_NAME = 'smart-video-player-pro-v5';
+const PRECACHE_URLS = [
+  './',
+  './index.html',
+  './logo.svg',
+  './icon-192.png',
+  './icon-512.png',
+  './manifest.webmanifest',
+];
 const VIDEO_EXT_RE = /\.(mp4|webm|mkv|mov|ogv|ogg|m4v|avi)$/i;
 
 self.addEventListener('install', (event) => {
@@ -45,7 +52,13 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(async () => {
+          const exact = await caches.match(req);
+          if (exact) return exact;
+          const index = await caches.match('./index.html');
+          if (index) return index;
+          return caches.match('./');
+        })
     );
     return;
   }

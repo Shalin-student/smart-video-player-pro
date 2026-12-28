@@ -145,6 +145,8 @@ import {
 } from './lib/removedLectures';
 import { BackupRestorePanel } from './components/BackupRestorePanel';
 import { ReconnectDialog, ReconnectResult } from './components/ReconnectDialog';
+import { PwaInstallModal } from './components/PwaInstallModal';
+import { usePwaInstall } from './lib/pwaInstall';
 
 export interface RestoreNoticeInfo {
   status: 'verified' | 'rolled-back' | 'unverified';
@@ -158,11 +160,6 @@ export interface RestoreNoticeInfo {
 export type CommitReplacementResult =
   | { ok: true }
   | { ok: false; reason: 'other-tab' | 'stale' | 'storage-full' | 'failed'; message: string };
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
 
 const CONFETTI_PIECES = [
   { dx: '-95px', dy: '75px', rot: '160deg', color: '#ffe033' },
@@ -266,7 +263,8 @@ export function App() {
   const [showSignInScreen, setShowSignInScreen] = useState<boolean>(() =>
     Boolean(state.settings.profile.pinEnabled && state.settings.profile.pinCode)
   );
-  const [installPromptEvent, setInstallPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
+  const { canPrompt: pwaCanPrompt, isInstalled: pwaInstalled, triggerInstall: triggerPwaInstallPrompt } = usePwaInstall();
+  const [showPwaInstallModal, setShowPwaInstallModal] = useState(false);
   const [, setLiveTime] = useState(0);
   const [livePlaying, setLivePlaying] = useState(false);
   const [miniActive, setMiniActive] = useState(false);
@@ -649,19 +647,28 @@ export function App() {
   }, [miniPos]);
 
   // Capture PWA Install Prompt
-  useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setInstallPromptEvent(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
-  }, []);
-
   const triggerConfetti = useCallback(() => {
     setConfettiKey(Date.now());
     window.setTimeout(() => setConfettiKey(null), 950);
   }, []);
+
+  const handleInstallPwaClick = useCallback(async () => {
+    if (pwaInstalled) {
+      notify('Smart Video Player Pro is already installed as an app.', 'info');
+      return;
+    }
+    if (pwaCanPrompt) {
+      const outcome = await triggerPwaInstallPrompt();
+      if (outcome === 'accepted') {
+        triggerConfetti();
+        notify('App installed! Launch Smart Video Player Pro from your desktop anytime.', 'success');
+      } else if (outcome === 'unavailable') {
+        setShowPwaInstallModal(true);
+      }
+      return;
+    }
+    setShowPwaInstallModal(true);
+  }, [pwaInstalled, pwaCanPrompt, triggerPwaInstallPrompt, notify, triggerConfetti]);
 
   const playerControllerRef = useRef<VideoPlayerController | null>(null);
   const pendingSeekRef = useRef<number | null>(null);
@@ -2386,6 +2393,7 @@ export function App() {
       customizeModalTab !== null ||
       editingPlaylistId !== null ||
       showSignInScreen ||
+      showPwaInstallModal ||
       backupDialogOpen ||
       reconnectResult !== null ||
       tabNotice !== null ||
@@ -2676,6 +2684,9 @@ export function App() {
             }}
             onOpenQuickMenu={() => setShowQuickMenu(true)}
             onOpenCommandPalette={() => setShowCommandPalette(true)}
+            canInstallPwa={!pwaInstalled}
+            pwaPromptReady={pwaCanPrompt}
+            onInstallPwa={() => void handleInstallPwaClick()}
             onNavigate={navigateView}
           />
         </main>
@@ -2846,13 +2857,12 @@ export function App() {
               >
                 <Calendar size={16} /> VIDEO PLANNING
               </button>
-              {installPromptEvent && (
+              {!pwaInstalled && (
                 <button
                   className="sp-quick-btn mint"
-                  onClick={async () => {
-                    await installPromptEvent.prompt();
-                    setInstallPromptEvent(null);
+                  onClick={() => {
                     setShowQuickMenu(false);
+                    void handleInstallPwaClick();
                   }}
                 >
                   <Download size={16} /> INSTALL DESKTOP APP
@@ -2958,6 +2968,8 @@ export function App() {
           onJumpToVideo={(plId, vidId, ts) => selectVideo(plId, vidId, ts)}
           onNavigate={navigateView}
           onOpenImport={() => setImportTarget(view === 'player' && activePlaylist ? activePlaylist.id : 'new')}
+          canInstallPwa={!pwaInstalled}
+          onInstallPwa={() => void handleInstallPwaClick()}
           onSelectTheme={handleSelectTheme}
           onSetSpeed={(rate) => {
             updateSettings((prev) => ({
@@ -2969,6 +2981,18 @@ export function App() {
             }));
             notify(`Playback speed set to ${rate}×`, 'info');
           }}
+        />
+      )}
+
+      {showPwaInstallModal && (
+        <PwaInstallModal
+          canPrompt={pwaCanPrompt}
+          isInstalled={pwaInstalled}
+          onTriggerNativeInstall={() => {
+            setShowPwaInstallModal(false);
+            void handleInstallPwaClick();
+          }}
+          onClose={() => setShowPwaInstallModal(false)}
         />
       )}
 
