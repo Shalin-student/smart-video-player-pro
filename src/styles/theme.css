@@ -10643,17 +10643,18 @@ button.sp-search-cmd-left:hover {
   gap: 2px;
 }
 .pause-ribbon-history.is-vertical .pause-history-vbtn {
-  width: 26px;
-  height: 14px;
-  border-radius: 4px;
+  width: 40px;
+  height: 15px;
+  border-radius: 5px;
 }
 .pause-ribbon-history.is-vertical-2 {
   flex-direction: column;
   gap: 3px;
 }
 .pause-ribbon-history.is-vertical-2 .pause-ribbon-tool-btn {
-  width: 26px;
-  height: 20px;
+  width: 40px;
+  height: 21px;
+  border-radius: 6px;
 }
 
 /* Prevent Pause Top Ribbon from dropping studio buttons / green checkmark onto a 2nd line when Split Studio Sidebar is closed! */

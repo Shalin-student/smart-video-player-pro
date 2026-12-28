@@ -2311,7 +2311,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   title="Undo (Ctrl+Z)"
                   aria-label="Undo"
                 >
-                  <Undo2 size={13} />
+                  <Undo2 size={14} />
                 </button>
                 <button
                   type="button"
@@ -2321,7 +2321,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   title="Redo (Ctrl+Y)"
                   aria-label="Redo"
                 >
-                  <Redo2 size={13} />
+                  <Redo2 size={14} />
                 </button>
               </div>
               <span className="pause-ribbon-group-lbl">History</span>

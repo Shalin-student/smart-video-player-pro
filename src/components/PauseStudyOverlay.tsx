@@ -2373,7 +2373,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
                 title="Undo (Ctrl+Z)"
                 aria-label="Undo"
               >
-                <Undo2 size={11} />
+                <Undo2 size={12} />
               </button>
               <button
                 type="button"
@@ -2383,7 +2383,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
                 title="Redo (Ctrl+Y)"
                 aria-label="Redo"
               >
-                <Redo2 size={11} />
+                <Redo2 size={12} />
               </button>
               <button
                 type="button"
@@ -2393,7 +2393,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
                 title="Clear All"
                 aria-label="Clear Paint"
               >
-                <Trash2 size={11} />
+                <Trash2 size={12} />
               </button>
             </div>
             <span className="pause-ribbon-group-lbl">History</span>
