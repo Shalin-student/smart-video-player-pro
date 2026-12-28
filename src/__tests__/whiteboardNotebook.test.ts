@@ -3,12 +3,17 @@ import { createBlankWhiteboardPage, isWhiteboardPageNonEmpty } from '../lib/whit
 import { createDefaultState } from '../lib/storage';
 import { createBackupFile, parseBackupText } from '../lib/backup';
 import {
+  ALL_RESIZE_HANDLES,
   PENCIL_CURSOR_CSS,
   SHAPE_KINDS,
   PaintAction,
+  cloneActionsGroup,
+  getGroupBounds,
   hitTestActions,
   hitTestActionsInMarquee,
+  hitTestAllActionsInMarquee,
   isOpenLineLikeShape,
+  resizeActionFromHandle,
 } from '../lib/pauseCanvas';
 
 describe('Fullscreen Whiteboard Notebook Pages, 24 MS-Paint Shapes & Backup Persistence', () => {
@@ -56,8 +61,35 @@ describe('Fullscreen Whiteboard Notebook Pages, 24 MS-Paint Shapes & Backup Pers
     expect(hitTestActions([diagArrow], 500, 100)).toBeNull();
     expect(hitTestActions([diagArrow], 300, 302)?.id).toBe('arr-1');
 
-    // MS-Paint rectangular marquee selects intersecting actions cleanly
+    // MS-Paint rectangular marquee selects ALL intersecting actions & supports 8-handle group scaling!
+    expect(ALL_RESIZE_HANDLES).toEqual(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
     expect(hitTestActionsInMarquee([hollowBox], { x: 80, y: 80, w: 50, h: 50 })?.id).toBe('box-1');
+    const multiHits = hitTestAllActionsInMarquee([hollowBox, diagArrow], { x: 40, y: 40, w: 560, h: 540 });
+    expect(multiHits.map((m) => m.id)).toEqual(['box-1', 'arr-1']);
+
+    const groupBounds = getGroupBounds([hollowBox, diagArrow], ['box-1', 'arr-1']);
+    expect(groupBounds).not.toBeNull();
+    if (groupBounds) {
+      // East handle stretches X only, keeping Y untouched!
+      const stretchedE = resizeActionFromHandle(hollowBox, groupBounds, 'e', 100, 80);
+      if (stretchedE.kind === 'rect') {
+        expect(stretchedE.x2).toBeGreaterThan(hollowBox.x2);
+        expect(stretchedE.y1).toBe(hollowBox.y1);
+        expect(stretchedE.y2).toBe(hollowBox.y2);
+      }
+      // South handle stretches Y only, keeping X untouched!
+      const stretchedS = resizeActionFromHandle(hollowBox, groupBounds, 's', 100, 80);
+      if (stretchedS.kind === 'rect') {
+        expect(stretchedS.y2).toBeGreaterThan(hollowBox.y2);
+        expect(stretchedS.x1).toBe(hollowBox.x1);
+        expect(stretchedS.x2).toBe(hollowBox.x2);
+      }
+    }
+
+    const cloned = cloneActionsGroup([hollowBox, diagArrow], 20, 30);
+    expect(cloned).toHaveLength(2);
+    expect(cloned[0].id).not.toBe('box-1');
+    expect(cloned[1].id).not.toBe('arr-1');
   });
 
   it('detects empty vs written/drawn whiteboard pages accurately', () => {

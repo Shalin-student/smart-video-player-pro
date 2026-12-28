@@ -2353,10 +2353,50 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             pauseSession.redo();
             return;
           }
+          if (lower === 'a') {
+            e.preventDefault();
+            pauseSession.selectAllActions();
+            return;
+          }
+          if (lower === 'c' && pauseSession.selectedIds.length > 0) {
+            e.preventDefault();
+            pauseSession.copySelectedActions();
+            return;
+          }
+          if (lower === 'x' && pauseSession.selectedIds.length > 0) {
+            e.preventDefault();
+            pauseSession.cutSelectedActions();
+            return;
+          }
+          if (lower === 'v') {
+            e.preventDefault();
+            pauseSession.pasteClipboardActions();
+            return;
+          }
+          if (lower === 'd' && pauseSession.selectedIds.length > 0) {
+            e.preventDefault();
+            pauseSession.duplicateSelectedAction();
+            return;
+          }
         }
-        if ((e.key === 'Delete' || e.key === 'Backspace') && pauseSession.selectedId) {
+        if ((e.key === 'Delete' || e.key === 'Backspace') && pauseSession.selectedIds.length > 0) {
           e.preventDefault();
           pauseSession.deleteSelectedAction();
+          return;
+        }
+        if (
+          pauseSession.selectedIds.length > 0 &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.altKey &&
+          ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+        ) {
+          e.preventDefault();
+          const step = e.shiftKey ? 16 : 4;
+          if (e.key === 'ArrowUp') pauseSession.nudgeSelectedActions(0, -step);
+          else if (e.key === 'ArrowDown') pauseSession.nudgeSelectedActions(0, step);
+          else if (e.key === 'ArrowLeft') pauseSession.nudgeSelectedActions(-step, 0);
+          else if (e.key === 'ArrowRight') pauseSession.nudgeSelectedActions(step, 0);
           return;
         }
         if (e.key === 'Escape') {
@@ -2365,9 +2405,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             pauseSession.setEditingText(null);
             return;
           }
-          if (pauseSession.selectedId) {
+          if (pauseSession.selectedIds.length > 0) {
             e.preventDefault();
-            pauseSession.setSelectedId(null);
+            pauseSession.setSelectedIds([]);
             return;
           }
           if (pauseSession.tool !== 'none') {

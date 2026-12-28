@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { WhiteboardPage, WhiteboardPaperStyle } from '../types/player';
 import {
+  ALL_RESIZE_HANDLES,
   BoundingBox,
   BrushStyle,
   DEFAULT_TEXT_FORMAT,
@@ -44,23 +45,24 @@ import {
   PENCIL_CURSOR_CSS,
   PaintAction,
   PaintTool,
-  ResizeCorner,
+  ResizeHandle,
   SHAPE_KINDS,
   SHAPE_LABELS,
   ShapeFillMode,
   ShapeKind,
   TextAction,
   TextFormatting,
-  cloneAction,
+  cloneActionsGroup,
   drawActionOnContext,
   evaluateMathExpression,
   getActionBounds,
+  getGroupBounds,
   hitTestActions,
-  hitTestActionsInMarquee,
+  hitTestAllActionsInMarquee,
   isOpenLineLikeShape,
   isShapeTool,
   makeActionId,
-  resizeActionFromCorner,
+  resizeActionFromHandle,
   translateAction,
 } from '../lib/pauseCanvas';
 import {
@@ -161,14 +163,15 @@ interface SinglePageCanvasProps {
   color: string;
   brushSize: number;
   textFormat: TextFormatting;
-  selectedId: string | null;
+  selectedIds: string[];
   liveCaret: LiveNotebookCaret | null;
   onSetLiveCaret: React.Dispatch<React.SetStateAction<LiveNotebookCaret | null>>;
   onCommitAndMoveCaret: (targetPageId: string, x: number, y: number, existingText?: TextAction) => void;
   onCommitLiveCaret: (advanceToNextLine: boolean) => void;
   onActivateSpaceHandFromEmptyCaret: () => void;
-  onSelectId: (id: string | null) => void;
+  onSelectIds: React.Dispatch<React.SetStateAction<string[]>>;
   onFocusPage: (index: number) => void;
+  onPushUndoSnapshot: (pageId: string, prevActions: PaintAction[]) => void;
   onUpdatePage: (pageId: string, updater: (prev: WhiteboardPage) => WhiteboardPage, recordUndo?: boolean) => void;
   onClearPage: (pageId: string) => void;
   onDeletePage: (pageId: string) => void;
@@ -187,14 +190,15 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
   color,
   brushSize,
   textFormat,
-  selectedId,
+  selectedIds,
   liveCaret,
   onSetLiveCaret,
   onCommitAndMoveCaret,
   onCommitLiveCaret,
   onActivateSpaceHandFromEmptyCaret,
-  onSelectId,
+  onSelectIds,
   onFocusPage,
+  onPushUndoSnapshot,
   onUpdatePage,
   onClearPage,
   onDeletePage,
@@ -213,15 +217,15 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     x2: number;
     y2: number;
   } | null>(null);
+  const selectMarqueeRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
 
   const drawingRef = useRef(false);
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const dragStateRef = useRef<{
     mode: 'move' | 'resize' | 'clone';
-    corner?: ResizeCorner;
-    actionId: string;
+    handle?: ResizeHandle;
+    origActionsById: Map<string, PaintAction>;
     startPt: { x: number; y: number };
-    origAction: PaintAction;
     origBounds: BoundingBox;
     snapshotActions: PaintAction[];
     moved: boolean;
@@ -297,64 +301,74 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     ...(typeof h === 'number' ? { height: `${(h / WHITEBOARD_LOGICAL_H) * 100}%` } : {}),
   });
 
-  const selectedAction = useMemo(
-    () => (selectedId ? page.actions.find((a) => a.id === selectedId) ?? null : null),
-    [page.actions, selectedId]
-  );
+  const pageSelectedActions = useMemo(() => {
+    if (selectedIds.length === 0) return [];
+    const idSet = new Set(selectedIds);
+    return page.actions.filter((a) => idSet.has(a.id));
+  }, [page.actions, selectedIds]);
+
+  const singleSelectedAction = pageSelectedActions.length === 1 ? pageSelectedActions[0] : null;
 
   const selectedBounds = useMemo(() => {
-    if (!selectedAction) return null;
-    if (isCaretOnThisPage && liveCaret?.actionId === selectedAction.id) return null;
-    return getActionBounds(selectedAction, canvasRef.current?.getContext('2d'));
-  }, [selectedAction, isCaretOnThisPage, liveCaret?.actionId, page.actions]);
+    if (pageSelectedActions.length === 0) return null;
+    const activeIds =
+      isCaretOnThisPage && liveCaret?.actionId
+        ? pageSelectedActions.filter((a) => a.id !== liveCaret.actionId).map((a) => a.id)
+        : pageSelectedActions.map((a) => a.id);
+    if (activeIds.length === 0) return null;
+    return getGroupBounds(page.actions, activeIds, canvasRef.current?.getContext('2d'));
+  }, [pageSelectedActions, isCaretOnThisPage, liveCaret?.actionId, page.actions]);
 
   const hoveredCloneBounds = useMemo(() => {
-    if (!spaceHandMode || !hoveredCloneId || hoveredCloneId === selectedId) return null;
+    if (!spaceHandMode || !hoveredCloneId || selectedIds.includes(hoveredCloneId)) return null;
     const act = page.actions.find((a) => a.id === hoveredCloneId);
     if (!act) return null;
     return getActionBounds(act, canvasRef.current?.getContext('2d'));
-  }, [spaceHandMode, hoveredCloneId, selectedId, page.actions]);
+  }, [spaceHandMode, hoveredCloneId, selectedIds, page.actions]);
 
   const beginObjectDrag = (
-    target: PaintAction,
+    targets: PaintAction[],
     pt: { x: number; y: number },
     mode: 'move' | 'clone',
     captureEl?: HTMLElement | null,
     pointerId?: number
   ) => {
+    if (targets.length === 0) return;
     const snapshotActions = page.actions;
     const ctx = canvasRef.current?.getContext('2d');
 
     if (mode === 'clone') {
-      const copy = cloneAction(target, 0, 0);
-      const origBounds = getActionBounds(copy, ctx);
+      const copies = cloneActionsGroup(targets, 0, 0);
+      const copyIds = copies.map((c) => c.id);
+      const origBounds =
+        getGroupBounds([...page.actions, ...copies], copyIds, ctx) ?? getActionBounds(copies[0], ctx);
       onUpdatePage(
         page.id,
         (prev) => ({
           ...prev,
-          actions: [...prev.actions, copy],
+          actions: [...prev.actions, ...copies],
           updatedAt: new Date().toISOString(),
         }),
         false
       );
-      onSelectId(copy.id);
+      onSelectIds(copyIds);
       dragStateRef.current = {
         mode: 'clone',
-        actionId: copy.id,
+        origActionsById: new Map(copies.map((c) => [c.id, c])),
         startPt: pt,
-        origAction: copy,
         origBounds,
         snapshotActions,
         moved: false,
       };
     } else {
-      const origBounds = getActionBounds(target, ctx);
-      onSelectId(target.id);
+      const targetIds = targets.map((t) => t.id);
+      const origBounds =
+        getGroupBounds(page.actions, targetIds, ctx) ?? getActionBounds(targets[0], ctx);
+      onSelectIds(targetIds);
       dragStateRef.current = {
         mode: 'move',
-        actionId: target.id,
+        origActionsById: new Map(targets.map((t) => [t.id, t])),
         startPt: pt,
-        origAction: target,
         origBounds,
         snapshotActions,
         moved: false,
@@ -382,7 +396,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     if (spaceHandMode) {
       const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
       if (hit) {
-        beginObjectDrag(hit, pt, 'clone', e.currentTarget, e.pointerId);
+        beginObjectDrag([hit], pt, 'clone', e.currentTarget, e.pointerId);
       }
       return;
     }
@@ -390,7 +404,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     // 2. INBUILT CLICK-ANYWHERE BLINKING TEXT CURSOR ('none' — default Notebook mode!)
     if (tool === 'none') {
       e.preventDefault();
-      onSelectId(null);
+      onSelectIds([]);
       const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
       if (hit && hit.kind === 'text') {
         onCommitAndMoveCaret(page.id, hit.x, hit.y, hit);
@@ -405,17 +419,29 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       return;
     }
 
-    // 3. EXPLICIT MS-PAINT SELECT TOOL ('select'): select/move any item OR drag dashed selection marquee!
+    // 3. AUTHENTIC MS-PAINT SELECT TOOL ('select'):
+    //    Drag ANYWHERE outside an active selection to draw a dashed rectangular MS-Paint box
+    //    selecting ALL shapes, strokes & text inside it — OR click any item (Shift+Click toggles multi-select)!
     if (tool === 'select') {
-      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
-      if (hit) {
-        beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
-      } else {
-        onSelectId(null);
-        e.currentTarget.setPointerCapture(e.pointerId);
-        drawingRef.current = true;
-        setSelectMarquee({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+      if (e.shiftKey) {
+        const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+        if (hit) {
+          onSelectIds((prev) =>
+            prev.includes(hit.id) ? prev.filter((id) => id !== hit.id) : [...prev, hit.id]
+          );
+          return;
+        }
       }
+      onSelectIds([]);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore synthetic/unsupported pointer ids
+      }
+      drawingRef.current = true;
+      const box = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      selectMarqueeRef.current = box;
+      setSelectMarquee(box);
       return;
     }
 
@@ -455,14 +481,20 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
           }),
           true
         );
-        if (selectedId === hit.id) onSelectId(null);
+        if (selectedIds.includes(hit.id)) {
+          onSelectIds((prev) => prev.filter((id) => id !== hit.id));
+        }
         return;
       }
     }
 
     // 6. FREEHAND PENCIL / HIGHLIGHTER / ERASER OR ANY OF THE 24 SHAPES
-    onSelectId(null);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    onSelectIds([]);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
     drawingRef.current = true;
 
     if (tool === 'pen' || tool === 'highlighter' || tool === 'eraser') {
@@ -498,15 +530,17 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       const dx = pt.x - drag.startPt.x;
       const dy = pt.y - drag.startPt.y;
       if (Math.hypot(dx, dy) >= 2) drag.moved = true;
-      const updated =
-        drag.mode === 'resize' && drag.corner
-          ? resizeActionFromCorner(drag.origAction, drag.origBounds, drag.corner, dx, dy)
-          : translateAction(drag.origAction, dx, dy);
       onUpdatePage(
         page.id,
         (prev) => ({
           ...prev,
-          actions: prev.actions.map((a) => (a.id === drag.actionId ? updated : a)),
+          actions: prev.actions.map((a) => {
+            const orig = drag.origActionsById.get(a.id);
+            if (!orig) return a;
+            return drag.mode === 'resize' && drag.handle
+              ? resizeActionFromHandle(orig, drag.origBounds, drag.handle, dx, dy)
+              : translateAction(orig, dx, dy);
+          }),
           updatedAt: new Date().toISOString(),
         }),
         false
@@ -516,7 +550,12 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
 
     if (drawingRef.current) {
       if (tool === 'select') {
-        setSelectMarquee((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
+        const cur = selectMarqueeRef.current;
+        if (cur) {
+          const next = { ...cur, x2: pt.x, y2: pt.y };
+          selectMarqueeRef.current = next;
+          setSelectMarquee(next);
+        }
         return;
       }
       if (!draftAction) return;
@@ -546,23 +585,23 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     if (!drag) return;
     if (drag.mode === 'clone') {
       if (!drag.moved) {
-        const stamped = translateAction(drag.origAction, 26, 26);
         onUpdatePage(
           page.id,
           (prev) => ({
             ...prev,
-            actions: prev.actions.map((a) => (a.id === drag.actionId ? stamped : a)),
+            actions: prev.actions.map((a) => {
+              const orig = drag.origActionsById.get(a.id);
+              return orig ? translateAction(orig, 26, 26) : a;
+            }),
             updatedAt: new Date().toISOString(),
           }),
-          true
+          false
         );
-      } else {
-        // Record undo from before clone began
-        onUpdatePage(page.id, (prev) => ({ ...prev }), true);
       }
-      onNotify('Copied element — keep holding Space to grab more copies!', 'info');
+      onPushUndoSnapshot(page.id, drag.snapshotActions);
+      onNotify('Copied selection — keep holding Space to grab more copies!', 'info');
     } else if (drag.moved) {
-      onUpdatePage(page.id, (prev) => ({ ...prev }), true);
+      onPushUndoSnapshot(page.id, drag.snapshotActions);
     }
   };
 
@@ -589,17 +628,25 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     const down = pointerDownPosRef.current;
     const movedDist = down ? Math.hypot(pt.x - down.x, pt.y - down.y) : 99;
 
-    if (tool === 'select' && selectMarquee) {
+    if (tool === 'select' && selectMarqueeRef.current) {
+      const m = selectMarqueeRef.current;
+      selectMarqueeRef.current = null;
       const box = {
-        x: Math.min(selectMarquee.x1, selectMarquee.x2),
-        y: Math.min(selectMarquee.y1, selectMarquee.y2),
-        w: Math.abs(selectMarquee.x2 - selectMarquee.x1),
-        h: Math.abs(selectMarquee.y2 - selectMarquee.y1),
+        x: Math.min(m.x1, m.x2),
+        y: Math.min(m.y1, m.y2),
+        w: Math.abs(m.x2 - m.x1),
+        h: Math.abs(m.y2 - m.y1),
       };
       setSelectMarquee(null);
+      const ctx = canvasRef.current?.getContext('2d');
       if (box.w >= 6 || box.h >= 6) {
-        const hit = hitTestActionsInMarquee(page.actions, box, canvasRef.current?.getContext('2d'));
-        onSelectId(hit ? hit.id : null);
+        // Authentic MS-Paint rectangular marquee selects ALL items inside the box!
+        const hits = hitTestAllActionsInMarquee(page.actions, box, ctx);
+        onSelectIds(hits.map((h) => h.id));
+      } else {
+        // Clean single click selects the item under cursor!
+        const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+        onSelectIds(hit ? [hit.id] : []);
       }
       return;
     }
@@ -620,7 +667,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       true
     );
     // Authentic MS-Paint clean draw: do NOT leave selection clutter on newly drawn shapes!
-    onSelectId(null);
+    onSelectIds([]);
   };
 
   const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -631,47 +678,50 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     }
   };
 
-  // Interactive 4-Corner Resize & Move on MS-Paint Selection Frame
+  // Interactive 8-Handle Resize (NW/N/NE/E/SE/S/SW/W) & Group Move on MS-Paint Selection Frame!
   const startSelectionBoxDrag = (
     e: React.PointerEvent<HTMLElement>,
     mode: 'move' | 'resize',
-    corner?: ResizeCorner
+    handle?: ResizeHandle
   ) => {
-    if (!selectedAction) return;
+    if (pageSelectedActions.length === 0) return;
     e.stopPropagation();
     e.preventDefault();
     const pt = toLogicalPoint(e.clientX, e.clientY);
     const effectiveMode = mode === 'move' && spaceHandMode ? 'clone' : mode;
     const ctx = canvasRef.current?.getContext('2d');
+    const snapshotActions = page.actions;
 
     if (effectiveMode === 'clone') {
-      const copy = cloneAction(selectedAction, 0, 0);
-      const origBounds = getActionBounds(copy, ctx);
+      const copies = cloneActionsGroup(pageSelectedActions, 0, 0);
+      const copyIds = copies.map((c) => c.id);
+      const origBounds =
+        getGroupBounds([...page.actions, ...copies], copyIds, ctx) ?? getActionBounds(copies[0], ctx);
       onUpdatePage(
         page.id,
-        (prev) => ({ ...prev, actions: [...prev.actions, copy], updatedAt: new Date().toISOString() }),
+        (prev) => ({ ...prev, actions: [...prev.actions, ...copies], updatedAt: new Date().toISOString() }),
         false
       );
-      onSelectId(copy.id);
+      onSelectIds(copyIds);
       dragStateRef.current = {
         mode: 'clone',
-        actionId: copy.id,
+        origActionsById: new Map(copies.map((c) => [c.id, c])),
         startPt: pt,
-        origAction: copy,
         origBounds,
-        snapshotActions: page.actions,
+        snapshotActions,
         moved: false,
       };
     } else {
-      const origBounds = getActionBounds(selectedAction, ctx);
+      const targetIds = pageSelectedActions.map((t) => t.id);
+      const origBounds =
+        getGroupBounds(page.actions, targetIds, ctx) ?? getActionBounds(pageSelectedActions[0], ctx);
       dragStateRef.current = {
         mode,
-        corner,
-        actionId: selectedAction.id,
+        handle,
+        origActionsById: new Map(pageSelectedActions.map((t) => [t.id, t])),
         startPt: pt,
-        origAction: selectedAction,
         origBounds,
-        snapshotActions: page.actions,
+        snapshotActions,
         moved: false,
       };
     }
@@ -683,15 +733,17 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       const dx = cur.x - drag.startPt.x;
       const dy = cur.y - drag.startPt.y;
       if (Math.hypot(dx, dy) >= 2) drag.moved = true;
-      const updated =
-        drag.mode === 'resize' && drag.corner
-          ? resizeActionFromCorner(drag.origAction, drag.origBounds, drag.corner, dx, dy)
-          : translateAction(drag.origAction, dx, dy);
       onUpdatePage(
         page.id,
         (prev) => ({
           ...prev,
-          actions: prev.actions.map((a) => (a.id === drag.actionId ? updated : a)),
+          actions: prev.actions.map((a) => {
+            const orig = drag.origActionsById.get(a.id);
+            if (!orig) return a;
+            return drag.mode === 'resize' && drag.handle
+              ? resizeActionFromHandle(orig, drag.origBounds, drag.handle, dx, dy)
+              : translateAction(orig, dx, dy);
+          }),
           updatedAt: new Date().toISOString(),
         }),
         false
@@ -812,34 +864,44 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
           <div className="nb-marquee-box" style={normalizedMarqueeStyle} />
         )}
 
-        {/* Authentic MS-Paint Selection Frame (4-Corner Resize + Move + Space-Clone + Edit/Delete!) */}
-        {selectedBounds && selectedAction && (
+        {/* Authentic MS-Paint Selection Frame: 8 White Square Handles (NW/N/NE/E/SE/S/SW/W) + Move Group + Ctrl+C/V/X/Del + Space-Clone! */}
+        {selectedBounds && pageSelectedActions.length > 0 && (
           <div
-            className={`pause-selection-box nb-selection-box ${spaceHandMode ? 'is-space-hand' : ''}`}
+            className={`pause-selection-box mspaint-selection-box nb-selection-box ${spaceHandMode ? 'is-space-hand' : ''}`}
+            data-testid={`nb-selection-box-${pageIndex + 1}`}
             style={toPctBox(selectedBounds.x, selectedBounds.y, selectedBounds.w, selectedBounds.h)}
             onPointerDown={(e) => startSelectionBoxDrag(e, 'move')}
             onDoubleClick={(e) => {
               e.stopPropagation();
-              if (selectedAction.kind === 'text') {
-                onCommitAndMoveCaret(page.id, selectedAction.x, selectedAction.y, selectedAction);
+              if (singleSelectedAction?.kind === 'text') {
+                onCommitAndMoveCaret(page.id, singleSelectedAction.x, singleSelectedAction.y, singleSelectedAction);
               }
             }}
           >
             <div
-              className="pause-sel-toolbar"
+              className={`pause-sel-toolbar ${selectedBounds.y < 60 ? 'is-below' : ''}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
             >
-              <span className="pause-sel-drag-hint">
+              <span className="pause-sel-drag-hint" title="Drag inside box to move · Arrows to nudge · Ctrl+C/V/X">
                 {spaceHandMode ? <Hand size={11} /> : <Move size={11} />}
-                {spaceHandMode ? 'Clone' : 'Move'}
+                {spaceHandMode
+                  ? 'Clone'
+                  : pageSelectedActions.length > 1
+                  ? `${pageSelectedActions.length} Selected`
+                  : 'Move'}
               </span>
-              {selectedAction.kind === 'text' && (
+              {singleSelectedAction?.kind === 'text' && (
                 <button
                   type="button"
                   className="pause-sel-act"
                   onClick={() =>
-                    onCommitAndMoveCaret(page.id, selectedAction.x, selectedAction.y, selectedAction)
+                    onCommitAndMoveCaret(
+                      page.id,
+                      singleSelectedAction.x,
+                      singleSelectedAction.y,
+                      singleSelectedAction
+                    )
                   }
                   title="Edit text"
                 >
@@ -850,19 +912,19 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
                 type="button"
                 className="pause-sel-act"
                 onClick={() => {
-                  const copy = cloneAction(selectedAction, 24, 24);
+                  const copies = cloneActionsGroup(pageSelectedActions, 24, 24);
                   onUpdatePage(
                     page.id,
                     (prev) => ({
                       ...prev,
-                      actions: [...prev.actions, copy],
+                      actions: [...prev.actions, ...copies],
                       updatedAt: new Date().toISOString(),
                     }),
                     true
                   );
-                  onSelectId(copy.id);
+                  onSelectIds(copies.map((c) => c.id));
                 }}
-                title="Duplicate (or hold Space & drag)"
+                title="Duplicate (Ctrl+D or hold Space & drag)"
               >
                 <Copy size={11} />
               </button>
@@ -870,16 +932,17 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
                 type="button"
                 className="pause-sel-act danger"
                 onClick={() => {
+                  const idSet = new Set(pageSelectedActions.map((a) => a.id));
                   onUpdatePage(
                     page.id,
                     (prev) => ({
                       ...prev,
-                      actions: prev.actions.filter((a) => a.id !== selectedAction.id),
+                      actions: prev.actions.filter((a) => !idSet.has(a.id)),
                       updatedAt: new Date().toISOString(),
                     }),
                     true
                   );
-                  onSelectId(null);
+                  onSelectIds([]);
                 }}
                 title="Delete (Del)"
               >
@@ -887,12 +950,13 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
               </button>
             </div>
 
-            {(['nw', 'ne', 'sw', 'se'] as ResizeCorner[]).map((c) => (
+            {ALL_RESIZE_HANDLES.map((h) => (
               <div
-                key={c}
-                className={`pause-sel-handle handle-${c}`}
-                onPointerDown={(e) => startSelectionBoxDrag(e, 'resize', c)}
-                title="Drag corner to resize"
+                key={h}
+                className={`pause-sel-handle mspaint-handle handle-${h}`}
+                data-testid={`nb-resize-${h}`}
+                onPointerDown={(e) => startSelectionBoxDrag(e, 'resize', h)}
+                title="Drag handle to resize"
               />
             ))}
           </div>
@@ -1031,7 +1095,8 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     bgFill: false,
   });
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const clipboardRef = useRef<PaintAction[]>([]);
   const [liveCaret, setLiveCaret] = useState<LiveNotebookCaret | null>(null);
   const [undoStack, setUndoStack] = useState<WhiteboardPage[][]>([]);
   const [redoStack, setRedoStack] = useState<WhiteboardPage[][]>([]);
@@ -1107,18 +1172,27 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         savedPages && savedPages.length > 0 ? savedPages : [createBlankWhiteboardPage('lined')];
       setPages(initialPages);
       setActivePageIdx(0);
-      setSelectedId(null);
+      setSelectedIds([]);
       setUndoStack([]);
       setRedoStack([]);
+      const pos = getDefaultRow1CaretPos(initialPages[0]?.paperStyle ?? 'lined', textFormat.fontSize);
       setLiveCaret({
         pageId: initialPages[0].id,
         actionId: null,
-        x: 96,
-        y: 66,
+        x: pos.x,
+        y: pos.y,
         text: '',
       });
     }
   }, [videoId, savedPages]);
+
+  const handlePushUndoSnapshot = useCallback((pageId: string, prevActions: PaintAction[]) => {
+    const snapPages = pagesRef.current.map((pg) =>
+      pg.id === pageId ? { ...pg, actions: prevActions } : pg
+    );
+    setUndoStack((u) => [...u.slice(-34), snapPages]);
+    setRedoStack([]);
+  }, []);
 
   const handleUpdatePage = useCallback(
     (pageId: string, updater: (prev: WhiteboardPage) => WhiteboardPage, recordUndo = false) => {
@@ -1258,7 +1332,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
           commitLiveCaretSync(false);
         }
         if (resolved !== 'select') {
-          setSelectedId(null);
+          setSelectedIds([]);
         }
         return resolved;
       });
@@ -1269,37 +1343,16 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   const selectColor = useCallback(
     (hex: string) => {
       setColorState(hex);
-      if (selectedId) {
+      if (selectedIds.length > 0) {
         const activePage = pagesRef.current[activePageIdx];
-        if (activePage && activePage.actions.some((a) => a.id === selectedId)) {
-          handleUpdatePage(
-            activePage.id,
-            (prev) => ({
-              ...prev,
-              actions: prev.actions.map((a) => (a.id === selectedId ? { ...a, color: hex } : a)),
-              updatedAt: new Date().toISOString(),
-            }),
-            true
-          );
-        }
-      }
-    },
-    [selectedId, activePageIdx, handleUpdatePage]
-  );
-
-  const updateTextFormatting = useCallback(
-    (patch: Partial<TextFormatting>) => {
-      setTextFormat((prev) => ({ ...prev, ...patch }));
-      if (selectedId) {
-        const activePage = pagesRef.current[activePageIdx];
-        const target = activePage?.actions.find((a) => a.id === selectedId);
-        if (activePage && target && target.kind === 'text') {
+        const idSet = new Set(selectedIds);
+        if (activePage && activePage.actions.some((a) => idSet.has(a.id) && a.kind !== 'eraser')) {
           handleUpdatePage(
             activePage.id,
             (prev) => ({
               ...prev,
               actions: prev.actions.map((a) =>
-                a.id === selectedId && a.kind === 'text' ? { ...a, ...patch } : a
+                idSet.has(a.id) && a.kind !== 'eraser' ? { ...a, color: hex } : a
               ),
               updatedAt: new Date().toISOString(),
             }),
@@ -1308,7 +1361,31 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         }
       }
     },
-    [selectedId, activePageIdx, handleUpdatePage]
+    [selectedIds, activePageIdx, handleUpdatePage]
+  );
+
+  const updateTextFormatting = useCallback(
+    (patch: Partial<TextFormatting>) => {
+      setTextFormat((prev) => ({ ...prev, ...patch }));
+      if (selectedIds.length > 0) {
+        const activePage = pagesRef.current[activePageIdx];
+        const idSet = new Set(selectedIds);
+        if (activePage && activePage.actions.some((a) => idSet.has(a.id) && a.kind === 'text')) {
+          handleUpdatePage(
+            activePage.id,
+            (prev) => ({
+              ...prev,
+              actions: prev.actions.map((a) =>
+                idSet.has(a.id) && a.kind === 'text' ? { ...a, ...patch } : a
+              ),
+              updatedAt: new Date().toISOString(),
+            }),
+            true
+          );
+        }
+      }
+    },
+    [selectedIds, activePageIdx, handleUpdatePage]
   );
 
   const currentPaperStyle: WhiteboardPaperStyle =
@@ -1383,7 +1460,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         pg.id === pageId ? { ...pg, actions: [], docText: '', updatedAt: new Date().toISOString() } : pg
       );
     });
-    setSelectedId(null);
+    setSelectedIds([]);
     const target = pagesRef.current.find((p) => p.id === pageId);
     const pos = getDefaultRow1CaretPos(target?.paperStyle ?? 'lined', textFormat.fontSize);
     setLiveCaret({ pageId, actionId: null, x: pos.x, y: pos.y, text: '' });
@@ -1397,11 +1474,12 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       const next = prev.filter((pg) => pg.id !== pageId);
       const nextIdx = Math.max(0, Math.min(next.length - 1, activePageIdx));
       setActivePageIdx(nextIdx);
-      setLiveCaret({ pageId: next[nextIdx].id, actionId: null, x: 96, y: 66, text: '' });
+      const pos = getDefaultRow1CaretPos(next[nextIdx]?.paperStyle ?? 'lined', textFormat.fontSize);
+      setLiveCaret({ pageId: next[nextIdx].id, actionId: null, x: pos.x, y: pos.y, text: '' });
       return next;
     });
-    setSelectedId(null);
-  }, [activePageIdx]);
+    setSelectedIds([]);
+  }, [activePageIdx, textFormat.fontSize]);
 
   const handleCyclePaperStyle = useCallback(() => {
     const order: WhiteboardPaperStyle[] = ['lined', 'plain', 'grid'];
@@ -1419,7 +1497,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       const prev = hist[hist.length - 1];
       setRedoStack((r) => [pagesRef.current, ...r.slice(0, 34)]);
       setPages(prev);
-      setSelectedId(null);
+      setSelectedIds([]);
       return hist.slice(0, -1);
     });
   }, [commitLiveCaretSync]);
@@ -1431,7 +1509,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       const next = hist[0];
       setUndoStack((u) => [...u.slice(-34), pagesRef.current]);
       setPages(next);
-      setSelectedId(null);
+      setSelectedIds([]);
       return hist.slice(1);
     });
   }, [commitLiveCaretSync]);
@@ -1605,17 +1683,123 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
           handleRedo();
           return;
         }
+        if (lower === 'a') {
+          const activePage = pagesRef.current[activePageIdx];
+          if (activePage) {
+            const allIds = activePage.actions.filter((a) => a.kind !== 'eraser').map((a) => a.id);
+            if (allIds.length > 0) {
+              e.preventDefault();
+              setToolState('select');
+              setSelectedIds(allIds);
+            }
+          }
+          return;
+        }
+        if (lower === 'c' && selectedIds.length > 0) {
+          const activePage = pagesRef.current[activePageIdx];
+          if (activePage) {
+            const idSet = new Set(selectedIds);
+            const chosen = activePage.actions.filter((a) => idSet.has(a.id));
+            if (chosen.length > 0) {
+              e.preventDefault();
+              clipboardRef.current = cloneActionsGroup(chosen, 0, 0);
+              onNotify(`Copied ${chosen.length} item${chosen.length === 1 ? '' : 's'} — press Ctrl+V to paste`, 'info');
+            }
+          }
+          return;
+        }
+        if (lower === 'x' && selectedIds.length > 0) {
+          const activePage = pagesRef.current[activePageIdx];
+          if (activePage) {
+            const idSet = new Set(selectedIds);
+            const chosen = activePage.actions.filter((a) => idSet.has(a.id));
+            if (chosen.length > 0) {
+              e.preventDefault();
+              clipboardRef.current = cloneActionsGroup(chosen, 0, 0);
+              handleUpdatePage(
+                activePage.id,
+                (prev) => ({ ...prev, actions: prev.actions.filter((a) => !idSet.has(a.id)) }),
+                true
+              );
+              setSelectedIds([]);
+              onNotify(`Cut ${chosen.length} item${chosen.length === 1 ? '' : 's'} — press Ctrl+V to paste`, 'info');
+            }
+          }
+          return;
+        }
+        if (lower === 'v' && clipboardRef.current.length > 0) {
+          const activePage = pagesRef.current[activePageIdx];
+          if (activePage) {
+            e.preventDefault();
+            const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
+            clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
+            handleUpdatePage(
+              activePage.id,
+              (prev) => ({ ...prev, actions: [...prev.actions, ...pasted], updatedAt: new Date().toISOString() }),
+              true
+            );
+            setToolState('select');
+            setSelectedIds(pasted.map((p) => p.id));
+            onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`, 'info');
+          }
+          return;
+        }
+        if (lower === 'd' && selectedIds.length > 0) {
+          const activePage = pagesRef.current[activePageIdx];
+          if (activePage) {
+            const idSet = new Set(selectedIds);
+            const chosen = activePage.actions.filter((a) => idSet.has(a.id));
+            if (chosen.length > 0) {
+              e.preventDefault();
+              const copies = cloneActionsGroup(chosen, 24, 24);
+              handleUpdatePage(
+                activePage.id,
+                (prev) => ({ ...prev, actions: [...prev.actions, ...copies], updatedAt: new Date().toISOString() }),
+                true
+              );
+              setSelectedIds(copies.map((c) => c.id));
+            }
+          }
+          return;
+        }
       }
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.length > 0) {
         e.preventDefault();
         const activePage = pagesRef.current[activePageIdx];
         if (activePage) {
+          const idSet = new Set(selectedIds);
           handleUpdatePage(
             activePage.id,
-            (prev) => ({ ...prev, actions: prev.actions.filter((a) => a.id !== selectedId) }),
+            (prev) => ({ ...prev, actions: prev.actions.filter((a) => !idSet.has(a.id)) }),
             true
           );
-          setSelectedId(null);
+          setSelectedIds([]);
+        }
+        return;
+      }
+      if (
+        selectedIds.length > 0 &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        const activePage = pagesRef.current[activePageIdx];
+        if (activePage) {
+          e.preventDefault();
+          const step = e.shiftKey ? 16 : 4;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          const idSet = new Set(selectedIds);
+          handleUpdatePage(
+            activePage.id,
+            (prev) => ({
+              ...prev,
+              actions: prev.actions.map((a) => (idSet.has(a.id) ? translateAction(a, dx, dy) : a)),
+              updatedAt: new Date().toISOString(),
+            }),
+            true
+          );
         }
         return;
       }
@@ -1624,7 +1808,8 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         setTool('none');
         const activePage = pagesRef.current[activePageIdx];
         if (activePage) {
-          setLiveCaret({ pageId: activePage.id, actionId: null, x: 96, y: 84, text: '' });
+          const pos = getDefaultRow1CaretPos(activePage.paperStyle ?? 'lined', textFormat.fontSize);
+          setLiveCaret({ pageId: activePage.id, actionId: null, x: pos.x, y: pos.y, text: '' });
         }
         return;
       }
@@ -1635,7 +1820,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       }
       if (e.key === 'Escape') {
         e.preventDefault();
-        setSelectedId(null);
+        setSelectedIds([]);
         setTool('none');
       }
     };
@@ -1668,14 +1853,16 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     };
   }, [
     open,
-    selectedId,
+    selectedIds,
     activePageIdx,
     spaceHandMode,
+    textFormat.fontSize,
     handleUndo,
     handleRedo,
     handleUpdatePage,
     setTool,
     handleJumpToPageOne,
+    onNotify,
   ]);
 
   const nonEmptyPageCount = useMemo(() => {
@@ -2264,14 +2451,15 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
               color={color}
               brushSize={brushSize}
               textFormat={textFormat}
-              selectedId={selectedId}
+              selectedIds={selectedIds}
               liveCaret={liveCaret}
               onSetLiveCaret={setLiveCaret}
               onCommitAndMoveCaret={handleCommitAndMoveCaret}
               onCommitLiveCaret={(adv) => commitLiveCaretSync(adv)}
               onActivateSpaceHandFromEmptyCaret={() => setSpaceHandMode(true)}
-              onSelectId={setSelectedId}
+              onSelectIds={setSelectedIds}
               onFocusPage={setActivePageIdx}
+              onPushUndoSnapshot={handlePushUndoSnapshot}
               onUpdatePage={handleUpdatePage}
               onClearPage={handleClearPage}
               onDeletePage={handleDeletePage}

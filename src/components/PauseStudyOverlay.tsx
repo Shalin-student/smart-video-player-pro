@@ -37,6 +37,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import {
+  ALL_RESIZE_HANDLES,
   BoundingBox,
   BrushStyle,
   DEFAULT_TEXT_FORMAT,
@@ -46,7 +47,7 @@ import {
   PENCIL_CURSOR_CSS,
   PaintAction,
   PaintTool,
-  ResizeCorner,
+  ResizeHandle,
   SHAPE_KINDS,
   SHAPE_LABELS,
   ShapeFillMode,
@@ -54,15 +55,17 @@ import {
   TextAction,
   TextFormatting,
   cloneAction,
+  cloneActionsGroup,
   drawActionOnContext,
   evaluateMathExpression,
   getActionBounds,
+  getGroupBounds,
   hitTestActions,
-  hitTestActionsInMarquee,
+  hitTestAllActionsInMarquee,
   isOpenLineLikeShape,
   isShapeTool,
   makeActionId,
-  resizeActionFromCorner,
+  resizeActionFromHandle,
   translateAction,
 } from '../lib/pauseCanvas';
 import { PdfCaptureItem } from '../lib/pdfExport';
@@ -151,7 +154,12 @@ export function usePauseStudySession({
   const [redoHistory, setRedoHistory] = useState<PaintAction[][]>([]);
 
   const [draftAction, setDraftAction] = useState<PaintAction | null>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const clipboardRef = useRef<PaintAction[]>([]);
+  const selectedId = selectedIds.length === 1 ? selectedIds[0] : null;
+  const setSelectedId = useCallback((id: string | null) => {
+    setSelectedIds(id ? [id] : []);
+  }, []);
   const [editingText, setEditingText] = useState<{
     id: string | null;
     x: number;
@@ -222,33 +230,84 @@ export function usePauseStudySession({
   }, [commitActionsChange]);
 
   const deleteSelectedAction = useCallback(() => {
-    if (!selectedId) return;
-    commitActionsChange((prev) => prev.filter((a) => a.id !== selectedId));
-    setSelectedId(null);
-  }, [selectedId, commitActionsChange]);
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
+    commitActionsChange((prev) => prev.filter((a) => !idSet.has(a.id)));
+    setSelectedIds([]);
+  }, [selectedIds, commitActionsChange]);
 
   const duplicateSelectedAction = useCallback(() => {
-    if (!selectedId) return;
-    const found = actionsRef.current.find((a) => a.id === selectedId);
-    if (!found) return;
-    const copy = cloneAction(found, 24, 24);
-    commitActionsChange((prev) => [...prev, copy]);
-    setSelectedId(copy.id);
-  }, [selectedId, commitActionsChange]);
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
+    const chosen = actionsRef.current.filter((a) => idSet.has(a.id));
+    if (chosen.length === 0) return;
+    const copies = cloneActionsGroup(chosen, 24, 24);
+    commitActionsChange((prev) => [...prev, ...copies]);
+    setSelectedIds(copies.map((c) => c.id));
+  }, [selectedIds, commitActionsChange]);
+
+  const selectAllActions = useCallback(() => {
+    const allIds = actionsRef.current.filter((a) => a.kind !== 'eraser').map((a) => a.id);
+    if (allIds.length === 0) return;
+    setTool('select');
+    setSelectedIds(allIds);
+  }, [setTool]);
+
+  const copySelectedActions = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
+    const chosen = actionsRef.current.filter((a) => idSet.has(a.id));
+    if (chosen.length === 0) return;
+    clipboardRef.current = cloneActionsGroup(chosen, 0, 0);
+    onNotify(`Copied ${chosen.length} item${chosen.length === 1 ? '' : 's'} — press Ctrl+V to paste`);
+  }, [selectedIds, onNotify]);
+
+  const cutSelectedActions = useCallback(() => {
+    if (selectedIds.length === 0) return;
+    const idSet = new Set(selectedIds);
+    const chosen = actionsRef.current.filter((a) => idSet.has(a.id));
+    if (chosen.length === 0) return;
+    clipboardRef.current = cloneActionsGroup(chosen, 0, 0);
+    commitActionsChange((prev) => prev.filter((a) => !idSet.has(a.id)));
+    setSelectedIds([]);
+    onNotify(`Cut ${chosen.length} item${chosen.length === 1 ? '' : 's'} — press Ctrl+V to paste`);
+  }, [selectedIds, commitActionsChange, onNotify]);
+
+  const pasteClipboardActions = useCallback(() => {
+    if (clipboardRef.current.length === 0) return;
+    const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
+    clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
+    commitActionsChange((prev) => [...prev, ...pasted]);
+    setTool('select');
+    setSelectedIds(pasted.map((p) => p.id));
+    onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`);
+  }, [commitActionsChange, setTool, onNotify]);
+
+  const nudgeSelectedActions = useCallback(
+    (dx: number, dy: number) => {
+      if (selectedIds.length === 0) return;
+      const idSet = new Set(selectedIds);
+      commitActionsChange((prev) =>
+        prev.map((a) => (idSet.has(a.id) ? translateAction(a, dx, dy) : a))
+      );
+    },
+    [selectedIds, commitActionsChange]
+  );
 
   const updateTextFormat = useCallback(
     (patch: Partial<TextFormatting>) => {
       setTextFormat((prev) => ({ ...prev, ...patch }));
-      if (selectedId) {
-        const target = actionsRef.current.find((a) => a.id === selectedId);
-        if (target && target.kind === 'text') {
+      if (selectedIds.length > 0) {
+        const idSet = new Set(selectedIds);
+        const hasText = actionsRef.current.some((a) => idSet.has(a.id) && a.kind === 'text');
+        if (hasText) {
           commitActionsChange((prev) =>
-            prev.map((a) => (a.id === selectedId && a.kind === 'text' ? { ...a, ...patch } : a))
+            prev.map((a) => (idSet.has(a.id) && a.kind === 'text' ? { ...a, ...patch } : a))
           );
         }
       }
     },
-    [selectedId, commitActionsChange]
+    [selectedIds, commitActionsChange]
   );
 
   const selectColor = useCallback(
@@ -257,16 +316,17 @@ export function usePauseStudySession({
       if (tool === 'eraser' || tool === 'crop' || tool === 'eyedropper') {
         setTool('pen');
       }
-      if (selectedId) {
-        const target = actionsRef.current.find((a) => a.id === selectedId);
-        if (target && target.kind !== 'eraser') {
+      if (selectedIds.length > 0) {
+        const idSet = new Set(selectedIds);
+        const hasColorable = actionsRef.current.some((a) => idSet.has(a.id) && a.kind !== 'eraser');
+        if (hasColorable) {
           commitActionsChange((prev) =>
-            prev.map((a) => (a.id === selectedId ? { ...a, color: hex } : a))
+            prev.map((a) => (idSet.has(a.id) && a.kind !== 'eraser' ? { ...a, color: hex } : a))
           );
         }
       }
     },
-    [tool, selectedId, commitActionsChange]
+    [tool, selectedIds, commitActionsChange]
   );
 
   const selectedAction = useMemo(
@@ -749,10 +809,17 @@ export function usePauseStudySession({
     redo,
     clearAllActions,
     selectedId,
+    selectedIds,
     setSelectedId,
+    setSelectedIds,
     selectedAction,
     deleteSelectedAction,
     duplicateSelectedAction,
+    selectAllActions,
+    copySelectedActions,
+    cutSelectedActions,
+    pasteClipboardActions,
+    nudgeSelectedActions,
     draftAction,
     setDraftAction,
     editingText,
@@ -823,6 +890,7 @@ export const PausePaintLayer: React.FC<{
     x2: number;
     y2: number;
   } | null>(null);
+  const selectMarqueeRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
 
   const logicalW = 1920;
   const aspect = frameRect && frameRect.aspect > 0.2 ? frameRect.aspect : 16 / 9;
@@ -832,13 +900,12 @@ export const PausePaintLayer: React.FC<{
 
   const dragStateRef = useRef<{
     mode: 'move' | 'resize' | 'clone';
-    corner?: ResizeCorner;
-    actionId: string;
-    startPt: { x: number; y: number };
-    origAction: PaintAction;
+    handle?: ResizeHandle;
+    origActionsById: Map<string, PaintAction>;
     origBounds: BoundingBox;
     snapshotBefore: PaintAction[];
     moved: boolean;
+    startPt: { x: number; y: number };
   } | null>(null);
 
   useEffect(() => {
@@ -887,39 +954,42 @@ export const PausePaintLayer: React.FC<{
     ...(h !== undefined ? { height: `${(h / logicalH) * 100}%` } : {}),
   });
 
-  // Start dragging either an existing item (move) OR cloning an item out (Space-hand clone!)
+  // Start dragging either a single item OR a whole MS-Paint multi-selection group (move or Space-hand clone!)
   const beginObjectDrag = (
-    target: PaintAction,
+    targets: PaintAction[],
     pt: { x: number; y: number },
     mode: 'move' | 'clone',
     pointerCaptureEl?: HTMLElement,
     pointerId?: number
   ) => {
+    if (targets.length === 0) return;
     const ctx = session.canvasRef.current?.getContext('2d');
     const snapshotBefore = session.actions;
 
     if (mode === 'clone') {
-      const copy = cloneAction(target, 0, 0);
-      const origBounds = getActionBounds(copy, ctx);
-      session.setActions((prev) => [...prev, copy]);
-      session.setSelectedId(copy.id);
+      const copies = cloneActionsGroup(targets, 0, 0);
+      const copyIds = copies.map((c) => c.id);
+      const origBounds =
+        getGroupBounds([...session.actions, ...copies], copyIds, ctx) ?? getActionBounds(copies[0], ctx);
+      session.setActions((prev) => [...prev, ...copies]);
+      session.setSelectedIds(copyIds);
       dragStateRef.current = {
         mode: 'clone',
-        actionId: copy.id,
+        origActionsById: new Map(copies.map((c) => [c.id, c])),
         startPt: pt,
-        origAction: copy,
         origBounds,
         snapshotBefore,
         moved: false,
       };
     } else {
-      const origBounds = getActionBounds(target, ctx);
-      session.setSelectedId(target.id);
+      const targetIds = targets.map((t) => t.id);
+      const origBounds =
+        getGroupBounds(session.actions, targetIds, ctx) ?? getActionBounds(targets[0], ctx);
+      session.setSelectedIds(targetIds);
       dragStateRef.current = {
         mode: 'move',
-        actionId: target.id,
+        origActionsById: new Map(targets.map((t) => [t.id, t])),
         startPt: pt,
-        origAction: target,
         origBounds,
         snapshotBefore,
         moved: false,
@@ -953,7 +1023,7 @@ export const PausePaintLayer: React.FC<{
     if (session.spaceHandMode) {
       const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
       if (hit) {
-        beginObjectDrag(hit, pt, 'clone', e.currentTarget, e.pointerId);
+        beginObjectDrag([hit], pt, 'clone', e.currentTarget, e.pointerId);
       }
       return;
     }
@@ -970,27 +1040,38 @@ export const PausePaintLayer: React.FC<{
           hit.kind === 'doubleArrow' ||
           hit.kind === 'dashedLine');
       if (hit && isDirectlyMovableInIdle) {
-        beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
-      } else if (session.selectedId) {
-        session.setSelectedId(null);
+        beginObjectDrag([hit], pt, 'move', e.currentTarget, e.pointerId);
+      } else if (session.selectedIds.length > 0) {
+        session.setSelectedIds([]);
       } else {
         emptyVideoResumeDownRef.current = pt;
       }
       return;
     }
 
-    // 3. EXPLICIT MS-PAINT SELECT TOOL ('select'): click any shape/text/stroke to select & move,
-    //    OR drag a dashed rectangular MS-Paint marquee on empty canvas to select items inside it!
+    // 3. AUTHENTIC MS-PAINT SELECT TOOL ('select'):
+    //    Drag ANYWHERE outside an active selection to draw a dashed rectangular MS-Paint marquee
+    //    selecting ALL shapes/text/strokes inside it — OR single-click any item (Shift+Click toggles multi-select)!
     if (session.tool === 'select') {
-      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
-      if (hit) {
-        beginObjectDrag(hit, pt, 'move', e.currentTarget, e.pointerId);
-      } else {
-        session.setSelectedId(null);
-        e.currentTarget.setPointerCapture(e.pointerId);
-        session.isDrawingRef.current = true;
-        setSelectMarquee({ x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y });
+      if (e.shiftKey) {
+        const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+        if (hit) {
+          session.setSelectedIds((prev) =>
+            prev.includes(hit.id) ? prev.filter((id) => id !== hit.id) : [...prev, hit.id]
+          );
+          return;
+        }
       }
+      session.setSelectedIds([]);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore synthetic/unsupported pointer ids
+      }
+      session.isDrawingRef.current = true;
+      const box = { x1: pt.x, y1: pt.y, x2: pt.x, y2: pt.y };
+      selectMarqueeRef.current = box;
+      setSelectMarquee(box);
       return;
     }
 
@@ -1050,8 +1131,12 @@ export const PausePaintLayer: React.FC<{
     }
 
     // 9. FREEHAND / SHAPE / CROP
-    session.setSelectedId(null);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    session.setSelectedIds([]);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
     session.isDrawingRef.current = true;
 
     if (session.tool === 'crop') {
@@ -1088,18 +1173,22 @@ export const PausePaintLayer: React.FC<{
     const pt = getLocalPoint(e);
     session.lastCanvasPtRef.current = pt;
 
-    // Active drag (move, clone-drag, or resize)
+    // Active drag (move, clone-drag, or 8-handle resize across single or multi-selection group!)
     if (dragStateRef.current) {
       e.stopPropagation();
       const drag = dragStateRef.current;
       const dx = pt.x - drag.startPt.x;
       const dy = pt.y - drag.startPt.y;
       if (Math.hypot(dx, dy) >= 2) drag.moved = true;
-      const updated =
-        drag.mode === 'resize' && drag.corner
-          ? resizeActionFromCorner(drag.origAction, drag.origBounds, drag.corner, dx, dy)
-          : translateAction(drag.origAction, dx, dy);
-      session.setActions((prev) => prev.map((a) => (a.id === drag.actionId ? updated : a)));
+      session.setActions((prev) =>
+        prev.map((a) => {
+          const orig = drag.origActionsById.get(a.id);
+          if (!orig) return a;
+          return drag.mode === 'resize' && drag.handle
+            ? resizeActionFromHandle(orig, drag.origBounds, drag.handle, dx, dy)
+            : translateAction(orig, dx, dy);
+        })
+      );
       return;
     }
 
@@ -1107,7 +1196,12 @@ export const PausePaintLayer: React.FC<{
     if (session.isDrawingRef.current) {
       e.stopPropagation();
       if (session.tool === 'select') {
-        setSelectMarquee((prev) => (prev ? { ...prev, x2: pt.x, y2: pt.y } : null));
+        const cur = selectMarqueeRef.current;
+        if (cur) {
+          const next = { ...cur, x2: pt.x, y2: pt.y };
+          selectMarqueeRef.current = next;
+          setSelectMarquee(next);
+        }
         return;
       }
       if (session.tool === 'crop') {
@@ -1164,12 +1258,15 @@ export const PausePaintLayer: React.FC<{
       }
       if (drag.mode === 'clone') {
         if (!drag.moved) {
-          // Single click while holding Space -> neatly offset stamp copy (+26, +26)!
-          const stamped = translateAction(drag.origAction, 26, 26);
-          session.setActions((prev) => prev.map((a) => (a.id === drag.actionId ? stamped : a)));
+          session.setActions((prev) =>
+            prev.map((a) => {
+              const orig = drag.origActionsById.get(a.id);
+              return orig ? translateAction(orig, 26, 26) : a;
+            })
+          );
         }
         session.pushUndoSnapshot(drag.snapshotBefore);
-        session.onNotify('Copied element — keep holding Space to grab more copies!');
+        session.onNotify('Copied selection — keep holding Space to grab more copies!');
       } else if (drag.moved) {
         session.pushUndoSnapshot(drag.snapshotBefore);
       }
@@ -1189,21 +1286,25 @@ export const PausePaintLayer: React.FC<{
     const down = session.pointerDownPosRef.current;
     const movedDist = down ? Math.hypot(pt.x - down.x, pt.y - down.y) : 99;
 
-    if (session.tool === 'select' && selectMarquee) {
+    if (session.tool === 'select' && selectMarqueeRef.current) {
+      const m = selectMarqueeRef.current;
+      selectMarqueeRef.current = null;
       const box = {
-        x: Math.min(selectMarquee.x1, selectMarquee.x2),
-        y: Math.min(selectMarquee.y1, selectMarquee.y2),
-        w: Math.abs(selectMarquee.x2 - selectMarquee.x1),
-        h: Math.abs(selectMarquee.y2 - selectMarquee.y1),
+        x: Math.min(m.x1, m.x2),
+        y: Math.min(m.y1, m.y2),
+        w: Math.abs(m.x2 - m.x1),
+        h: Math.abs(m.y2 - m.y1),
       };
       setSelectMarquee(null);
+      const ctx = session.canvasRef.current?.getContext('2d');
       if (box.w >= 6 || box.h >= 6) {
-        const hit = hitTestActionsInMarquee(
-          session.actions,
-          box,
-          session.canvasRef.current?.getContext('2d')
-        );
-        session.setSelectedId(hit ? hit.id : null);
+        // MS-Paint rectangular marquee selects ALL shapes, strokes & text inside the box!
+        const hits = hitTestAllActionsInMarquee(session.actions, box, ctx);
+        session.setSelectedIds(hits.map((h) => h.id));
+      } else {
+        // Clean single click selects the item right under cursor!
+        const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+        session.setSelectedIds(hit ? [hit.id] : []);
       }
       return;
     }
@@ -1253,44 +1354,46 @@ export const PausePaintLayer: React.FC<{
     }
   };
 
-  // Selection box drag (supports Move, Space-Hand Clone, and 4-Corner Resize NW/NE/SW/SE!)
+  // MS-Paint Selection Box drag (supports Move, Space-Hand Clone, and ALL 8 Handles NW/N/NE/E/SE/S/SW/W across 1 or many items!)
   const startSelectionOverlayDrag = (
     e: React.PointerEvent<HTMLElement>,
     mode: 'move' | 'resize',
-    corner?: ResizeCorner
+    handle?: ResizeHandle
   ) => {
-    if (!session.selectedAction) return;
+    if (session.selectedIds.length === 0) return;
     e.stopPropagation();
     e.preventDefault();
     const pt = getLocalPoint(e);
     const effectiveMode = mode === 'move' && session.spaceHandMode ? 'clone' : mode;
     const snapshotBefore = session.actions;
+    const idSet = new Set(session.selectedIds);
+    const selectedTargets = session.actions.filter((a) => idSet.has(a.id));
+    if (selectedTargets.length === 0) return;
+    const ctx = session.canvasRef.current?.getContext('2d');
 
     if (effectiveMode === 'clone') {
-      const copy = cloneAction(session.selectedAction, 0, 0);
-      const origBounds = getActionBounds(copy, session.canvasRef.current?.getContext('2d'));
-      session.setActions((prev) => [...prev, copy]);
-      session.setSelectedId(copy.id);
+      const copies = cloneActionsGroup(selectedTargets, 0, 0);
+      const copyIds = copies.map((c) => c.id);
+      const origBounds =
+        getGroupBounds([...session.actions, ...copies], copyIds, ctx) ?? getActionBounds(copies[0], ctx);
+      session.setActions((prev) => [...prev, ...copies]);
+      session.setSelectedIds(copyIds);
       dragStateRef.current = {
         mode: 'clone',
-        actionId: copy.id,
+        origActionsById: new Map(copies.map((c) => [c.id, c])),
         startPt: pt,
-        origAction: copy,
         origBounds,
         snapshotBefore,
         moved: false,
       };
     } else {
-      const origBounds = getActionBounds(
-        session.selectedAction,
-        session.canvasRef.current?.getContext('2d')
-      );
+      const origBounds =
+        getGroupBounds(session.actions, session.selectedIds, ctx) ?? getActionBounds(selectedTargets[0], ctx);
       dragStateRef.current = {
         mode,
-        corner,
-        actionId: session.selectedAction.id,
+        handle,
+        origActionsById: new Map(selectedTargets.map((t) => [t.id, t])),
         startPt: pt,
-        origAction: session.selectedAction,
         origBounds,
         snapshotBefore,
         moved: false,
@@ -1304,11 +1407,15 @@ export const PausePaintLayer: React.FC<{
       const dx = cur.x - drag.startPt.x;
       const dy = cur.y - drag.startPt.y;
       if (Math.hypot(dx, dy) >= 2) drag.moved = true;
-      const updated =
-        drag.mode === 'resize' && drag.corner
-          ? resizeActionFromCorner(drag.origAction, drag.origBounds, drag.corner, dx, dy)
-          : translateAction(drag.origAction, dx, dy);
-      session.setActions((prev) => prev.map((a) => (a.id === drag.actionId ? updated : a)));
+      session.setActions((prev) =>
+        prev.map((a) => {
+          const orig = drag.origActionsById.get(a.id);
+          if (!orig) return a;
+          return drag.mode === 'resize' && drag.handle
+            ? resizeActionFromHandle(orig, drag.origBounds, drag.handle, dx, dy)
+            : translateAction(orig, dx, dy);
+        })
+      );
     };
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
@@ -1318,11 +1425,15 @@ export const PausePaintLayer: React.FC<{
       if (!drag) return;
       if (drag.mode === 'clone') {
         if (!drag.moved) {
-          const stamped = translateAction(drag.origAction, 26, 26);
-          session.setActions((prev) => prev.map((a) => (a.id === drag.actionId ? stamped : a)));
+          session.setActions((prev) =>
+            prev.map((a) => {
+              const orig = drag.origActionsById.get(a.id);
+              return orig ? translateAction(orig, 26, 26) : a;
+            })
+          );
         }
         session.pushUndoSnapshot(drag.snapshotBefore);
-        session.onNotify('Copied element — keep holding Space to grab more copies!');
+        session.onNotify('Copied selection — keep holding Space to grab more copies!');
       } else if (drag.moved) {
         session.pushUndoSnapshot(drag.snapshotBefore);
       }
@@ -1360,9 +1471,13 @@ export const PausePaintLayer: React.FC<{
   };
 
   const selectedBounds = useMemo(() => {
-    if (!session.selectedAction || session.editingText?.id === session.selectedAction.id) return null;
-    return getActionBounds(session.selectedAction, session.canvasRef.current?.getContext('2d'));
-  }, [session.selectedAction, session.editingText?.id, session.actions]);
+    if (session.selectedIds.length === 0) return null;
+    const filteredIds = session.editingText?.id
+      ? session.selectedIds.filter((id) => id !== session.editingText?.id)
+      : session.selectedIds;
+    if (filteredIds.length === 0) return null;
+    return getGroupBounds(session.actions, filteredIds, session.canvasRef.current?.getContext('2d'));
+  }, [session.selectedIds, session.editingText?.id, session.actions]);
 
   const hoveredCloneBounds = useMemo(() => {
     if (!session.spaceHandMode || !hoveredCloneId || hoveredCloneId === session.selectedId) return null;
@@ -1491,10 +1606,10 @@ export const PausePaintLayer: React.FC<{
         </div>
       )}
 
-      {/* Interactive Selection Frame: 4-Corner Resize (NW/NE/SW/SE) + Drag Move + Space-Clone + Edit Text! */}
-      {selectedBounds && session.selectedAction && (
+      {/* Authentic MS-Paint Selection Frame: 8 White Square Handles (NW/N/NE/E/SE/S/SW/W) + Move Group + Ctrl+C/V/X/Del + Space-Clone! */}
+      {selectedBounds && session.selectedIds.length > 0 && (
         <div
-          className={`pause-selection-box ${session.spaceHandMode ? 'is-space-hand' : ''}`}
+          className={`pause-selection-box mspaint-selection-box ${session.spaceHandMode ? 'is-space-hand' : ''}`}
           style={toPctBox(selectedBounds.x, selectedBounds.y, selectedBounds.w, selectedBounds.h)}
           onPointerDown={(e) => startSelectionOverlayDrag(e, 'move')}
           onDoubleClick={(e) => {
@@ -1505,15 +1620,19 @@ export const PausePaintLayer: React.FC<{
           }}
         >
           <div
-            className="pause-sel-toolbar"
+            className={`pause-sel-toolbar ${selectedBounds.y < 76 ? 'is-below' : ''}`}
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
           >
-            <span className="pause-sel-drag-hint" title="Drag anywhere inside box to move (or hold Space to clone!)">
+            <span className="pause-sel-drag-hint" title="Drag inside box to move (or hold Space to clone · Arrows to nudge)">
               {session.spaceHandMode ? <Hand size={11} /> : <Move size={11} />}
-              {session.spaceHandMode ? 'Clone' : 'Move'}
+              {session.spaceHandMode
+                ? 'Clone'
+                : session.selectedIds.length > 1
+                ? `${session.selectedIds.length} Selected`
+                : 'Move'}
             </span>
-            {session.selectedAction.kind === 'text' && (
+            {session.selectedAction?.kind === 'text' && (
               <>
                 <button
                   type="button"
@@ -1556,7 +1675,7 @@ export const PausePaintLayer: React.FC<{
               type="button"
               className="pause-sel-act"
               onClick={session.duplicateSelectedAction}
-              title="Duplicate (or hold Space & drag)"
+              title="Duplicate (Ctrl+D or hold Space & drag)"
             >
               <Copy size={11} />
             </button>
@@ -1570,12 +1689,12 @@ export const PausePaintLayer: React.FC<{
             </button>
           </div>
 
-          {(['nw', 'ne', 'sw', 'se'] as ResizeCorner[]).map((c) => (
+          {ALL_RESIZE_HANDLES.map((h) => (
             <div
-              key={c}
-              className={`pause-sel-handle handle-${c}`}
-              onPointerDown={(e) => startSelectionOverlayDrag(e, 'resize', c)}
-              title="Drag corner to resize"
+              key={h}
+              className={`pause-sel-handle mspaint-handle handle-${h}`}
+              onPointerDown={(e) => startSelectionOverlayDrag(e, 'resize', h)}
+              title="Drag handle to resize"
             />
           ))}
         </div>

@@ -48,6 +48,19 @@ export type PaintTool =
 
 export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
 
+export type ResizeHandle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+
+export const ALL_RESIZE_HANDLES: readonly ResizeHandle[] = [
+  'nw',
+  'n',
+  'ne',
+  'e',
+  'se',
+  's',
+  'sw',
+  'w',
+] as const;
+
 export interface TextFormatting {
   fontSize: number;
   bold: boolean;
@@ -536,30 +549,72 @@ export function hitTestActions(
   return null;
 }
 
+/** Finds ALL actions intersecting an MS-Paint rectangular marquee selection box (bottom-to-top order). */
+export function hitTestAllActionsInMarquee(
+  actions: PaintAction[],
+  box: BoundingBox,
+  ctx?: CanvasRenderingContext2D | null
+): PaintAction[] {
+  const rx1 = box.x;
+  const ry1 = box.y;
+  const rx2 = box.x + box.w;
+  const ry2 = box.y + box.h;
+  const matched: PaintAction[] = [];
+  for (let i = 0; i < actions.length; i++) {
+    const act = actions[i];
+    if (act.kind === 'eraser') continue;
+    const b = getActionBounds(act, ctx);
+    const overlaps = b.x <= rx2 && b.x + b.w >= rx1 && b.y <= ry2 && b.y + b.h >= ry1;
+    if (overlaps) matched.push(act);
+  }
+  return matched;
+}
+
 /** Finds the topmost action intersecting an MS-Paint rectangular marquee selection box. */
 export function hitTestActionsInMarquee(
   actions: PaintAction[],
   box: BoundingBox,
   ctx?: CanvasRenderingContext2D | null
 ): PaintAction | null {
-  const rx1 = box.x;
-  const ry1 = box.y;
-  const rx2 = box.x + box.w;
-  const ry2 = box.y + box.h;
-  for (let i = actions.length - 1; i >= 0; i--) {
-    const act = actions[i];
-    if (act.kind === 'eraser') continue;
+  const all = hitTestAllActionsInMarquee(actions, box, ctx);
+  return all.length > 0 ? all[all.length - 1] : null;
+}
+
+/** Computes the exact union BoundingBox for one or many selected actions (MS-Paint group box). */
+export function getGroupBounds(
+  actions: PaintAction[],
+  selectedIds: readonly string[],
+  ctx?: CanvasRenderingContext2D | null
+): BoundingBox | null {
+  if (selectedIds.length === 0) return null;
+  const idSet = new Set(selectedIds);
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let count = 0;
+  for (const act of actions) {
+    if (!idSet.has(act.id)) continue;
     const b = getActionBounds(act, ctx);
-    const overlaps = b.x <= rx2 && b.x + b.w >= rx1 && b.y <= ry2 && b.y + b.h >= ry1;
-    if (overlaps) return act;
+    if (b.x < minX) minX = b.x;
+    if (b.y < minY) minY = b.y;
+    if (b.x + b.w > maxX) maxX = b.x + b.w;
+    if (b.y + b.h > maxY) maxY = b.y + b.h;
+    count++;
   }
-  return null;
+  if (count === 0) return null;
+  return { x: minX, y: minY, w: Math.max(16, maxX - minX), h: Math.max(16, maxY - minY) };
 }
 
 /** Creates an independent deep clone of any PaintAction with a fresh ID and optional offset. */
 export function cloneAction(action: PaintAction, dx = 0, dy = 0): PaintAction {
   const shifted = translateAction(action, dx, dy);
   return { ...shifted, id: makeActionId() };
+}
+
+/** Deep-clones a whole MS-Paint multi-selection group with fresh IDs and optional (dx, dy) offset. */
+export function cloneActionsGroup(actions: PaintAction[], dx = 0, dy = 0): PaintAction[] {
+  return actions.map((act) => cloneAction(act, dx, dy));
 }
 
 /** Translates any PaintAction by (dx, dy). */
@@ -583,37 +638,55 @@ export function translateAction(action: PaintAction, dx: number, dy: number): Pa
   };
 }
 
-/** Scales a PaintAction from any corner handle (NW / NE / SW / SE) relative to original bounds. */
-export function resizeActionFromCorner(
+/** Scales a single PaintAction OR an item inside an MS-Paint multi-selection group from any of the 8 handles (NW/N/NE/E/SE/S/SW/W). */
+export function resizeActionFromHandle(
   original: PaintAction,
-  origBounds: BoundingBox,
-  corner: ResizeCorner,
+  origGroupBounds: BoundingBox,
+  handle: ResizeHandle,
   dx: number,
   dy: number
 ): PaintAction {
-  const isWest = corner === 'nw' || corner === 'sw';
-  const isNorth = corner === 'nw' || corner === 'ne';
-  const effDx = isWest ? -dx : dx;
-  const effDy = isNorth ? -dy : dy;
+  const hasWest = handle === 'nw' || handle === 'w' || handle === 'sw';
+  const hasEast = handle === 'ne' || handle === 'e' || handle === 'se';
+  const hasNorth = handle === 'nw' || handle === 'n' || handle === 'ne';
+  const hasSouth = handle === 'sw' || handle === 's' || handle === 'se';
+
+  const anchorX = hasWest ? origGroupBounds.x + origGroupBounds.w : origGroupBounds.x;
+  const anchorY = hasNorth ? origGroupBounds.y + origGroupBounds.h : origGroupBounds.y;
+
+  const baseW = Math.max(16, origGroupBounds.w);
+  const baseH = Math.max(16, origGroupBounds.h);
+
+  const sx = hasWest
+    ? Math.max(0.15, (baseW - dx) / baseW)
+    : hasEast
+    ? Math.max(0.15, (baseW + dx) / baseW)
+    : 1;
+  const sy = hasNorth
+    ? Math.max(0.15, (baseH - dy) / baseH)
+    : hasSouth
+    ? Math.max(0.15, (baseH + dy) / baseH)
+    : 1;
 
   if (original.kind === 'text') {
-    const scale = Math.max(0.55, Math.min(3.5, (origBounds.h + effDy) / Math.max(24, origBounds.h)));
-    const nextFont = Math.max(12, Math.min(72, Math.round(original.fontSize * scale)));
-    const nextWidth = Math.max(90, Math.round((original.width ?? origBounds.w - 20) + effDx));
+    const nextX = anchorX + (original.x - anchorX) * sx;
+    const nextY = anchorY + (original.y - anchorY) * sy;
+    const scaleFont = hasNorth || hasSouth ? sy : 1;
+    const nextFont = Math.max(12, Math.min(72, Math.round(original.fontSize * scaleFont)));
+    const nextWidth =
+      hasEast || hasWest
+        ? Math.max(70, Math.round((original.width ?? Math.max(90, origGroupBounds.w - 20)) * sx))
+        : original.width;
     return {
       ...original,
-      x: isWest ? original.x + dx : original.x,
-      y: isNorth ? original.y + dy : original.y,
+      x: nextX,
+      y: nextY,
       fontSize: nextFont,
-      width: nextWidth,
+      ...(typeof nextWidth === 'number' ? { width: nextWidth } : {}),
     };
   }
 
   if (isFreehandAction(original)) {
-    const anchorX = isWest ? origBounds.x + origBounds.w : origBounds.x;
-    const anchorY = isNorth ? origBounds.y + origBounds.h : origBounds.y;
-    const sx = Math.max(0.25, (origBounds.w + effDx) / Math.max(16, origBounds.w));
-    const sy = Math.max(0.25, (origBounds.h + effDy) / Math.max(16, origBounds.h));
     return {
       ...original,
       points: original.points.map((p) => ({
@@ -624,24 +697,55 @@ export function resizeActionFromCorner(
   }
 
   if (!isShapeAction(original)) return original;
-  const x1IsLeft = original.x1 <= original.x2;
-  const y1IsTop = original.y1 <= original.y2;
-  let { x1, y1, x2, y2 } = original;
-  if (isWest) {
-    if (x1IsLeft) x1 += dx;
-    else x2 += dx;
-  } else {
-    if (x1IsLeft) x2 += dx;
-    else x1 += dx;
+
+  // When resizing a single shape (origGroupBounds matches its own padded bounds), move exact edges
+  // directly by (dx, dy) so the opposite anchor edge never drifts by sub-pixel stroke padding!
+  const ownBounds = getActionBounds(original);
+  const isSingleShape =
+    Math.abs(origGroupBounds.x - ownBounds.x) < 1 &&
+    Math.abs(origGroupBounds.y - ownBounds.y) < 1 &&
+    Math.abs(origGroupBounds.w - ownBounds.w) < 1 &&
+    Math.abs(origGroupBounds.h - ownBounds.h) < 1;
+
+  if (isSingleShape) {
+    const x1IsLeft = original.x1 <= original.x2;
+    const y1IsTop = original.y1 <= original.y2;
+    let { x1, y1, x2, y2 } = original;
+    if (hasWest) {
+      if (x1IsLeft) x1 += dx;
+      else x2 += dx;
+    } else if (hasEast) {
+      if (x1IsLeft) x2 += dx;
+      else x1 += dx;
+    }
+    if (hasNorth) {
+      if (y1IsTop) y1 += dy;
+      else y2 += dy;
+    } else if (hasSouth) {
+      if (y1IsTop) y2 += dy;
+      else y1 += dy;
+    }
+    return { ...original, x1, y1, x2, y2 };
   }
-  if (isNorth) {
-    if (y1IsTop) y1 += dy;
-    else y2 += dy;
-  } else {
-    if (y1IsTop) y2 += dy;
-    else y1 += dy;
-  }
-  return { ...original, x1, y1, x2, y2 };
+
+  return {
+    ...original,
+    x1: anchorX + (original.x1 - anchorX) * sx,
+    y1: anchorY + (original.y1 - anchorY) * sy,
+    x2: anchorX + (original.x2 - anchorX) * sx,
+    y2: anchorY + (original.y2 - anchorY) * sy,
+  };
+}
+
+/** Scales a PaintAction from any corner handle (NW / NE / SW / SE) relative to original bounds. */
+export function resizeActionFromCorner(
+  original: PaintAction,
+  origBounds: BoundingBox,
+  corner: ResizeCorner,
+  dx: number,
+  dy: number
+): PaintAction {
+  return resizeActionFromHandle(original, origBounds, corner, dx, dy);
 }
 
 /** Backwards-compatible SE corner resize helper. */

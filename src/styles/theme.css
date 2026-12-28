@@ -12977,10 +12977,52 @@ button:active:not(:disabled),
 .nb-marquee-box {
   position: absolute;
   z-index: 28;
-  border: 1.8px dashed #2563eb;
-  background: rgba(37, 99, 235, 0.08);
+  border: 1.5px dashed #0284c7;
+  background: rgba(2, 132, 199, 0.08);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7);
   pointer-events: none;
 }
+
+/* Authentic Windows MS-Paint Selection Frame (4-way Move cursor + crisp dashed border + 8 white square handles!) */
+.mspaint-selection-box {
+  border: 1.5px dashed #0284c7 !important;
+  border-radius: 0 !important;
+  background: rgba(2, 132, 199, 0.04) !important;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.72) !important;
+  cursor: move !important;
+}
+.mspaint-selection-box:active {
+  cursor: move !important;
+}
+.mspaint-selection-box .pause-sel-toolbar.is-below {
+  top: auto !important;
+  bottom: -34px !important;
+}
+.mspaint-handle {
+  width: 9px !important;
+  height: 9px !important;
+  border-radius: 1px !important;
+  background: #ffffff !important;
+  border: 1.5px solid #0284c7 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+}
+.mspaint-handle:hover {
+  background: #0284c7 !important;
+  border-color: #ffffff !important;
+  transform: scale(1.22);
+}
+.pause-sel-handle.handle-nw { left: -5px; top: -5px; cursor: nwse-resize; }
+.pause-sel-handle.handle-n  { left: 50%; top: -5px; transform: translateX(-50%); cursor: ns-resize; }
+.pause-sel-handle.handle-ne { right: -5px; top: -5px; cursor: nesw-resize; }
+.pause-sel-handle.handle-e  { right: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.pause-sel-handle.handle-se { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.pause-sel-handle.handle-s  { left: 50%; bottom: -5px; transform: translateX(-50%); cursor: ns-resize; }
+.pause-sel-handle.handle-sw { left: -5px; bottom: -5px; cursor: nesw-resize; }
+.pause-sel-handle.handle-w  { left: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+.mspaint-handle.handle-n:hover,
+.mspaint-handle.handle-s:hover { transform: translateX(-50%) scale(1.22); }
+.mspaint-handle.handle-e:hover,
+.mspaint-handle.handle-w:hover { transform: translateY(-50%) scale(1.22); }
 
 .stage-wrap .video-viewport {
   transition:
