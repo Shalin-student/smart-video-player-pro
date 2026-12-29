@@ -13,8 +13,6 @@ import {
   Maximize,
   Maximize2,
   Menu,
-  Mic,
-  MicOff,
   Minimize2,
   Minus,
   PanelRightClose,
@@ -25,7 +23,6 @@ import {
   Repeat1,
   RotateCcw,
   RotateCw,
-  Search,
   Settings,
   SkipBack,
   SkipForward,
@@ -51,7 +48,6 @@ import {
 } from '../types/player';
 import { VideoAudioEngine } from '../lib/audioEngine';
 import { AdaptivePaceTracker, AdaptivePaceZone, snapYouTubePlaybackRate } from '../lib/adaptivePace';
-import { LookupLang } from '../lib/conceptLookup';
 import { extractAudioWaveformPeaks } from '../lib/waveform';
 import {
   bindMediaSessionHandlers,
@@ -335,21 +331,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const userForcedCcOffRef = useRef(false);
   const prevSubTrackCountRef = useRef<number>(video?.subtitleTracks?.length ?? 0);
   const prevSubVideoIdRef = useRef<string | undefined>(video?.id);
-  const [soundCuesEnabled, setSoundCuesEnabled] = useState(true);
-  const [liveSoundCue, setLiveSoundCue] = useState<string | null>(null);
-  const [liveSpeechActive, setLiveSpeechActive] = useState(false);
-  const [liveSpeechText, setLiveSpeechText] = useState<string | null>(null);
-  const [liveSpeechError, setLiveSpeechError] = useState<string | null>(null);
-  const [speechLang, setSpeechLang] = useState<'en-IN' | 'hi-IN' | 'gu-IN' | 'en-US'>('en-IN');
-  const [lookupLang, setLookupLang] = useState<LookupLang>('en');
-  const [quickLookupInput, setQuickLookupInput] = useState('');
-  const [externalLookupTerm, setExternalLookupTerm] = useState<string | null>(null);
   const [embeddedCueText, setEmbeddedCueText] = useState<string | null>(null);
   const ccPopoverRef = useRef<HTMLDivElement | null>(null);
   const subtitleFileInputRef = useRef<HTMLInputElement | null>(null);
   const bulkSubtitleFilesInputRef = useRef<HTMLInputElement | null>(null);
-  const speechRecRef = useRef<{ stop: () => void } | null>(null);
-  const wasPlayingBeforeLookupRef = useRef(false);
   const [theaterAnimActive, setTheaterAnimActive] = useState(false);
   const [pipAnimActive, setPipAnimActive] = useState(false);
   const [showStatsHud, setShowStatsHud] = useState(false);
@@ -424,7 +409,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const silenceSkipRef = useRef(settings.audioEq.silenceSkip);
-  silenceSkipRef.current = settings.audioEq.silenceSkip;
+  const manualSpeedLockUntilRef = useRef(0);
+  useEffect(() => {
+    if (Date.now() < manualSpeedLockUntilRef.current && settings.audioEq.silenceSkip) {
+      return;
+    }
+    silenceSkipRef.current = settings.audioEq.silenceSkip;
+  }, [settings.audioEq.silenceSkip]);
   const isRecordingClipRef = useRef(isRecordingClip);
   isRecordingClipRef.current = isRecordingClip;
   const pauseSpaceActivatedRef = useRef(false);
@@ -437,7 +428,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const osdTimerRef = useRef<number | null>(null);
   const hideTimerRef = useRef<number | null>(null);
   const lastWatchTickRef = useRef<number>(Date.now());
-  const musicHoldCountRef = useRef<number>(0);
   const spaceHoldTimerRef = useRef<number | null>(null);
   const spaceHeldActiveRef = useRef<boolean>(false);
   const pauseSpaceHoldRef = useRef<number | null>(null);
@@ -766,8 +756,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
     const el = videoRef.current;
     if (el) {
-      el.defaultPlaybackRate = clamped;
-      el.playbackRate = clamped;
       const pitched = el as HTMLVideoElement & {
         preservesPitch?: boolean;
         webkitPreservesPitch?: boolean;
@@ -776,16 +764,24 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       if ('preservesPitch' in pitched) pitched.preservesPitch = true;
       if ('webkitPreservesPitch' in pitched) pitched.webkitPreservesPitch = true;
       if ('mozPreservesPitch' in pitched) pitched.mozPreservesPitch = true;
-      // Next-frame invariant guard so browser media pipeline never reverts the rate on play/seek transitions
-      window.requestAnimationFrame(() => {
+      el.defaultPlaybackRate = clamped;
+      el.playbackRate = clamped;
+      // Ensure Web Audio context (if previously attached) stays awake so speed updates never stall audio!
+      if (!el.paused) {
+        audioEngineRef.current?.resume();
+      }
+      // Next-frame + 60ms invariant guard so Chrome's media pipeline NEVER silently reverts playbackRate to 1x
+      const verifyLocalRate = () => {
         const curEl = videoRef.current;
         if (!curEl || spaceHeldActiveRef.current || isRecordingClipRef.current) return;
         const expected = silenceSkipRef.current ? adaptiveRateRef.current : desiredRateRef.current;
-        if (Math.abs(curEl.playbackRate - expected) > 0.02) {
+        if (Math.abs(curEl.playbackRate - expected) > 0.01) {
           curEl.defaultPlaybackRate = expected;
           curEl.playbackRate = expected;
         }
-      });
+      };
+      window.requestAnimationFrame(verifyLocalRate);
+      window.setTimeout(verifyLocalRate, 60);
     }
     if (ytPlayerRef.current && ytReadyRef.current) {
       try {
@@ -827,8 +823,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   // Unified Smart Adaptive toggle (used by Settings Popover + Studio FX Sidebar so Web Audio ALWAYS unlocks in user gesture!)
   const handleToggleSmartAdaptive = useCallback(
     (next: boolean) => {
+      manualSpeedLockUntilRef.current = 0;
       silenceSkipRef.current = next;
-      const startRate = next ? 1.4 : desiredRateRef.current;
+      const startRate = next ? 1.35 : desiredRateRef.current;
       adaptiveTrackerRef.current.reset(startRate);
       adaptiveRateRef.current = startRate;
 
@@ -844,7 +841,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           active: true,
           rate: startRate,
           zone: 'normal',
-          label: `Steady · ${startRate.toFixed(1)}×`,
+          label: `Steady · ${startRate.toFixed(2)}×`,
         });
       } else {
         setAdaptiveState((prev) => ({ ...prev, active: false, rate: desiredRateRef.current }));
@@ -859,7 +856,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         next
           ? video?.sourceType === 'youtube' && !video?.subtitleTracks?.length
             ? 'Smart Adaptive ON (load .SRT/.VTT or local video for live speech pace)'
-            : 'Smart Adaptive ON (1.0× dense ↔ 2.0× casual)'
+            : 'Smart Adaptive ON (1.0× – 1.8×)'
           : `Smart Adaptive OFF (${desiredRateRef.current}×)`
       );
     },
@@ -1012,7 +1009,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     settings.playbackRate,
     settings.audioEq,
     ccEnabled,
-    soundCuesEnabled,
     isHold2x,
     corsBypass,
     getAudioEngine,
@@ -1044,17 +1040,16 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     setLeftStudioOpen(false);
     const el = videoRef.current;
     setIsPlaying(false);
-    adaptiveTrackerRef.current.reset(settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate);
+    adaptiveTrackerRef.current.reset(settings.audioEq.silenceSkip ? 1.35 : settings.playbackRate);
     audioEngineRef.current?.resetGainCalibration();
     desiredRateRef.current = settings.playbackRate;
-    adaptiveRateRef.current = settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate;
+    adaptiveRateRef.current = settings.audioEq.silenceSkip ? 1.35 : settings.playbackRate;
     setAdaptiveState({
       active: settings.audioEq.silenceSkip,
-      rate: settings.audioEq.silenceSkip ? 1.4 : settings.playbackRate,
+      rate: settings.audioEq.silenceSkip ? 1.35 : settings.playbackRate,
       zone: 'normal',
-      label: 'Steady · 1.4×',
+      label: 'Steady · 1.35×',
     });
-    setLiveSoundCue(null);
     setEmbeddedCueText(null);
     if (video?.subtitleTracks?.length) {
       setCcEnabled(true);
@@ -1181,86 +1176,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
   }, [ccEnabled, video?.sourceType, video?.id]);
 
-  // Optional browser live speech-to-text CC (same-language spoken captions when no .srt is attached)
-  const speechRecognitionCtor = useMemo(() => {
-    if (typeof window === 'undefined') return null;
-    const w = window as unknown as {
-      SpeechRecognition?: new () => {
-        continuous: boolean;
-        interimResults: boolean;
-        lang: string;
-        onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-      webkitSpeechRecognition?: new () => {
-        continuous: boolean;
-        interimResults: boolean;
-        lang: string;
-        onresult: ((ev: { results: ArrayLike<{ 0?: { transcript?: string } }> }) => void) | null;
-        onerror: (() => void) | null;
-        onend: (() => void) | null;
-        start: () => void;
-        stop: () => void;
-      };
-    };
-    return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-  }, []);
-
-  useEffect(() => {
-    if (!ccEnabled || !liveSpeechActive || !speechRecognitionCtor) {
-      speechRecRef.current?.stop();
-      speechRecRef.current = null;
-      if (!liveSpeechActive) setLiveSpeechText(null);
-      return;
-    }
-    let stopped = false;
-    const rec = new speechRecognitionCtor();
-    rec.continuous = true;
-    rec.interimResults = true;
-    rec.lang = speechLang;
-    rec.onresult = (ev) => {
-      const idx = ev.results.length - 1;
-      const transcript = ev.results[idx]?.[0]?.transcript?.trim();
-      if (transcript) setLiveSpeechText(transcript);
-    };
-    rec.onerror = () => {
-      if (!stopped) {
-        setLiveSpeechActive(false);
-        setLiveSpeechError('Live Speech CC needs microphone access (or use Load .SRT / .VTT).');
-      }
-    };
-    rec.onend = () => {
-      if (!stopped) {
-        try {
-          rec.start();
-        } catch {
-          setLiveSpeechActive(false);
-        }
-      }
-    };
-    try {
-      setLiveSpeechError(null);
-      rec.start();
-      speechRecRef.current = rec;
-    } catch {
-      setLiveSpeechActive(false);
-      setLiveSpeechError('Could not start Live Speech recognition in this browser.');
-    }
-    return () => {
-      stopped = true;
-      try {
-        rec.stop();
-      } catch {
-        // ignore
-      }
-      speechRecRef.current = null;
-    };
-  }, [ccEnabled, liveSpeechActive, speechLang, speechRecognitionCtor]);
-
-  // Ambient glow (4-quadrant vivid glow on Local + YouTube!) + Smart Adaptive Speech Pace + Live Sound Cues + Stats HUD
+  // Ambient glow (4-quadrant vivid glow on Local + YouTube!) + Smart Adaptive Speech Pace + Stats HUD
   useEffect(() => {
     if (!video) return;
     const sampleCanvas = document.createElement('canvas');
@@ -1400,7 +1316,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
       }
       ambientSubTick += 1;
 
-      // Compute real-time speech metrics ONLY when Smart Adaptive is active (or CC live music detection without .SRT)
+      // Compute real-time speech metrics ONLY when Smart Adaptive is explicitly active
+      // (never needlessly attaches Web Audio MediaElementSourceNode during normal playback!)
       let metrics: {
         rms: number;
         speechEnergy: number;
@@ -1409,11 +1326,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         isTransientClick: boolean;
         isMusicLike: boolean;
       } | null = null;
-      if (
-        !el.paused &&
-        !corsBypass &&
-        (adaptiveOn || (ccEnabled && soundCuesEnabled && !activeCueRef.current))
-      ) {
+      if (!el.paused && !corsBypass && adaptiveOn) {
         const engine = getAudioEngine();
         if (engine.attach(el)) {
           engine.resume();
@@ -1423,23 +1336,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         }
       }
 
-      // Live audio sound cue detector for Closed Captions (e.g. [music])
-      if (ccEnabled && soundCuesEnabled && !el.paused && metrics) {
-        if (metrics.isMusicLike) {
-          musicHoldCountRef.current += 1;
-          if (musicHoldCountRef.current >= 3) {
-            setLiveSoundCue((prev) => (prev === '[music]' ? prev : '[music]'));
-          }
-        } else {
-          musicHoldCountRef.current = 0;
-          setLiveSoundCue((prev) => (prev !== null ? null : prev));
-        }
-      } else {
-        musicHoldCountRef.current = 0;
-        setLiveSoundCue((prev) => (prev !== null ? null : prev));
-      }
-
-      // Smart Adaptive Pace Engine (Adjust to speech pace: 1.0x fast/dense <-> 2.0x casual/relaxed, never overwrites desiredRateRef!)
+      // Smart Adaptive Pace Engine (Adjust to speech pace: 1.0x dense/fast <-> 1.8x casual/writing)
       if (
         !el.paused &&
         !spaceHeldActiveRef.current &&
@@ -1506,8 +1403,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     getAudioEngine,
     settings.ambientGlow,
     settings.audioEq.silenceSkip,
-    ccEnabled,
-    soundCuesEnabled,
     abRange.a,
     abRange.b,
     showStatsHud,
@@ -2085,14 +1980,18 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
         : rawClamped;
 
       // Explicit speed selection always cancels temporary hold-2x & Smart Adaptive override synchronously
+      // and guards silenceSkipRef against stale prop renders until React commits silenceSkip: false!
+      manualSpeedLockUntilRef.current = Date.now() + 800;
       if (spaceHeldActiveRef.current) {
         spaceHeldActiveRef.current = false;
         setIsHold2x(false);
       }
       silenceSkipRef.current = false;
+      desiredRateRef.current = effectiveRate;
+      adaptiveRateRef.current = effectiveRate;
       adaptiveTrackerRef.current.reset(effectiveRate);
       setAdaptiveState((prev) => (prev.active ? { ...prev, active: false, rate: effectiveRate } : prev));
-      applyPlaybackRate(effectiveRate);
+      applyPlaybackRate(effectiveRate, false);
       onUpdateSettings((prev) => ({
         ...prev,
         playbackRate: effectiveRate,
@@ -3706,71 +3605,17 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             }}
           />
 
-          {/* Interactive Closed Captions (CC) + Sound Cues + Instant Word Definition & Concept Lookup */}
-          {(ccEnabled || externalLookupTerm) && video && !miniMode && !video.isEphemeral && !showPauseStudio && !notebookMode && (
+          {/* Clean, Simple Closed Captions (CC) for .SRT / .VTT tracks (no clickable word lookup / no live speech) */}
+          {ccEnabled && video && !miniMode && !video.isEphemeral && !showPauseStudio && !notebookMode && (
             <CaptionOverlay
-              text={ccEnabled ? (activeCue?.text ?? embeddedCueText ?? (liveSpeechActive ? liveSpeechText : null)) : null}
-              soundCue={
-                ccEnabled &&
-                soundCuesEnabled &&
-                liveSoundCue &&
-                !(activeCue?.text && /\[[^\]]+\]/.test(activeCue.text))
-                  ? liveSoundCue
-                  : null
-              }
-              emptyHint={
-                ccEnabled &&
-                !activeSubtitleTrack &&
-                !embeddedCueText &&
-                !liveSpeechText
-              }
+              text={activeCue?.text ?? embeddedCueText ?? null}
+              emptyHint={!activeSubtitleTrack && !embeddedCueText}
               isYouTube={video.sourceType === 'youtube'}
               controlsVisible={controlsVisible || !isPlaying || showSpeedMenu || showCcMenu}
-              externalLookupTerm={externalLookupTerm}
-              onExternalLookupConsumed={() => setExternalLookupTerm(null)}
               styleConfig={settings.subtitleStyle}
-              lookupLang={lookupLang}
-              onChangeLookupLang={setLookupLang}
-              onPauseForLookup={() => {
-                wasPlayingBeforeLookupRef.current = isPlayingRef.current;
-                if (isPlayingRef.current) {
-                  videoRef.current?.pause();
-                  ytPlayerRef.current?.pauseVideo();
-                }
-              }}
-              onResumeAfterLookup={() => {
-                if (wasPlayingBeforeLookupRef.current) {
-                  wasPlayingBeforeLookupRef.current = false;
-                  videoRef.current?.play().catch(() => {});
-                  ytPlayerRef.current?.playVideo();
-                }
-              }}
-              onSaveTermToBookmark={(term, definition) => {
-                onSaveBookmarkNote({
-                  timestamp: currentTime,
-                  title: `Concept: ${term}`,
-                  note: definition,
-                  tag: 'important',
-                  thumbnail: captureFrameDataUrl(360),
-                });
-                onNotify(`Saved "${term}" to Bookmarks`, 'success');
-              }}
               onImportSubtitleClick={
                 onAddSubtitleTrack ? () => subtitleFileInputRef.current?.click() : undefined
               }
-              onToggleLiveSpeech={
-                speechRecognitionCtor
-                  ? () => {
-                      setLiveSpeechActive((v) => {
-                        const next = !v;
-                        triggerOsd(next ? `Live Speech CC ON (${speechLang})` : 'Live Speech CC OFF');
-                        return next;
-                      });
-                    }
-                  : undefined
-              }
-              liveSpeechActive={liveSpeechActive}
-              liveSpeechSupported={Boolean(speechRecognitionCtor)}
             />
           )}
 
@@ -3937,13 +3782,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
           {isHold2x && !miniMode && (
             <div className="osd-badge" style={{ top: 18 }}>
               <Zap size={14} /> 2.0x HOLD SPEED
-            </div>
-          )}
-
-          {/* Stable Smart Adaptive Pace Pill (Top-Right ONLY — shows live actual adaptive speed cleanly without overlap!) */}
-          {settings.audioEq.silenceSkip && !showPauseStudio && !miniMode && !notebookMode && (
-            <div className={`adaptive-pace-pill zone-${adaptiveState.zone}`} data-testid="smart-adaptive-pill">
-              <Zap size={12} /> Smart Adaptive · {adaptiveState.label}
             </div>
           )}
 
@@ -4255,7 +4093,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                         toggleClosedCaptions();
                         setShowCcMenu(false);
                       }}
-                      title="Closed Captions & Concept Lookup (C)"
+                      title="Closed Captions (.SRT / .VTT) (C)"
                       aria-label="Closed Captions"
                       aria-pressed={ccEnabled}
                     >
@@ -4263,8 +4101,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                     </button>
 
                     {showCcMenu && (
-                      <div className="speed-popover yt-cc-popover">
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                      <div
+                        className="speed-popover yt-cc-popover"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
                           <span style={{ fontSize: 12, fontWeight: 800, color: '#ffffff' }}>Closed Captions (CC)</span>
                           <button
                             type="button"
@@ -4279,65 +4121,9 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                           </button>
                         </div>
 
-                        <div style={{ fontSize: 10.5, color: '#94a3b8', marginBottom: 8, lineHeight: 1.4 }}>
-                          Same-language captions with sound cues (<em>[music]</em>). Click or highlight any word for English / हिन्दी / ગુજરાતી definitions.
-                        </div>
-
-                        {/* Quick Concept Lookup Search (works on YouTube & local videos even without .SRT!) */}
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const term = quickLookupInput.trim();
-                            if (term.length >= 2) {
-                              setExternalLookupTerm(term);
-                              setQuickLookupInput('');
-                              setShowCcMenu(false);
-                            }
-                          }}
-                          style={{ display: 'flex', gap: 5, marginBottom: 8 }}
-                        >
-                          <input
-                            type="text"
-                            value={quickLookupInput}
-                            onChange={(e) => setQuickLookupInput(e.target.value)}
-                            placeholder="Lookup concept (e.g. trigonometry)…"
-                            aria-label="Quick concept lookup"
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              height: 28,
-                              padding: '0 8px',
-                              borderRadius: 7,
-                              border: '1px solid rgba(255,255,255,0.18)',
-                              background: 'rgba(255,255,255,0.07)',
-                              color: '#ffffff',
-                              fontSize: 11,
-                            }}
-                          />
-                          <button
-                            type="submit"
-                            style={{
-                              height: 28,
-                              padding: '0 9px',
-                              borderRadius: 7,
-                              border: 'none',
-                              background: '#6366f1',
-                              color: '#ffffff',
-                              fontSize: 11,
-                              fontWeight: 700,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 4,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <Search size={12} /> Go
-                          </button>
-                        </form>
-
-                        {/* Caption Font Size & Timing Offset Quick Controls */}
+                        {/* Caption Text Size Controls */}
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 8 }}>
-                          <span style={{ fontSize: 10.5, color: '#cbd5e1', fontWeight: 700 }}>Text Size</span>
+                          <span style={{ fontSize: 11, color: '#cbd5e1', fontWeight: 700 }}>Text Size</span>
                           <div style={{ display: 'flex', gap: 3 }}>
                             {(
                               [
@@ -4345,6 +4131,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                                 ['M', 19],
                                 ['L', 23],
                                 ['XL', 27],
+                                ['XXL', 32],
                               ] as const
                             ).map(([lbl, px]) => (
                               <button
@@ -4414,16 +4201,10 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                           </div>
                         )}
 
-                        {liveSpeechError && (
-                          <div style={{ fontSize: 10.5, color: '#fca5a5', marginBottom: 6, lineHeight: 1.35 }}>
-                            {liveSpeechError}
-                          </div>
-                        )}
-
                         {video && video.subtitleTracks.length > 0 && (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 8 }}>
                             <span style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', color: '#94a3b8' }}>
-                              Caption Tracks
+                              Language / Caption Tracks
                             </span>
                             {video.subtitleTracks.map((tr) => (
                               <button
@@ -4445,7 +4226,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                                 }}
                               >
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                  {tr.label} ({tr.cues.length})
+                                  {tr.label} {tr.lang ? `(${tr.lang.toUpperCase()})` : ''} · {tr.cues.length}
                                 </span>
                                 {activeSubtitleTrack?.id === tr.id && (
                                   <span style={{ fontSize: 10, color: '#ff4d6d', fontWeight: 800 }}>ACTIVE</span>
@@ -4456,89 +4237,22 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                         )}
 
                         <div className="yt-setting-toggle-list">
-                          <button
-                            type="button"
-                            className="yt-setting-toggle-row"
-                            onClick={() => {
-                              setSoundCuesEnabled((v) => !v);
-                              triggerOsd(!soundCuesEnabled ? 'Sound Cues [music] ON' : 'Sound Cues OFF');
-                            }}
-                          >
-                            <span>Sound Cues ([music], etc.)</span>
-                            <span className={`yt-switch ${soundCuesEnabled ? 'on' : ''}`}>
-                              <span className="yt-switch-knob" />
-                            </span>
-                          </button>
-
-                          {speechRecognitionCtor && video?.sourceType !== 'youtube' && (
-                            <button
-                              type="button"
-                              className="yt-setting-toggle-row"
-                              onClick={() => {
-                                setCcEnabled(true);
-                                setLiveSpeechActive((v) => {
-                                  const next = !v;
-                                  triggerOsd(next ? `Live Speech CC ON (${speechLang})` : 'Live Speech CC OFF');
-                                  return next;
-                                });
-                              }}
-                            >
-                              <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                {liveSpeechActive ? <Mic size={13} color="#4ade80" /> : <MicOff size={13} />}
-                                Live Speech CC
-                              </span>
-                              <span className={`yt-switch ${liveSpeechActive ? 'on' : ''}`}>
-                                <span className="yt-switch-knob" />
-                              </span>
-                            </button>
-                          )}
-
-                          {speechRecognitionCtor && liveSpeechActive && (
-                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', padding: '2px 0' }}>
-                              {(
-                                [
-                                  ['en-IN', 'English (IN)'],
-                                  ['hi-IN', 'हिन्दी'],
-                                  ['gu-IN', 'ગુજરાતી'],
-                                  ['en-US', 'English (US)'],
-                                ] as const
-                              ).map(([code, lbl]) => (
-                                <button
-                                  key={code}
-                                  type="button"
-                                  onClick={() => setSpeechLang(code)}
-                                  style={{
-                                    padding: '3px 7px',
-                                    borderRadius: 6,
-                                    border: '1px solid rgba(255,255,255,0.16)',
-                                    background: speechLang === code ? '#ff0033' : 'rgba(255,255,255,0.06)',
-                                    color: '#fff',
-                                    fontSize: 10.5,
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                  }}
-                                >
-                                  {lbl}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-
                           {onAddSubtitleTrack && (
                             <button
                               type="button"
                               className="yt-setting-toggle-row"
                               style={{
-                                marginTop: 4,
-                                padding: '6px 8px',
+                                marginTop: 2,
+                                padding: '7px 8px',
                                 borderRadius: 7,
-                                background: 'rgba(99,102,241,0.18)',
+                                background: 'rgba(99,102,241,0.22)',
+                                border: '1px solid rgba(129,140,248,0.35)',
                                 justifyContent: 'center',
-                                fontWeight: 700,
+                                fontWeight: 800,
                               }}
                               onClick={() => subtitleFileInputRef.current?.click()}
                             >
-                              <Upload size={13} /> Load .SRT / .VTT (This Video)
+                              <Upload size={13} /> Upload .SRT / .VTT (This Video)
                             </button>
                           )}
 
@@ -4549,7 +4263,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                               data-testid="cc-bulk-folder-btn"
                               style={{
                                 marginTop: 4,
-                                padding: '6px 8px',
+                                padding: '7px 8px',
                                 borderRadius: 7,
                                 background: 'rgba(34,197,94,0.2)',
                                 border: '1px solid rgba(74,222,128,0.38)',
@@ -4563,7 +4277,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                                 onPickBulkSubtitleFolder();
                               }}
                             >
-                              <FolderOpen size={13} /> Pick Subtitle Folder (All Videos)
+                              <FolderOpen size={13} /> Bulk Upload Folder (All Videos)
                             </button>
                           )}
 
@@ -4573,8 +4287,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                               className="yt-setting-toggle-row"
                               data-testid="cc-bulk-files-btn"
                               style={{
-                                marginTop: 3,
-                                padding: '6px 8px',
+                                marginTop: 4,
+                                padding: '7px 8px',
                                 borderRadius: 7,
                                 background: 'rgba(255,255,255,0.08)',
                                 justifyContent: 'center',
@@ -4582,7 +4296,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                               }}
                               onClick={() => bulkSubtitleFilesInputRef.current?.click()}
                             >
-                              <Captions size={13} /> Pick All .SRT / .VTT Files (Playlist)
+                              <Captions size={13} /> Bulk Upload .SRT / .VTT Files
                             </button>
                           )}
                         </div>
@@ -4707,8 +4421,12 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                                 key={rate}
                                 type="button"
                                 disabled={isYtLocked}
+                                data-testid={`speed-opt-${rate}`}
                                 className={`yt-speed-chip ${isActive ? 'active' : ''} ${isYtLocked ? 'is-yt-locked' : ''}`}
-                                onClick={() => changeSpeed(rate)}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  changeSpeed(rate);
+                                }}
                                 title={
                                   isYtLocked
                                     ? 'YouTube allows up to 2× max — import local video for 2.5× to 4×'
@@ -4719,49 +4437,6 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                               </button>
                             );
                           })}
-                        </div>
-                        <div style={{ marginBottom: 10 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#9ca3af', marginBottom: 5 }}>
-                            <span>Fine tune</span>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                              <button
-                                type="button"
-                                className="yt-speed-step-btn"
-                                onClick={() =>
-                                  changeSpeed(
-                                    settings.playbackRate - (video?.sourceType === 'youtube' ? 0.25 : 0.1)
-                                  )
-                                }
-                                aria-label="Decrease speed"
-                              >
-                                −
-                              </button>
-                              <span style={{ fontFamily: 'monospace', color: '#e2e8f0', minWidth: 40, textAlign: 'center', fontWeight: 700 }}>
-                                {(video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate).toFixed(2)}x
-                              </span>
-                              <button
-                                type="button"
-                                className="yt-speed-step-btn"
-                                onClick={() =>
-                                  changeSpeed(
-                                    settings.playbackRate + (video?.sourceType === 'youtube' ? 0.25 : 0.1)
-                                  )
-                                }
-                                aria-label="Increase speed"
-                              >
-                                +
-                              </button>
-                            </div>
-                          </div>
-                          <input
-                            type="range"
-                            className="yt-speed-range"
-                            min={0.25}
-                            max={video?.sourceType === 'youtube' ? 2 : 4}
-                            step={video?.sourceType === 'youtube' ? 0.25 : 0.05}
-                            value={video?.sourceType === 'youtube' ? Math.min(2, settings.playbackRate) : settings.playbackRate}
-                            onChange={(e) => changeSpeed(parseFloat(e.target.value))}
-                          />
                         </div>
 
                         <div className="yt-setting-toggle-list">
@@ -4775,7 +4450,7 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                                 <Zap size={13} color="#4ade80" /> Smart Adaptive
                               </span>
                               <span style={{ fontSize: 10, color: '#94a3b8', fontWeight: 500 }}>
-                                Adjust to speech pace (1.0× – 2.0×)
+                                Adjust to speech pace (1.0× – 1.8×)
                               </span>
                             </span>
                             <span className={`yt-switch ${settings.audioEq.silenceSkip ? 'on' : ''}`}>

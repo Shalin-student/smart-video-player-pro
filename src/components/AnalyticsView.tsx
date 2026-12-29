@@ -2,12 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Award,
-  BarChart3,
+  BookOpen,
   Calendar,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Crown,
   Database,
   Flame,
   HardDrive,
@@ -17,11 +18,14 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Target,
   Trash2,
   TrendingUp,
+  Trophy,
+  Zap,
 } from 'lucide-react';
 import { Bookmark, DailyWatchStats, PlayerAppState, Playlist } from '../types/player';
-import { calculateStreaks } from '../lib/storage';
+import { calculateStreaks, STREAK_MIN_SECONDS } from '../lib/storage';
 import { computeCourseEtaAndTimeSaved } from '../lib/lectureIntelligence';
 import {
   extractPlaylistDailyStats,
@@ -50,14 +54,70 @@ interface AnalyticsViewProps {
   onClearBookmarks: () => void;
   onClearWatchHistory: () => void;
   onClearCachedVideos: () => Promise<void>;
-  onLoadSampleHistory: () => void;
   onResetAllData: () => Promise<boolean>;
   onGoHome: () => void;
   onOpenQuickMenu: () => void;
   backupSection?: React.ReactNode;
 }
 
-const DONUT_PALETTE = ['#6366f1', '#14b8a6', '#f59e0b', '#ec4899', '#38bdf8', '#a855f7', '#22c55e'];
+const DONUT_PALETTE = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4', '#8b5cf6', '#22c55e'];
+
+type BadgeTier = 'LOCKED' | 'BRONZE' | 'SILVER' | 'GOLD' | 'DIAMOND';
+
+interface TieredBadge {
+  id: string;
+  title: string;
+  subtitle: string;
+  tier: BadgeTier;
+  progressPct: number;
+  currentLabel: string;
+  nextLabel: string;
+  unlocked: boolean;
+  accent: string;
+  icon: 'flame' | 'clock' | 'trophy' | 'target' | 'book' | 'zap' | 'calendar' | 'crown';
+}
+
+function buildTieredBadge(
+  id: string,
+  title: string,
+  subtitle: string,
+  value: number,
+  thresholds: readonly [number, number, number, number],
+  formatVal: (n: number) => string,
+  accent: string,
+  icon: TieredBadge['icon']
+): TieredBadge {
+  const [t1, t2, t3, t4] = thresholds;
+  let tier: BadgeTier = 'LOCKED';
+  let nextTarget = t1;
+  if (value >= t4) {
+    tier = 'DIAMOND';
+    nextTarget = t4;
+  } else if (value >= t3) {
+    tier = 'GOLD';
+    nextTarget = t4;
+  } else if (value >= t2) {
+    tier = 'SILVER';
+    nextTarget = t3;
+  } else if (value >= t1) {
+    tier = 'BRONZE';
+    nextTarget = t2;
+  }
+  const progressPct =
+    tier === 'DIAMOND' ? 100 : Math.min(100, Math.round((Math.max(0, value) / Math.max(1, nextTarget)) * 100));
+  return {
+    id,
+    title,
+    subtitle,
+    tier,
+    progressPct,
+    currentLabel: formatVal(value),
+    nextLabel: tier === 'DIAMOND' ? 'MAX TIER' : `Next: ${formatVal(nextTarget)}`,
+    unlocked: tier !== 'LOCKED',
+    accent,
+    icon,
+  };
+}
 
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   state,
@@ -71,7 +131,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   onClearBookmarks,
   onClearWatchHistory,
   onClearCachedVideos,
-  onLoadSampleHistory,
   onResetAllData,
   onGoHome,
   onOpenQuickMenu,
@@ -169,6 +228,24 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     persistent: false,
   });
   const [confirmAction, setConfirmAction] = useState<'bookmarks' | 'history' | 'vault' | 'reset' | null>(null);
+  const [goalDraft, setGoalDraft] = useState<string>(String(dailyGoalMinutes));
+  const [editingGoal, setEditingGoal] = useState(false);
+
+  useEffect(() => {
+    setGoalDraft(String(dailyGoalMinutes));
+  }, [dailyGoalMinutes]);
+
+  const commitCustomGoal = (raw: string) => {
+    const parsed = Math.round(Number(raw));
+    if (Number.isFinite(parsed) && parsed >= 5) {
+      const clamped = Math.max(5, Math.min(1440, parsed));
+      onChangeDailyGoal(clamped);
+      setGoalDraft(String(clamped));
+    } else {
+      setGoalDraft(String(dailyGoalMinutes));
+    }
+    setEditingGoal(false);
+  };
 
   const refreshStorage = () => {
     countStoredDirectoryHandles().then(setLinkedFolderCount).catch(() => {});
@@ -487,14 +564,144 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   const todayMinutes = Math.round(streaks.todaySeconds / 60);
   const goalPct = Math.min(100, Math.round((todayMinutes / Math.max(1, dailyGoalMinutes)) * 100));
+  const streakMinMins = Math.round(STREAK_MIN_SECONDS / 60);
+  const minsLeftForStreak = Math.max(0, Math.ceil((STREAK_MIN_SECONDS - streaks.todaySeconds) / 60));
 
-  const achievements = [
-    { title: 'Privacy Pioneer', desc: '100% local learning vault active', unlocked: true },
-    { title: 'Deep Focus Streak', desc: 'Maintain a 3+ day learning streak', unlocked: streaks.best >= 3 },
-    { title: 'Visual Note Taker', desc: 'Capture 3+ timestamped bookmarks', unlocked: scopedBookmarks.length >= 3 },
-    { title: 'Course Finisher', desc: 'Complete at least 1 lesson', unlocked: totals.completed >= 1 },
-    { title: 'Marathon Learner', desc: 'Accumulate 5+ hours of study', unlocked: totals.totalSeconds >= 5 * 3600 },
-  ];
+  const scopedPdfNotesCount = useMemo(
+    () =>
+      selectedPlaylist
+        ? state.pdfQueue.filter((q) => q.playlistId === selectedPlaylist.id).length
+        : state.pdfQueue.length,
+    [state.pdfQueue, selectedPlaylist]
+  );
+
+  const achievements = useMemo<TieredBadge[]>(() => {
+    const watchHours = totals.totalSeconds / 3600;
+    const savedMins = Math.round(courseEta.timeSavedSeconds / 60);
+    const notesTotal = scopedBookmarks.length + scopedPdfNotesCount;
+    const consistentDays = playlistTimelineMeta
+      ? playlistTimelineMeta.activeDaysSinceStart
+      : activeDaysCount;
+
+    return [
+      buildTieredBadge(
+        'iron-streak',
+        'Iron Discipline Streak',
+        `Study ${streakMinMins}m+ daily without breaking chain`,
+        streaks.best,
+        [3, 7, 21, 60],
+        (n) => `${n}d`,
+        '#f59e0b',
+        'flame'
+      ),
+      buildTieredBadge(
+        'deep-hours',
+        'Deep Focus Hours',
+        'Total focused study time logged',
+        Math.floor(watchHours),
+        [2, 15, 50, 150],
+        (n) => `${n}h`,
+        '#6366f1',
+        'clock'
+      ),
+      buildTieredBadge(
+        'lecture-finisher',
+        'Lecture Finisher',
+        'Full lessons completed to mastery',
+        totals.completed,
+        [1, 10, 35, 100],
+        (n) => `${n} done`,
+        '#10b981',
+        'trophy'
+      ),
+      buildTieredBadge(
+        'daily-crusher',
+        'Daily Goal Crusher',
+        `Hit your custom ${dailyGoalMinutes}m daily target`,
+        goalPct,
+        [50, 100, 125, 150],
+        (n) => `${n}%`,
+        '#8b5cf6',
+        'target'
+      ),
+      buildTieredBadge(
+        'recall-architect',
+        'Active Recall Architect',
+        'Visual bookmarks & annotated PDF slides',
+        notesTotal,
+        [3, 15, 45, 120],
+        (n) => `${n} notes`,
+        '#ec4899',
+        'book'
+      ),
+      buildTieredBadge(
+        'speed-master',
+        'Smart Speed Mastery',
+        'Net time saved watching above 1.0×',
+        savedMins,
+        [30, 180, 600, 1800],
+        (n) => (n >= 60 ? `${Math.round(n / 60)}h` : `${n}m`),
+        '#06b6d4',
+        'zap'
+      ),
+      buildTieredBadge(
+        'consistency-warrior',
+        'Consistency Warrior',
+        'Total active study days recorded',
+        consistentDays,
+        [5, 15, 45, 120],
+        (n) => `${n} days`,
+        '#14b8a6',
+        'calendar'
+      ),
+      buildTieredBadge(
+        'course-conqueror',
+        'Course Conqueror',
+        'Overall syllabus completion mastery',
+        totals.rate,
+        [25, 50, 75, 100],
+        (n) => `${n}%`,
+        '#eab308',
+        'crown'
+      ),
+    ];
+  }, [
+    totals.totalSeconds,
+    totals.completed,
+    totals.rate,
+    courseEta.timeSavedSeconds,
+    scopedBookmarks.length,
+    scopedPdfNotesCount,
+    playlistTimelineMeta,
+    activeDaysCount,
+    streakMinMins,
+    streaks.best,
+    dailyGoalMinutes,
+    goalPct,
+  ]);
+
+  const unlockedBadgeCount = achievements.filter((b) => b.unlocked).length;
+
+  const renderBadgeIcon = (kind: TieredBadge['icon']) => {
+    switch (kind) {
+      case 'flame':
+        return <Flame size={16} />;
+      case 'clock':
+        return <Clock size={16} />;
+      case 'trophy':
+        return <Trophy size={16} />;
+      case 'target':
+        return <Target size={16} />;
+      case 'book':
+        return <BookOpen size={16} />;
+      case 'zap':
+        return <Zap size={16} />;
+      case 'calendar':
+        return <Calendar size={16} />;
+      case 'crown':
+        return <Crown size={16} />;
+    }
+  };
 
   // SVG Donut math
   const donutR = 64;
@@ -518,25 +725,26 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       : '';
 
   return (
-    <div className="sp-subpage">
-      {/* Clean Banner — Backup & Restore lives inside Storage & Local Video Vault below */}
-      <header className="sp-subpage-banner">
+    <div className="sp-subpage sp-analytics-pro">
+      {/* Premium Animated Analytics Header (Strictly Scoped to #analytics Only!) */}
+      <header className="sp-subpage-banner ap-hero-banner">
         <div className="sp-subpage-banner-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <button className="sp-btn-white tactile-press" onClick={onGoHome}>
+            <button className="sp-btn-white ap-nav-btn tactile-press" onClick={onGoHome}>
               <ArrowLeft size={15} /> HOME
             </button>
             <div>
-              <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, color: '#ffffff', letterSpacing: '-0.02em' }}>
-                SEE MY PROGRESS
-              </h1>
-              <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.88)', marginTop: 2 }}>
-                Watch time intelligence, monthly &amp; yearly heatmaps, course mastery, and local vault storage.
+              <div className="ap-eyebrow">
+                <Sparkles size={12} /> LEARNING INTELLIGENCE &amp; MASTERY
+              </div>
+              <h1 className="ap-hero-title">SEE MY PROGRESS</h1>
+              <div className="ap-hero-sub">
+                Deep watch analytics, adaptive monthly &amp; yearly heatmaps, 50m+ streaks, badges, and local vault storage.
               </div>
             </div>
           </div>
           <button
-            className="sp-btn-square-white tactile-press"
+            className="sp-btn-square-white ap-menu-btn tactile-press"
             onClick={onOpenQuickMenu}
             title="Open Quick Menu"
             aria-label="Open menu"
@@ -546,33 +754,34 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         </div>
       </header>
 
-      <div className="page-container">
+      <div className="page-container ap-body">
         {statusMsg && (
-          <div className="card" style={{ marginBottom: 14, padding: 12, borderColor: 'var(--accent)', color: 'var(--accent-ink)', fontSize: 13, fontWeight: 700 }}>
-            {statusMsg}
+          <div className="card ap-status-toast">
+            <CheckCircle2 size={15} /> {statusMsg}
           </div>
         )}
 
-        {/* 0. PERSONAL PLAYLIST SCOPE TRACKER — Switch seamlessly between Global & Any Individual Playlist! */}
+        {/* 0. PERSONAL PLAYLIST SCOPE TRACKER — Clean Header + Switcher Pills (Zero Redundant Duplicate Strip!) */}
         {playlists.length > 0 && (
-          <div className="card sp-analytics-scope-card" data-testid="analytics-scope-bar" style={{ marginBottom: 18 }}>
+          <div className="card sp-analytics-scope-card ap-card ap-stagger-1" data-testid="analytics-scope-bar" style={{ marginBottom: 18 }}>
             <div className="sp-scope-header">
               <div>
-                <div className="card-title" style={{ margin: 0 }}>
-                  <Layers size={16} color="var(--accent)" />
+                <div className="card-title ap-card-title" style={{ margin: 0 }}>
+                  <Layers size={16} color="#6366f1" />
                   {selectedPlaylist ? `Personal Tracker · ${selectedPlaylist.name}` : 'Personal Tracker · All Playlists'}
                 </div>
-                <div style={{ fontSize: 12.2, color: 'var(--text-muted)', marginTop: 3 }}>
+                <div className="ap-scope-subtitle">
                   {selectedPlaylist && playlistTimelineMeta ? (
                     <>
-                      Added <strong>{playlistTimelineMeta.startedDateLabel}</strong> (Day{' '}
+                      Started <strong>{playlistTimelineMeta.startedDateLabel}</strong> (Day{' '}
                       <strong>{playlistTimelineMeta.daysSinceStart}</strong>) ·{' '}
-                      <strong>{playlistTimelineMeta.consistencyPct}%</strong> consistency since start (
-                      {playlistTimelineMeta.activeDaysSinceStart}/{playlistTimelineMeta.daysSinceStart} days)
+                      <strong>{playlistTimelineMeta.consistencyPct}%</strong> consistency ·{' '}
+                      <strong>{Math.max(0, totals.totalVideos - totals.completed)}</strong> remaining
+                      {courseEta.remainingSeconds > 0 ? ` (${formatDurationHuman(courseEta.remainingSeconds)})` : ''}
                     </>
                   ) : (
                     <>
-                      Inspect overall progress across all <strong>{playlists.length}</strong> playlists, or click any playlist below for its own personal progress, monthly &amp; yearly heatmaps, and ETA from the day it was added.
+                      Tracking <strong>{playlists.length}</strong> playlists — click any pill below to isolate its personal progress, heatmaps &amp; ETA.
                     </>
                   )}
                 </div>
@@ -604,10 +813,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 role="tab"
                 aria-selected={effectiveScopeId === 'all'}
                 data-testid="scope-pill-all"
-                className={`sp-scope-pill ${effectiveScopeId === 'all' ? 'active' : ''}`}
+                className={`sp-scope-pill ap-pill ${effectiveScopeId === 'all' ? 'active' : ''}`}
                 onClick={() => handleSelectScope('all')}
               >
-                <span className="sp-scope-dot" style={{ background: 'var(--accent)' }} />
+                <span className="sp-scope-dot" style={{ background: '#6366f1' }} />
                 <span className="sp-scope-pill-name">All Playlists</span>
                 <span className="sp-scope-pill-pct">{globalRate}%</span>
               </button>
@@ -619,7 +828,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   role="tab"
                   aria-selected={effectiveScopeId === card.id}
                   data-testid={`scope-pill-${card.id}`}
-                  className={`sp-scope-pill ${effectiveScopeId === card.id ? 'active' : ''}`}
+                  className={`sp-scope-pill ap-pill ${effectiveScopeId === card.id ? 'active' : ''}`}
                   onClick={() => handleSelectScope(card.id)}
                   title={`${card.name} — Started ${card.startedDateLabel} · ${card.done}/${card.total} done (${card.pct}%)`}
                 >
@@ -632,122 +841,124 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 </button>
               ))}
             </div>
-
-            {selectedPlaylist && playlistTimelineMeta && (
-              <div className="sp-scope-meta-strip" data-testid="playlist-timeline-meta">
-                <div className="sp-scope-meta-items">
-                  <span className="sp-scope-meta-badge">
-                    <Sparkles size={12} /> Started <strong>{playlistTimelineMeta.startedDateLabel}</strong>
-                  </span>
-                  <span className="sp-scope-meta-badge">
-                    Day <strong>{playlistTimelineMeta.daysSinceStart}</strong> of this playlist
-                  </span>
-                  <span className="sp-scope-meta-badge">
-                    Consistency <strong>{playlistTimelineMeta.consistencyPct}%</strong> ({playlistTimelineMeta.activeDaysSinceStart}/{playlistTimelineMeta.daysSinceStart}d)
-                  </span>
-                  <span className="sp-scope-meta-badge">
-                    Remaining <strong>{Math.max(0, totals.totalVideos - totals.completed)}</strong>{' '}
-                    {totals.totalVideos - totals.completed === 1 ? 'lesson' : 'lessons'}
-                    {courseEta.remainingSeconds > 0 ? ` (${formatDurationHuman(courseEta.remainingSeconds)})` : ''}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ height: 28, fontSize: 11.5 }}
-                    onClick={() => {
-                      const d = parseLocalDateKey(playlistTimelineMeta.startDateKey);
-                      setMonthCursor(new Date(d.getFullYear(), d.getMonth(), 1));
-                      setHeatmapMode('monthly');
-                    }}
-                  >
-                    <Calendar size={12} /> Jump to Start Month
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    style={{ height: 28, fontSize: 11.5 }}
-                    onClick={() => handleSelectScope('all')}
-                  >
-                    All Playlists
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
-        {/* 1. PRO KPI ROW */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 20 }}>
-          <div className="sp-kpi-card pastel-white">
+        {/* 1. PRO KPI ROW (GSAP-Style Staggered Reveal + Custom Unlimited Daily Goal!) */}
+        <div
+          key={`kpi-${effectiveScopeId}`}
+          className="ap-kpi-grid"
+        >
+          <div className="sp-kpi-card ap-kpi ap-kpi-indigo ap-stagger-1">
             <div className="sp-kpi-top">
               <span className="sp-kpi-label">{selectedPlaylist ? 'PLAYLIST WATCH TIME' : 'TOTAL WATCH TIME'}</span>
-              <span className="sp-kpi-icon blue"><Clock size={16} /></span>
+              <span className="ap-kpi-icon indigo"><Clock size={16} /></span>
             </div>
-            <div className="sp-kpi-val" data-testid="kpi-watch-time">{formatDurationHuman(totals.totalSeconds)}</div>
-            <div className="sp-kpi-sub">
-              Avg {totals.avgSpeed.toFixed(2)}× · Saved {formatDurationHuman(courseEta.timeSavedSeconds)}
+            <div className="sp-kpi-val ap-kpi-val" data-testid="kpi-watch-time">{formatDurationHuman(totals.totalSeconds)}</div>
+            <div className="sp-kpi-sub ap-kpi-sub">
+              Avg <strong>{totals.avgSpeed.toFixed(2)}×</strong> · Saved <strong>{formatDurationHuman(courseEta.timeSavedSeconds)}</strong>
             </div>
           </div>
 
-          <div className="sp-kpi-card pastel-mint">
+          <div className="sp-kpi-card ap-kpi ap-kpi-emerald ap-stagger-2">
             <div className="sp-kpi-top">
               <span className="sp-kpi-label">{selectedPlaylist ? 'PLAYLIST MASTERY & ETA' : 'COURSE MASTERY & ETA'}</span>
-              <span className="sp-kpi-icon"><CheckCircle2 size={16} /></span>
+              <span className="ap-kpi-icon emerald"><CheckCircle2 size={16} /></span>
             </div>
-            <div className="sp-kpi-val" data-testid="kpi-mastery-rate">{totals.rate}%</div>
-            <div className="sp-kpi-sub">
-              {totals.completed}/{totals.totalVideos} lessons · ETA: {courseEta.targetDateLabel}
+            <div className="sp-kpi-val ap-kpi-val" data-testid="kpi-mastery-rate">{totals.rate}%</div>
+            <div className="sp-kpi-sub ap-kpi-sub" data-testid="kpi-eta-sub">
+              {totals.completed}/{totals.totalVideos} lessons · ETA: <strong>{courseEta.targetDateLabel}</strong>
             </div>
           </div>
 
-          <div className="sp-kpi-card pastel-yellow">
+          <div className="sp-kpi-card ap-kpi ap-kpi-amber ap-stagger-3">
             <div className="sp-kpi-top">
               <span className="sp-kpi-label">{selectedPlaylist ? 'PLAYLIST STREAK' : 'CONSISTENCY STREAK'}</span>
-              <span className="sp-kpi-icon"><Flame size={16} /></span>
+              <span className="ap-kpi-icon amber"><Flame size={16} /></span>
             </div>
-            <div className="sp-kpi-val" data-testid="kpi-streak">{streaks.current} days</div>
-            <div className="sp-kpi-sub">
-              {playlistTimelineMeta ? (
-                <>Best: {streaks.best}d · {playlistTimelineMeta.consistencyPct}% since {playlistTimelineMeta.startedDateLabel}</>
-              ) : (
-                <>Best: {streaks.best}d · {activeDaysCount} active days/yr</>
-              )}
+            <div className="sp-kpi-val ap-kpi-val" data-testid="kpi-streak">{streaks.current} days</div>
+            <div className="sp-kpi-sub ap-kpi-sub">
+              Best: <strong>{streaks.best}d</strong> ·{' '}
+              {streaks.todayQualified
+                ? `✓ ${streakMinMins}m+ achieved today`
+                : `${minsLeftForStreak}m left today (${streakMinMins}m min)`}
             </div>
           </div>
 
-          <div className="sp-kpi-card pastel-lavender">
-            <div className="sp-kpi-top" style={{ alignItems: 'center' }}>
+          <div className="sp-kpi-card ap-kpi ap-kpi-violet ap-stagger-4">
+            <div className="sp-kpi-top" style={{ alignItems: 'center', gap: 6 }}>
               <span className="sp-kpi-label">{selectedPlaylist ? 'TODAY ON PLAYLIST' : 'DAILY GOAL'}</span>
-              <div style={{ width: 108 }}>
-                <ProSelect
-                  size="sm"
-                  value={String(dailyGoalMinutes)}
-                  onChange={(v) => onChangeDailyGoal(Number(v))}
-                  ariaLabel="Daily Goal Minutes"
-                  options={[15, 30, 45, 60, 90, 120].map((m) => ({
-                    value: String(m),
-                    label: `${m}m/day`,
-                  }))}
-                />
-              </div>
+              {editingGoal ? (
+                <form
+                  className="ap-goal-inline-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commitCustomGoal(goalDraft);
+                  }}
+                >
+                  <input
+                    type="number"
+                    min={5}
+                    max={1440}
+                    autoFocus
+                    className="ap-goal-num-input"
+                    data-testid="custom-daily-goal-input"
+                    aria-label="Custom daily goal minutes"
+                    value={goalDraft}
+                    onChange={(e) => setGoalDraft(e.target.value)}
+                    onBlur={() => commitCustomGoal(goalDraft)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        setGoalDraft(String(dailyGoalMinutes));
+                        setEditingGoal(false);
+                      }
+                    }}
+                  />
+                  <span className="ap-goal-unit">m</span>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="ap-goal-edit-pill"
+                  data-testid="edit-daily-goal-btn"
+                  onClick={() => setEditingGoal(true)}
+                  title="Click to enter any custom daily goal (5–1440 min)"
+                >
+                  {dailyGoalMinutes >= 60
+                    ? `${Math.floor(dailyGoalMinutes / 60)}h${dailyGoalMinutes % 60 ? ` ${dailyGoalMinutes % 60}m` : ''}/day`
+                    : `${dailyGoalMinutes}m/day`}{' '}
+                  ✎
+                </button>
+              )}
             </div>
-            <div className="sp-kpi-val" style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
-              {todayMinutes}m <span style={{ fontSize: 13.5, fontWeight: 700, opacity: 0.7 }}>/ {dailyGoalMinutes}m ({goalPct}%)</span>
+            <div className="sp-kpi-val ap-kpi-val" style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+              {todayMinutes}m <span style={{ fontSize: 13, fontWeight: 700, opacity: 0.72 }}>/ {dailyGoalMinutes}m ({goalPct}%)</span>
             </div>
-            <div className="mini-progress" style={{ height: 7, marginTop: 10 }}>
-              <div className="mini-progress-fill done" style={{ width: `${goalPct}%` }} />
+            <div className="ap-goal-bar">
+              <div className="ap-goal-bar-fill" style={{ width: `${goalPct}%` }} />
+            </div>
+            <div className="ap-goal-quick-chips" aria-label="Quick daily goal presets">
+              {[60, 120, 180, 300, 480].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={`ap-goal-chip ${dailyGoalMinutes === m ? 'active' : ''}`}
+                  onClick={() => onChangeDailyGoal(m)}
+                  title={`Set daily goal to ${m} minutes`}
+                >
+                  {m >= 60 ? `${m / 60}h` : `${m}m`}
+                </button>
+              ))}
             </div>
           </div>
         </div>
 
         {/* 2. INTERACTIVE HEATMAP STUDIO (MONTHLY + YEARLY SWITCHER — PERSONAL PER PLAYLIST & GLOBAL) */}
-        <div className="card gh-heatmap-card" style={{ marginBottom: 20 }}>
+        <div key={`hm-${effectiveScopeId}`} className="card gh-heatmap-card ap-card ap-stagger-2" style={{ marginBottom: 20 }}>
           <div className="gh-heatmap-head">
             <div>
-              <div className="card-title" style={{ margin: 0 }}>
-                <Calendar size={16} color="var(--teal)" />{' '}
+              <div className="card-title ap-card-title" style={{ margin: 0 }}>
+                <Calendar size={16} color="#10b981" />{' '}
                 {selectedPlaylist ? `${selectedPlaylist.name} — Activity Heatmap` : 'Study Activity Heatmap'}
               </div>
               <div className="gh-heatmap-sub">
@@ -776,14 +987,27 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 )}
               </div>
               {playlistTimelineMeta?.hasLegacyUntrackedTime && (
-                <div style={{ fontSize: 11.5, color: 'var(--accent-ink)', marginTop: 4, fontWeight: 600 }}>
+                <div style={{ fontSize: 11.5, color: '#6366f1', marginTop: 4, fontWeight: 600 }}>
                   Per-playlist daily log tracks every session automatically from today forward; earlier total watch time ({formatDurationHuman(playlistTimelineMeta.videoWatchSeconds)}) is preserved above.
                 </div>
               )}
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <div className="pro-seg-control" role="tablist" aria-label="Heatmap Range">
+              {selectedPlaylist && playlistTimelineMeta && (
+                <button
+                  type="button"
+                  className="ap-subtle-btn"
+                  onClick={() => {
+                    const d = parseLocalDateKey(playlistTimelineMeta.startDateKey);
+                    setMonthCursor(new Date(d.getFullYear(), d.getMonth(), 1));
+                    setHeatmapMode('monthly');
+                  }}
+                >
+                  <Calendar size={12} /> Start Month
+                </button>
+              )}
+              <div className="pro-seg-control ap-seg" role="tablist" aria-label="Heatmap Range">
                 <button
                   type="button"
                   role="tab"
@@ -803,11 +1027,6 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   Yearly (365d)
                 </button>
               </div>
-              {totals.totalSeconds === 0 && (
-                <button className="icon-btn" style={{ height: 30, fontSize: 11.5 }} onClick={onLoadSampleHistory}>
-                  Load Sample History
-                </button>
-              )}
             </div>
           </div>
 
@@ -1383,35 +1602,44 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
             </div>
           </div>
 
-          {/* Milestones & Badges */}
-          <div className="card">
-            <div className="card-title" style={{ marginBottom: 12 }}>
-              <Award size={16} color="var(--warning)" /> Milestones &amp; Badges
+          {/* Powerful Tiered Milestones & Badges */}
+          <div className="card ap-card ap-badges-card ap-stagger-4">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 14 }}>
+              <div className="card-title ap-card-title" style={{ margin: 0 }}>
+                <Award size={17} color="#f59e0b" /> Milestones &amp; Badges
+              </div>
+              <span className="ap-badges-counter">
+                {unlockedBadgeCount} / {achievements.length} Unlocked
+              </span>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {achievements.map((a) => (
+            <div className="ap-badges-list">
+              {achievements.map((b, idx) => (
                 <div
-                  key={a.title}
-                  style={{
-                    padding: '9px 11px',
-                    borderRadius: 10,
-                    border: '1px solid',
-                    borderColor: a.unlocked ? 'rgba(52, 211, 153, 0.45)' : 'var(--border-subtle)',
-                    background: a.unlocked ? 'var(--success-soft)' : 'var(--bg-subtle)',
-                    opacity: a.unlocked ? 1 : 0.58,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                  }}
+                  key={b.id}
+                  className={`ap-badge-row tier-${b.tier.toLowerCase()} ${b.unlocked ? 'is-unlocked' : 'is-locked'}`}
+                  style={{ '--ap-idx': idx, '--badge-accent': b.accent } as React.CSSProperties}
                 >
-                  <div>
-                    <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{a.title}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{a.desc}</div>
+                  <div className="ap-badge-icon-wrap" style={{ color: b.unlocked ? b.accent : undefined }}>
+                    {renderBadgeIcon(b.icon)}
                   </div>
-                  <span style={{ fontSize: 10.5, fontWeight: 800, color: a.unlocked ? 'var(--success)' : 'var(--text-faint)' }}>
-                    {a.unlocked ? 'UNLOCKED' : 'LOCKED'}
-                  </span>
+                  <div className="ap-badge-body">
+                    <div className="ap-badge-head">
+                      <span className="ap-badge-title">{b.title}</span>
+                      <span className={`ap-tier-pill tier-${b.tier.toLowerCase()}`}>{b.tier}</span>
+                    </div>
+                    <div className="ap-badge-sub">{b.subtitle}</div>
+                    <div className="ap-badge-prog-row">
+                      <div className="ap-badge-bar">
+                        <div
+                          className="ap-badge-bar-fill"
+                          style={{ width: `${b.progressPct}%`, background: b.accent }}
+                        />
+                      </div>
+                      <span className="ap-badge-stat">
+                        <strong>{b.currentLabel}</strong> · {b.nextLabel}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>

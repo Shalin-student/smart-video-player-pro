@@ -41,17 +41,17 @@ describe('analyzeCueDensity', () => {
 });
 
 describe('AdaptivePaceTracker', () => {
-  it('slows down to 1.0x during dense/fast speech and speeds up to 2.0x during casual speech without flickering', () => {
+  it('slows down to 1.0x during dense/fast speech and speeds up to 1.8x during casual speech without flickering', () => {
     const tracker = new AdaptivePaceTracker();
     tracker.reset(1.0);
 
-    // Casual / relaxed speech -> smoothly ramps up to 2.0x
+    // Casual / relaxed speech -> smoothly ramps up to 1.8x max
     let snap = tracker.update(1000, { rms: 0.01, speechEnergy: 0.01, spectralFlux: 0.02, isMusicLike: false }, null);
     for (let t = 1250; t <= 7000; t += 250) {
       snap = tracker.update(t, { rms: 0.015, speechEnergy: 0.02, spectralFlux: 0.03, isMusicLike: false }, null);
     }
     expect(snap.zone).toBe('relaxed');
-    expect(snap.targetRate).toBe(2.0);
+    expect(snap.targetRate).toBe(1.8);
 
     // Single brief 250ms spike does NOT immediately flicker out of relaxed because of confirmation debounce
     const briefSpike = tracker.update(
@@ -90,11 +90,11 @@ describe('AdaptivePaceTracker', () => {
     expect(snap.targetRate).toBe(1.0);
   });
 
-  it('adapts dynamically across steady (1.4x), casual (2.0x), and dense (1.0x) on continuous normalized lecture audio', () => {
+  it('adapts dynamically across steady (1.35x), casual (1.8x), and dense (1.0x) on continuous normalized lecture audio', () => {
     const tracker = new AdaptivePaceTracker();
     tracker.reset(1.0);
 
-    // 1. Steady moderate teaching speech with subtle room noise -> settles to 1.4x (normal) instead of getting stuck at 1.0x!
+    // 1. Steady moderate teaching speech with subtle room noise -> settles to 1.35x (normal) instead of getting stuck at 1.0x!
     let steadySnap = tracker.update(0, { rms: 0.08, speechEnergy: 0.14, spectralFlux: 0.038, isMusicLike: false }, null);
     for (let i = 1; i <= 35; i++) {
       const t = i * 100;
@@ -111,10 +111,10 @@ describe('AdaptivePaceTracker', () => {
       );
     }
     expect(steadySnap.zone).toBe('normal');
-    expect(steadySnap.targetRate).toBe(1.4);
-    expect(steadySnap.label).toContain('1.4×');
+    expect(steadySnap.targetRate).toBe(1.35);
+    expect(steadySnap.label).toContain('1.35×');
 
-    // 2. Writing on board / slow casual talk -> ramps smoothly to 2.0x!
+    // 2. Writing on board / slow casual talk -> ramps smoothly to 1.8x max!
     let casualSnap = steadySnap;
     for (let i = 36; i <= 115; i++) {
       const t = i * 100;
@@ -131,11 +131,11 @@ describe('AdaptivePaceTracker', () => {
       );
     }
     expect(casualSnap.zone).toBe('relaxed');
-    expect(casualSnap.targetRate).toBe(2.0);
-    expect(casualSnap.label).toContain('2.0×');
+    expect(casualSnap.targetRate).toBe(1.8);
+    expect(casualSnap.label).toContain('1.8×');
   });
 
-  it('accelerates smoothly to 2.0x when teacher writes silently on board even with loud studio AC/mic hum (P15/P90 calibration)', () => {
+  it('accelerates smoothly to 1.8x when teacher writes silently on board even with loud studio AC/mic hum (P15/P90 calibration)', () => {
     const tracker = new AdaptivePaceTracker();
     tracker.reset(1.0);
 
@@ -176,22 +176,21 @@ describe('AdaptivePaceTracker', () => {
       );
     }
     expect(snap.zone).toBe('relaxed');
-    expect(snap.targetRate).toBe(2.0);
+    expect(snap.targetRate).toBe(1.8);
     expect(snap.label).toContain('Writing / Pause');
   });
 
-  it('prevents 2.0x playback-rate feedback loops from falsely slamming slow speech back down to 1.0x', () => {
+  it('prevents 1.8x playback-rate feedback loops from falsely slamming slow speech back down to 1.0x', () => {
     const tracker = new AdaptivePaceTracker();
-    tracker.reset(2.0);
+    tracker.reset(1.8);
 
-    // Casual slow talk (~1.5 syllables per VIDEO second) played at 2.0x arrives at 3.0 wall-clock peaks/sec!
-    // Rate compensation MUST divide by playbackRate = 2.0 so it stays relaxed/steady instead of braking to 1.0x.
+    // Casual slow talk (~1.5 syllables per VIDEO second) played at 1.8x arrives faster in wall-clock time!
+    // Rate compensation MUST divide by playbackRate = 1.8 so it stays relaxed/steady instead of braking to 1.0x.
     let snap = tracker.update(0, { rms: 0.02, speechEnergy: 0.03, spectralFlux: 0.01, isMusicLike: false }, null, {
-      playbackRate: 2.0,
+      playbackRate: 1.8,
     });
     for (let i = 1; i <= 45; i++) {
       const t = i * 100;
-      // Peak every 330ms wall-clock (= 3.0/s wall-clock, which is only 1.5/s in video time at 2.0x!)
       const isPeak = i % 3 === 0;
       snap = tracker.update(
         t,
@@ -202,18 +201,18 @@ describe('AdaptivePaceTracker', () => {
           isMusicLike: false,
         },
         null,
-        { playbackRate: 2.0 }
+        { playbackRate: 1.8 }
       );
     }
     expect(snap.zone).not.toBe('dense');
-    expect(snap.targetRate).toBeGreaterThanOrEqual(1.4);
+    expect(snap.targetRate).toBeGreaterThanOrEqual(1.35);
   });
 
-  it('brakes immediately on genuine 2-frame voice onset out of 2.0x silence while ignoring 1-frame smartboard stylus clicks', () => {
+  it('brakes immediately on genuine 2-frame voice onset out of 1.8x silence while ignoring 1-frame smartboard stylus clicks', () => {
     const tracker = new AdaptivePaceTracker();
-    tracker.reset(1.4);
+    tracker.reset(1.35);
 
-    // Establish calibration with speech + quiet board pause -> surges to 2.0x
+    // Establish calibration with speech + quiet board pause -> surges to 1.8x
     let snap = tracker.update(0, { rms: 0.18, speechEnergy: 0.34, spectralFlux: 0.08, voicePresence: 0.78, isMusicLike: false }, null);
     for (let i = 1; i <= 10; i++) {
       snap = tracker.update(i * 100, { rms: 0.18, speechEnergy: 0.34, spectralFlux: 0.08, voicePresence: 0.78, isMusicLike: false }, null);
@@ -221,38 +220,38 @@ describe('AdaptivePaceTracker', () => {
     for (let i = 11; i <= 32; i++) {
       snap = tracker.update(i * 100, { rms: 0.008, speechEnergy: 0.01, spectralFlux: 0.005, voicePresence: 0.2, isMusicLike: false }, null);
     }
-    expect(snap.targetRate).toBe(2.0);
+    expect(snap.targetRate).toBe(1.8);
 
-    // Single impulsive smartboard stylus click does NOT break 2.0x!
+    // Single impulsive smartboard stylus click does NOT break 1.8x!
     const afterClick = tracker.update(
       3300,
       { rms: 0.14, speechEnergy: 0.19, spectralFlux: 0.15, voicePresence: 0.25, isTransientClick: true, isMusicLike: false },
       null,
-      { playbackRate: 2.0 }
+      { playbackRate: 1.8 }
     );
-    expect(afterClick.targetRate).toBe(2.0);
+    expect(afterClick.targetRate).toBe(1.8);
 
-    // Teacher resumes speaking: 2 consecutive real voiced frames trigger zero-clip instant brake <= 1.35x!
+    // Teacher resumes speaking: 2 consecutive real voiced frames trigger zero-clip instant brake <= 1.25x!
     tracker.update(
       3400,
       { rms: 0.19, speechEnergy: 0.35, spectralFlux: 0.09, voicePresence: 0.82, isTransientClick: false, isMusicLike: false },
       null,
-      { playbackRate: 2.0 }
+      { playbackRate: 1.8 }
     );
     const afterVoiceWake = tracker.update(
       3500,
       { rms: 0.21, speechEnergy: 0.38, spectralFlux: 0.1, voicePresence: 0.84, isTransientClick: false, isMusicLike: false },
       null,
-      { playbackRate: 2.0 }
+      { playbackRate: 1.8 }
     );
-    expect(afterVoiceWake.targetRate).toBeLessThanOrEqual(1.35);
+    expect(afterVoiceWake.targetRate).toBeLessThanOrEqual(1.25);
   });
 
   it('pre-decelerates via predictive .VTT/.SRT lookahead before an upcoming dense Hindi/Gujarati/Math cue begins', () => {
     const tracker = new AdaptivePaceTracker();
-    tracker.reset(1.4);
+    tracker.reset(1.35);
 
-    // Cruising through silent gap at 2.0x
+    // Cruising through silent gap at 1.8x
     let snap = tracker.update(0, { rms: 0.006, speechEnergy: 0.008, spectralFlux: 0.004, isMusicLike: false }, null);
     for (let i = 1; i <= 25; i++) {
       snap = tracker.update(
@@ -271,7 +270,7 @@ describe('AdaptivePaceTracker', () => {
         }
       );
     }
-    expect(snap.targetRate).toBe(2.0);
+    expect(snap.targetRate).toBe(1.8);
 
     // At 9.75s (0.25s before 10.0s cue starts!), lookahead pre-brakes BEFORE the teacher even speaks!
     for (let i = 26; i <= 30; i++) {

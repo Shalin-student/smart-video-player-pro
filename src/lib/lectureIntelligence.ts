@@ -136,19 +136,23 @@ export interface CourseEtaResult {
   timeSavedSeconds: number;
 }
 
+/** Minimum rolling 14-day study time required before forecasting a Completion ETA (30 minutes). */
+export const ETA_MIN_WATCH_SECONDS = 30 * 60;
+
 export function computeCourseEtaAndTimeSaved(
   playlists: Playlist[],
   dailyStats: Record<string, DailyWatchStats>,
   now: Date = new Date()
 ): CourseEtaResult {
   const allVideos = playlists.flatMap((p) => p.videos);
+  const completedCount = allVideos.filter((v) => v.completed).length;
   const remainingSeconds = allVideos.reduce((acc, v) => {
     if (v.completed) return acc;
     const rem = Math.max(0, (v.duration || 0) - (v.lastPosition || 0));
     return acc + rem;
   }, 0);
 
-  // Rolling 14-day average pace across active days (at least 1 day denominator)
+  // Rolling 14-day average pace across active days
   let rollingSec = 0;
   let activeDays = 0;
   for (let i = 0; i < 14; i++) {
@@ -181,12 +185,17 @@ export function computeCourseEtaAndTimeSaved(
     };
   }
 
-  if (dailyPaceSeconds <= 0) {
+  // Honest ETA gate: never fabricate a completion date from just a few minutes (e.g. 3 min) of study!
+  const hasEnoughData =
+    rollingSec >= ETA_MIN_WATCH_SECONDS || (completedCount >= 1 && rollingSec >= 10 * 60);
+
+  if (!hasEnoughData || dailyPaceSeconds <= 0) {
+    const minsNeeded = Math.max(1, Math.ceil((ETA_MIN_WATCH_SECONDS - rollingSec) / 60));
     return {
       remainingSeconds,
-      dailyPaceSeconds: 0,
+      dailyPaceSeconds,
       estimatedDays: null,
-      targetDateLabel: 'Watch a lesson to calculate',
+      targetDateLabel: rollingSec > 0 ? `Need ${minsNeeded}m more` : 'Need 30m+ study',
       timeSavedSeconds: Math.round(timeSavedSeconds),
     };
   }

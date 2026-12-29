@@ -42,6 +42,8 @@ import {
   BrushStyle,
   DEFAULT_TEXT_FORMAT,
   ERASER_CURSOR_CSS,
+  FILL_CURSOR_CSS,
+  MS_PAINT_BRUSHES,
   PAINT_COLORS_ROW1,
   PAINT_COLORS_ROW2,
   PENCIL_CURSOR_CSS,
@@ -58,10 +60,11 @@ import {
   cloneActionsGroup,
   drawActionOnContext,
   evaluateMathExpression,
+  extractMarqueeRegionActions,
   getActionBounds,
   getGroupBounds,
   hitTestActions,
-  hitTestAllActionsInMarquee,
+  hitTestFillTarget,
   isOpenLineLikeShape,
   isShapeTool,
   makeActionId,
@@ -70,6 +73,8 @@ import {
 } from '../lib/pauseCanvas';
 import { PdfCaptureItem } from '../lib/pdfExport';
 import { PaintShapeGlyph } from './PaintShapeGlyph';
+import { BrushGalleryMenu, PaintVerticalSliders } from './PaintBrushDock';
+import { StudyCalculator } from './StudyCalculator';
 import { PdfQueueItem } from '../types/player';
 import { formatTime } from '../utils/format';
 
@@ -140,10 +145,11 @@ export function usePauseStudySession({
     });
   }, []);
   const [spaceHandMode, setSpaceHandMode] = useState<boolean>(false);
-  const [brushStyle, setBrushStyle] = useState<BrushStyle>('pen');
+  const [brushStyle, setBrushStyle] = useState<BrushStyle>('brush');
   const [shapeFillMode, setShapeFillMode] = useState<ShapeFillMode>('none');
   const [color, setColor] = useState<string>('#ffe033');
   const [brushSize, setBrushSize] = useState<number>(7);
+  const [brushOpacity, setBrushOpacity] = useState<number>(100);
   const [textFormat, setTextFormat] = useState<TextFormatting>({ ...DEFAULT_TEXT_FORMAT, fontSize: 30 });
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const lastCanvasPtRef = useRef<{ x: number; y: number } | null>(null);
@@ -167,7 +173,25 @@ export function usePauseStudySession({
     width: number;
     text: string;
   } | null>(null);
-  const [cropRect, setCropRect] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const [cropRect, setCropRectRaw] = useState<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const cropRectRef = useRef<{ x1: number; y1: number; x2: number; y2: number } | null>(null);
+  const setCropRect = useCallback(
+    (
+      next:
+        | { x1: number; y1: number; x2: number; y2: number }
+        | null
+        | ((
+            prev: { x1: number; y1: number; x2: number; y2: number } | null
+          ) => { x1: number; y1: number; x2: number; y2: number } | null)
+    ) => {
+      setCropRectRaw((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        cropRectRef.current = resolved;
+        return resolved;
+      });
+    },
+    []
+  );
 
   const [noteText, setNoteText] = useState('');
   const [showNoteBox, setShowNoteBox] = useState(false);
@@ -795,6 +819,8 @@ export function usePauseStudySession({
     setColor: selectColor,
     brushSize,
     setBrushSize,
+    brushOpacity,
+    setBrushOpacity,
     textFormat,
     updateTextFormat,
     zoomLevel,
@@ -831,6 +857,7 @@ export function usePauseStudySession({
     logicalSizeRef,
     sampleColorAtPoint,
     cropRect,
+    cropRectRef,
     setCropRect,
     noteText,
     setNoteText,
@@ -1091,20 +1118,36 @@ export const PausePaintLayer: React.FC<{
       return;
     }
 
-    // 6. FILL BUCKET (MS-Paint style: fills any closed shape on 1 click without popping selection clutter)
+    // 6. FILL BUCKET (Authentic MS-Paint interior fill: fills hollow/filled closed shapes, closed pen loops, or text boxes!)
     if (session.tool === 'fill') {
-      const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
+      const hit = hitTestFillTarget(session.actions, pt.x, pt.y, ctx);
       if (hit && isShapeTool(hit.kind) && !isOpenLineLikeShape(hit.kind)) {
         session.commitActionsChange((prev) =>
           prev.map((a) =>
             a.id === hit.id && isShapeTool(a.kind)
-              ? { ...a, fillColor: session.color, fillMode: 'solid' }
+              ? { ...a, fillColor: session.color, fillMode: 'solid', opacity: session.brushOpacity / 100 }
+              : a
+          )
+        );
+      } else if (hit && hit.kind === 'pen') {
+        session.commitActionsChange((prev) =>
+          prev.map((a) =>
+            a.id === hit.id && a.kind === 'pen'
+              ? { ...a, fillColor: session.color, opacity: session.brushOpacity / 100 }
+              : a
+          )
+        );
+      } else if (hit && hit.kind === 'text') {
+        session.commitActionsChange((prev) =>
+          prev.map((a) =>
+            a.id === hit.id && a.kind === 'text'
+              ? { ...a, bgFill: true, bgColor: session.color }
               : a
           )
         );
       } else {
         session.setShapeFillMode((m) => (m === 'solid' ? 'soft' : 'solid'));
-        session.onNotify('Shape fill active — click a closed shape or draw a filled shape');
+        session.onNotify('Click inside any closed shape, hand-drawn loop, or text box to fill it!');
       }
       return;
     }
@@ -1148,9 +1191,10 @@ export const PausePaintLayer: React.FC<{
       session.setDraftAction({
         id: makeActionId(),
         kind: session.tool,
-        brushStyle: session.tool === 'highlighter' ? 'highlighter' : session.brushStyle,
+        brushStyle: session.tool === 'highlighter' ? 'marker' : session.brushStyle,
         color: session.color,
         size: session.brushSize,
+        opacity: session.brushOpacity / 100,
         points: [pt],
       });
     } else if (isShapeTool(session.tool)) {
@@ -1159,6 +1203,7 @@ export const PausePaintLayer: React.FC<{
         kind: session.tool,
         color: session.color,
         size: session.brushSize,
+        opacity: session.brushOpacity / 100,
         x1: pt.x,
         y1: pt.y,
         x2: pt.x,
@@ -1298,9 +1343,13 @@ export const PausePaintLayer: React.FC<{
       setSelectMarquee(null);
       const ctx = session.canvasRef.current?.getContext('2d');
       if (box.w >= 6 || box.h >= 6) {
-        // MS-Paint rectangular marquee selects ALL shapes, strokes & text inside the box!
-        const hits = hitTestAllActionsInMarquee(session.actions, box, ctx);
-        session.setSelectedIds(hits.map((h) => h.id));
+        // Exact MS-Paint Region Selection (Image 3 fix!): selects ONLY what is inside the user's drawn box,
+        // clipping crossing lines/strokes strictly to the box boundary and ignoring giant outside shapes!
+        const extracted = extractMarqueeRegionActions(session.actions, box, ctx);
+        if (extracted.didSplit) {
+          session.commitActionsChange(extracted.nextActions);
+        }
+        session.setSelectedIds(extracted.selectedIds);
       } else {
         // Clean single click selects the item right under cursor!
         const hit = hitTestActions(session.actions, pt.x, pt.y, ctx);
@@ -1310,11 +1359,31 @@ export const PausePaintLayer: React.FC<{
     }
 
     if (session.tool === 'crop') {
-      if (session.cropRect && movedDist >= 16) {
-        const cap = session.captureCompositeJpeg(session.cropRect, 'Area Crop Screenshot');
+      const activeCrop = session.cropRectRef.current
+        ? { ...session.cropRectRef.current, x2: pt.x, y2: pt.y }
+        : down
+        ? { x1: down.x, y1: down.y, x2: pt.x, y2: pt.y }
+        : null;
+      const cw = activeCrop ? Math.abs(activeCrop.x2 - activeCrop.x1) : 0;
+      const ch = activeCrop ? Math.abs(activeCrop.y2 - activeCrop.y1) : 0;
+      if (activeCrop && cw >= 16 && ch >= 16) {
+        const cap = session.captureCompositeJpeg(activeCrop, 'Area Crop Screenshot');
         if (cap) {
           session.setCaptures((prev) => [...prev, cap]);
-          session.onNotify(`Area crop captured (${session.captures.length + 1} in session)!`);
+          // Immediately download the cropped screenshot PNG/JPG so it works on the spot AND stays queued for PDF!
+          try {
+            const a = document.createElement('a');
+            a.href = cap.jpegDataUrl;
+            a.download = `crop_${(cap.timestamp || formatTime(session.currentTime)).replace(/:/g, '-')}.jpg`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+          } catch {
+            // ignore download errors in headless contexts
+          }
+          session.onNotify('Cropped screenshot downloaded & added to PDF!');
+        } else {
+          session.onNotify('Could not crop frame — drag a slightly larger box');
         }
       }
       session.setCropRect(null);
@@ -1512,19 +1581,26 @@ export const PausePaintLayer: React.FC<{
 
   const paintCursorStyle: string | undefined = session.spaceHandMode
     ? 'grab'
-    : session.tool === 'pen'
+    : session.tool === 'pen' || session.tool === 'highlighter'
     ? PENCIL_CURSOR_CSS
     : session.tool === 'eraser'
     ? ERASER_CURSOR_CSS
+    : session.tool === 'fill'
+    ? FILL_CURSOR_CSS
     : session.tool === 'text'
     ? 'text'
     : session.tool === 'select' ||
-      session.tool === 'highlighter' ||
       session.tool === 'crop' ||
       session.tool === 'eyedropper' ||
       isShapeTool(session.tool)
     ? 'crosshair'
     : undefined;
+
+  const showPaintSliders =
+    session.tool === 'pen' ||
+    session.tool === 'highlighter' ||
+    session.tool === 'eraser' ||
+    isShapeTool(session.tool);
 
   const canvasClass = [
     'pause-paint-canvas',
@@ -1570,6 +1646,15 @@ export const PausePaintLayer: React.FC<{
           setHoveredCloneId(null);
         }}
         onDoubleClick={handleCanvasDoubleClick}
+      />
+
+      {/* Windows 11 MS-Paint Floating Left-Edge Vertical Size & Opacity Sliders (Image 5) */}
+      <PaintVerticalSliders
+        size={session.brushSize}
+        opacity={session.brushOpacity}
+        onChangeSize={session.setBrushSize}
+        onChangeOpacity={session.setBrushOpacity}
+        visible={showPaintSliders}
       />
 
       {/* Long-Press Spacebar Hand-Clone Live Indicator Pill */}
@@ -2153,7 +2238,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
 
           <div className="pause-ribbon-sep" />
 
-          {/* Brushes */}
+          {/* Brushes (Windows 11 MS-Paint 9-Brush Gallery Dropdown — Image 5!) */}
           <div className="pause-ribbon-group pause-ribbon-pop-anchor">
             <button
               type="button"
@@ -2162,7 +2247,7 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
                 setShowBrushesMenu((v) => !v);
                 setShowShapesMore(false);
               }}
-              title="Brushes & Thickness"
+              title="Brushes (9 MS-Paint Styles · Drag left sliders for Size & Opacity)"
               aria-label="Brushes"
             >
               <Paintbrush size={16} />
@@ -2171,49 +2256,18 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
               </span>
             </button>
             {showBrushesMenu && (
-              <div className="pause-ribbon-dropdown">
-                <div className="pause-drop-title">Brush Style</div>
-                <div className="pause-drop-grid-2">
-                  {(
-                    [
-                      ['pen', 'Marker Pen'],
-                      ['highlighter', 'Highlighter'],
-                      ['calligraphy', 'Calligraphy'],
-                      ['dashed', 'Dashed Line'],
-                    ] as const
-                  ).map(([id, lbl]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      className={`pause-drop-opt ${session.brushStyle === id ? 'active' : ''}`}
-                      onClick={() => {
-                        session.setBrushStyle(id);
-                        session.setTool(id === 'highlighter' ? 'highlighter' : 'pen');
-                        setShowBrushesMenu(false);
-                      }}
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
-                <div className="pause-drop-title" style={{ marginTop: 8 }}>
-                  Size ({session.brushSize}px)
-                </div>
-                <div className="pause-drop-sizes">
-                  {[2, 4, 7, 10, 16].map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      className={`pause-drop-opt ${session.brushSize === sz ? 'active' : ''}`}
-                      onClick={() => {
-                        session.setBrushSize(sz);
-                        setShowBrushesMenu(false);
-                      }}
-                    >
-                      {sz}px
-                    </button>
-                  ))}
-                </div>
+              <div className="pause-ribbon-dropdown is-brush-gallery">
+                <BrushGalleryMenu
+                  activeBrush={session.brushStyle}
+                  color={session.color}
+                  onSelectBrush={(id) => {
+                    const meta = MS_PAINT_BRUSHES.find((b) => b.id === id);
+                    session.setBrushStyle(id);
+                    if (meta) session.setBrushOpacity(meta.defaultOpacity);
+                    session.setTool('pen');
+                    setShowBrushesMenu(false);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -2580,59 +2634,10 @@ export const PauseTopStudioRibbon: React.FC<PauseTopStudioRibbonProps> = ({
       )}
 
       {open && session.showCalculator && (
-        <div
-          className="pause-top-popover pause-top-calc"
-          style={{ right: session.showNoteBox ? 356 : 14 }}
-          role="dialog"
-          aria-label="Pause Calculator"
-        >
-          <div className="pause-panel-head">
-            <span>Calculator</span>
-            <button
-              type="button"
-              className="pause-mini-btn"
-              onClick={() => session.setShowCalculator(false)}
-              aria-label="Close calculator"
-            >
-              <X size={12} />
-            </button>
-          </div>
-          {session.calcHistory.length > 0 && (
-            <div className="pause-calc-hist">
-              {session.calcHistory.map((line, i) => (
-                <div key={i}>{line}</div>
-              ))}
-            </div>
-          )}
-          <input
-            className="pause-calc-screen"
-            value={session.calcDisplay}
-            placeholder="0"
-            onChange={(e) => session.setCalcDisplay(e.target.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                session.handleCalcKey('=');
-              }
-            }}
-            onKeyUp={(e) => e.stopPropagation()}
-          />
-          <div className="pause-calc-grid">
-            {['C', '⌫', '(', ')', '7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '-', '0', '.', '%', '+', '√', 'x²', '^', '='].map(
-              (k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`pause-calc-key ${k === '=' ? 'eq' : ['÷', '×', '-', '+', '%', '^', '√', 'x²'].includes(k) ? 'op' : ''}`}
-                  onClick={() => session.handleCalcKey(k)}
-                >
-                  {k}
-                </button>
-              )
-            )}
-          </div>
-        </div>
+        <StudyCalculator
+          rightOffset={session.showNoteBox ? 356 : 16}
+          onClose={() => session.setShowCalculator(false)}
+        />
       )}
     </div>
   );

@@ -76,38 +76,41 @@ export function analyzeCueDensity(cue: SubtitleCue | null): {
   return { wps, cps, technicalDensity };
 }
 
+export const ADAPTIVE_MIN_RATE = 1.0;
+export const ADAPTIVE_MAX_RATE = 1.8;
+
 function clamp01(v: number): number {
   return Math.max(0, Math.min(1, v));
 }
 
 function quantizeRate05(rate: number): number {
-  return Math.max(1.0, Math.min(2.0, Math.round(rate * 20) / 20));
+  return Math.max(ADAPTIVE_MIN_RATE, Math.min(ADAPTIVE_MAX_RATE, Math.round(rate * 20) / 20));
 }
 
 /**
  * Maps continuous Comprehension Load L in [0, 1] onto the psychometric constant-comprehension
- * speed curve in [1.00x .. 2.00x]:
- * - L >= 0.80 (Rapid / Formula-dense)      -> 1.00x
- * - L ~  0.68 (Brisk explanation)          -> 1.15x – 1.25x
- * - L ~  0.48–0.58 (Steady teaching)       -> 1.40x
- * - L ~  0.26–0.36 (Slow conversational)   -> 1.60x – 1.75x
- * - L <= 0.14 (Silence / Board writing)    -> 2.00x
+ * speed curve in [1.00x .. 1.80x]:
+ * - L >= 0.78 (Rapid / Formula-dense)      -> 1.00x
+ * - L ~  0.62–0.77 (Brisk explanation)     -> 1.15x – 1.25x
+ * - L ~  0.42–0.60 (Steady teaching)       -> 1.35x
+ * - L ~  0.18–0.41 (Slow conversational)   -> 1.45x – 1.70x
+ * - L <= 0.14 (Silence / Board writing)    -> 1.80x
  */
 function mapLoadToTargetRate(load: number): number {
   const L = clamp01(load);
-  if (L >= 0.8) return 1.0;
-  if (L <= 0.14) return 2.0;
+  if (L >= 0.78) return ADAPTIVE_MIN_RATE;
+  if (L <= 0.14) return ADAPTIVE_MAX_RATE;
 
-  // Steady-teaching comfort plateau (L in [0.42 .. 0.60] -> 1.40x)
-  if (L >= 0.42 && L <= 0.6) return 1.4;
+  // Steady-teaching comfort plateau (L in [0.42 .. 0.60] -> 1.35x)
+  if (L >= 0.42 && L <= 0.6) return 1.35;
 
   if (L < 0.42) {
     const t = (L - 0.14) / (0.42 - 0.14);
-    return quantizeRate05(2.0 - t * 0.6);
+    return quantizeRate05(ADAPTIVE_MAX_RATE - t * (ADAPTIVE_MAX_RATE - 1.35));
   }
 
-  const t = (L - 0.6) / (0.8 - 0.6);
-  return quantizeRate05(1.4 - t * 0.4);
+  const t = (L - 0.6) / (0.78 - 0.6);
+  return quantizeRate05(1.35 - t * (1.35 - ADAPTIVE_MIN_RATE));
 }
 
 function computeCueComprehensionLoad(cue: SubtitleCue | null): {
@@ -179,7 +182,7 @@ export class AdaptivePaceTracker {
   private pendingSinceMs = 0;
   private lastZoneChangeMs = 0;
   private currentRate = 1.0;
-  private committedTargetRate = 1.4;
+  private committedTargetRate = 1.35;
 
   public reset(initialRate = 1.0): void {
     this.windowSamples = [];
@@ -196,8 +199,9 @@ export class AdaptivePaceTracker {
     this.pendingZone = null;
     this.pendingSinceMs = 0;
     this.lastZoneChangeMs = 0;
-    this.currentRate = initialRate;
-    this.committedTargetRate = initialRate;
+    const clampedInit = quantizeRate05(initialRate);
+    this.currentRate = clampedInit;
+    this.committedTargetRate = clampedInit;
   }
 
   /** Signals that the student rewound to re-watch a difficult explanation -> holds high-clarity pace for 7.5s. */
@@ -263,33 +267,34 @@ export class AdaptivePaceTracker {
       }
 
       // 2. Noise-invariant & formant-aware Voice Activity Detection (VAD)
-      const hasQuietFloor = p15Rms < 0.08;
+      // Subtracts rolling P15 room/AC/fan noise floor even in moderately noisy coaching studios!
+      const hasQuietFloor = p15Rms < 0.16;
       let z = 0;
       let voiced = false;
       if (isClick || voicePresence < 0.34 || audio.rms < 0.02 || audio.speechEnergy < 0.032) {
         z = 0;
         voiced = false;
-      } else if (hasQuietFloor && spread >= 0.045) {
-        z = clamp01((audio.speechEnergy - p15) / Math.max(spread, 0.05));
-        voiced = z >= 0.33 && audio.rms >= 0.022;
+      } else if (hasQuietFloor && spread >= 0.035) {
+        z = clamp01((audio.speechEnergy - p15) / Math.max(spread, 0.045));
+        voiced = z >= 0.35 && audio.rms >= Math.max(0.022, p15Rms * 1.35);
       } else {
         z = clamp01(audio.speechEnergy / 0.24);
-        voiced = audio.rms >= 0.045 && audio.speechEnergy >= 0.075;
+        voiced = audio.rms >= 0.05 && audio.speechEnergy >= 0.085;
       }
 
       if (voiced) {
         this.consecutiveVoicedFrames += 1;
         // Zero-Clip Instant Voice-Onset Braking Reflex:
-        // 2 consecutive genuine voiced frames (~160-190ms) right out of a >=1.55x silence/board-writing boost
+        // 2 consecutive genuine voiced frames (~160-190ms) right out of a >=1.50x silence/board-writing boost
         // triggers immediate deceleration (whilst a 1-frame spike or stylus tap is cleanly ignored!)
-        if (this.inSilenceBoost && this.consecutiveVoicedFrames >= 2 && this.currentRate >= 1.55) {
+        if (this.inSilenceBoost && this.consecutiveVoicedFrames >= 2 && this.currentRate >= 1.5) {
           instantVoiceWakeBrake = true;
           this.inSilenceBoost = false;
         }
         this.quietStreakMs = 0;
       } else {
         this.consecutiveVoicedFrames = 0;
-        // Track pause duration in VIDEO time so a 0.45s board-writing pause is caught even when already at 1.4x+
+        // Track pause duration in VIDEO time so a 0.42s board-writing pause is caught even when already at 1.35x+
         this.quietStreakMs = Math.min(6000, this.quietStreakMs + dtMs * Math.max(1, effectiveRate));
       }
 
@@ -349,7 +354,7 @@ export class AdaptivePaceTracker {
     }
 
     const activeCueStats = computeCueComprehensionLoad(activeCue);
-    const isBoardWritingOrPause = hasAudioHistory && this.quietStreakMs >= 460;
+    const isBoardWritingOrPause = hasAudioHistory && this.quietStreakMs >= 420;
     if (isBoardWritingOrPause) {
       this.inSilenceBoost = true;
     }
@@ -391,9 +396,9 @@ export class AdaptivePaceTracker {
       fusedLoad = 0.05;
     }
 
-    // 5. Predictive Next-Cue Lookahead Anticipation (0.42s before upcoming subtitle cue begins!)
+    // 5. Predictive Next-Cue Lookahead Anticipation (before upcoming subtitle cue begins!)
     let lookaheadPreBraking = false;
-    let lookaheadCapRate = 2.0;
+    let lookaheadCapRate = ADAPTIVE_MAX_RATE;
     if (
       activeCue === null &&
       options.nextCue &&
@@ -401,30 +406,29 @@ export class AdaptivePaceTracker {
       Number.isFinite(options.currentVideoTime)
     ) {
       const timeToNextSec = options.nextCue.start - options.currentVideoTime;
-      // Scale lookahead horizon slightly with current playbackRate so 2.0x has plenty of time to brake smoothly!
       const horizonSec = 0.24 * Math.max(1, effectiveRate);
       if (timeToNextSec > -0.05 && timeToNextSec <= horizonSec) {
         const nextStats = computeCueComprehensionLoad(options.nextCue);
-        lookaheadCapRate = nextStats.isCueDense ? 1.0 : Math.min(1.35, mapLoadToTargetRate(nextStats.cueLoad));
+        lookaheadCapRate = nextStats.isCueDense ? ADAPTIVE_MIN_RATE : Math.min(1.3, mapLoadToTargetRate(nextStats.cueLoad));
         fusedLoad = Math.max(fusedLoad, nextStats.isCueDense ? 0.88 : Math.max(0.56, nextStats.cueLoad));
         lookaheadPreBraking = true;
         this.inSilenceBoost = false;
       }
     }
 
-    // 6. Rewind Comprehension Focus Window (holds <= 1.05x–1.10x for 7.5s after student rewinds!)
+    // 6. Rewind Comprehension Focus Window (holds <= 1.05x for 7.5s after student rewinds!)
     const inRewindFocus =
       nowMs < this.rewindFocusUntilMs && (!isBoardWritingOrPause || activeCue !== null);
     if (inRewindFocus) {
       fusedLoad = Math.max(fusedLoad, 0.82);
     }
 
-    // Determine semantic Pace Zone & raw desired rate
-    const rawTargetRate = isBoardWritingOrPause ? 2.0 : mapLoadToTargetRate(fusedLoad);
+    // Determine semantic Pace Zone & raw desired rate (strictly bounded [1.0x .. 1.8x])
+    const rawTargetRate = isBoardWritingOrPause ? ADAPTIVE_MAX_RATE : mapLoadToTargetRate(fusedLoad);
     let desiredZone: AdaptivePaceZone;
     if (rawTargetRate <= 1.15 || activeCueStats.isCueDense) {
       desiredZone = 'dense';
-    } else if (rawTargetRate >= 1.75 || isBoardWritingOrPause || activeCueStats.isCueRelaxed) {
+    } else if (rawTargetRate >= 1.6 || isBoardWritingOrPause || activeCueStats.isCueRelaxed) {
       desiredZone = 'relaxed';
     } else {
       desiredZone = 'normal';
@@ -436,18 +440,21 @@ export class AdaptivePaceTracker {
       ? 0
       : isBoardWritingOrPause
         ? Math.min(baseConfirmMs, 200)
-        : Math.min(baseConfirmMs, 460);
+        : Math.min(baseConfirmMs, 440);
     const minDwellMs = fastTransition
       ? 0
       : isBoardWritingOrPause
-        ? Math.min(baseMinDwellMs, 520)
-        : Math.min(baseMinDwellMs, 980);
+        ? Math.min(baseMinDwellMs, 480)
+        : Math.min(baseMinDwellMs, 920);
 
     if (desiredZone === this.currentZone) {
       this.pendingZone = null;
       this.pendingSinceMs = 0;
-      // Within the same zone, glide smoothly when change >= 0.10x (0.05x stability deadband prevents micro-jitter)
-      if (Math.abs(rawTargetRate - this.committedTargetRate) >= 0.1 || rawTargetRate === 1.0 || rawTargetRate === 2.0) {
+      if (
+        Math.abs(rawTargetRate - this.committedTargetRate) >= 0.1 ||
+        rawTargetRate === ADAPTIVE_MIN_RATE ||
+        rawTargetRate === ADAPTIVE_MAX_RATE
+      ) {
         this.committedTargetRate = rawTargetRate;
       }
     } else {
@@ -469,32 +476,29 @@ export class AdaptivePaceTracker {
     // Canonical target anchors when extreme zones lock in
     let targetRate =
       this.currentZone === 'dense' && activeCueStats.isCueDense
-        ? 1.0
+        ? ADAPTIVE_MIN_RATE
         : this.currentZone === 'relaxed' && (isBoardWritingOrPause || !hasAudioHistory)
-          ? 2.0
+          ? ADAPTIVE_MAX_RATE
           : this.committedTargetRate;
 
     if (lookaheadPreBraking) {
       targetRate = Math.min(targetRate, lookaheadCapRate);
     }
     if (inRewindFocus) {
-      targetRate = Math.min(targetRate, activeCueStats.isCueDense ? 1.0 : 1.05);
+      targetRate = Math.min(targetRate, activeCueStats.isCueDense ? ADAPTIVE_MIN_RATE : 1.05);
     }
+    targetRate = quantizeRate05(targetRate);
 
-    // Zero-Clip Voice-Onset Reflex: drop straight from 2.0x to <= 1.35x (or 1.0x if dense) in ONE tick!
-    if (instantVoiceWakeBrake && this.currentRate > 1.35) {
-      const snapBrake = targetRate <= 1.1 ? 1.0 : Math.min(1.35, targetRate);
-      this.currentRate = snapBrake;
+    // Zero-Clip Voice-Onset Reflex: drop straight from 1.8x to <= 1.25x (or 1.0x if dense) in ONE tick!
+    if (instantVoiceWakeBrake && this.currentRate > 1.25) {
+      const snapBrake = targetRate <= 1.1 ? ADAPTIVE_MIN_RATE : Math.min(1.25, targetRate);
+      this.currentRate = quantizeRate05(snapBrake);
     } else {
-      // Asymmetric smooth ramp:
-      // - Fast braking when speech intensifies (-0.25x/tick, or -0.35x on lookahead/rewind)
-      // - Snappy boost during silent board writing (+0.20x/tick)
-      // - Silky cruise acceleration (+0.10x/tick) during normal speech
       const diff = targetRate - this.currentRate;
       const step =
         diff < 0
           ? fastTransition
-            ? 0.35
+            ? 0.3
             : 0.2
           : isBoardWritingOrPause
             ? 0.2

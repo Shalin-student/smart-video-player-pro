@@ -25,7 +25,6 @@ import {
   VideoItem,
 } from './types/player';
 import {
-  buildSampleDailyStats,
   buildStressTest50Playlists,
   buildStressTest50VideosPlaylist,
   calculateStreaks,
@@ -2684,9 +2683,6 @@ export function App() {
             }}
             onOpenQuickMenu={() => setShowQuickMenu(true)}
             onOpenCommandPalette={() => setShowCommandPalette(true)}
-            canInstallPwa={!pwaInstalled}
-            pwaPromptReady={pwaCanPrompt}
-            onInstallPwa={() => void handleInstallPwaClick()}
             onNavigate={navigateView}
           />
         </main>
@@ -2706,10 +2702,6 @@ export function App() {
             onClearBookmarks={() => setState((prev) => ({ ...prev, bookmarks: [], pdfQueue: [] }))}
             onClearWatchHistory={() => setState((prev) => ({ ...prev, dailyStats: {} }))}
             onClearCachedVideos={handleClearCachedVideos}
-            onLoadSampleHistory={() => {
-              setState((prev) => ({ ...prev, dailyStats: buildSampleDailyStats(prev.playlists) }));
-              notify('Loaded 45-day sample study history', 'info');
-            }}
             onResetAllData={async () => {
               persistenceLockRef.current = true;
               if (saveTimerRef.current) {

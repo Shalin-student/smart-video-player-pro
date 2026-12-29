@@ -40,6 +40,8 @@ import {
   BrushStyle,
   DEFAULT_TEXT_FORMAT,
   ERASER_CURSOR_CSS,
+  FILL_CURSOR_CSS,
+  MS_PAINT_BRUSHES,
   PAINT_COLORS_ROW1,
   PAINT_COLORS_ROW2,
   PENCIL_CURSOR_CSS,
@@ -54,11 +56,11 @@ import {
   TextFormatting,
   cloneActionsGroup,
   drawActionOnContext,
-  evaluateMathExpression,
+  extractMarqueeRegionActions,
   getActionBounds,
   getGroupBounds,
   hitTestActions,
-  hitTestAllActionsInMarquee,
+  hitTestFillTarget,
   isOpenLineLikeShape,
   isShapeTool,
   makeActionId,
@@ -76,6 +78,8 @@ import {
 } from '../lib/whiteboardExport';
 import { formatTime } from '../utils/format';
 import { PaintShapeGlyph } from './PaintShapeGlyph';
+import { BrushGalleryMenu, PaintVerticalSliders } from './PaintBrushDock';
+import { StudyCalculator } from './StudyCalculator';
 
 const QUICK_NOTEBOOK_SHAPES: ShapeKind[] = [
   'line',
@@ -98,25 +102,27 @@ const LINED_MARGIN_X = 82;
 const TEXT_PAD_X = 10;
 const TEXT_PAD_Y = 6;
 
-/** Aligns a clicked (x, y) logical coordinate cleanly onto the actual ruled row (lined paper) or exact click spot (plain/grid). */
+/** Aligns a clicked (x, y) logical coordinate anywhere on the page (snaps cleanly to exact ruled row in lined paper; completely free everywhere in plain/grid). */
 function snapCaretToPaperSpot(
   rawX: number,
   rawY: number,
   paperStyle: WhiteboardPaperStyle | undefined,
   fontSize: number
 ): { x: number; y: number } {
+  // Allow clicking EVERYWHERE horizontally (including left margin & far right) — zero blocked zones!
+  const snappedX = Math.max(10, Math.min(WHITEBOARD_LOGICAL_W - 44, Math.round(rawX - TEXT_PAD_X)));
   if (paperStyle === 'lined') {
-    const row = Math.max(1, Math.min(19, Math.ceil((rawY - LINED_TOP_Y) / LINED_ROW_STEP)));
-    const rowBaselineY = LINED_TOP_Y + row * LINED_ROW_STEP - 8;
-    const snappedY = Math.max(10, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rowBaselineY - (TEXT_PAD_Y + fontSize * 0.92))));
-    const snappedX =
-      rawX < LINED_MARGIN_X + 18
-        ? LINED_MARGIN_X
-        : Math.max(LINED_MARGIN_X, Math.min(WHITEBOARD_LOGICAL_W - 140, Math.round(rawX - TEXT_PAD_X)));
+    // Allow clicking above the first rule (row 0 header area) through the very last row!
+    const rawRow = Math.ceil((rawY - LINED_TOP_Y) / LINED_ROW_STEP);
+    const row = Math.max(0, Math.min(20, rawRow));
+    const rowTopY = LINED_TOP_Y + (row - 1) * LINED_ROW_STEP;
+    const snappedY =
+      row === 0
+        ? Math.max(8, Math.round(rawY - TEXT_PAD_Y - fontSize * 0.5))
+        : Math.max(8, Math.min(WHITEBOARD_LOGICAL_H - LINED_ROW_STEP, Math.round(rowTopY + 2)));
     return { x: snappedX, y: snappedY };
   }
-  const snappedX = Math.max(14, Math.min(WHITEBOARD_LOGICAL_W - 140, Math.round(rawX - TEXT_PAD_X)));
-  const snappedY = Math.max(10, Math.min(WHITEBOARD_LOGICAL_H - 56, Math.round(rawY - (TEXT_PAD_Y + fontSize * 0.65))));
+  const snappedY = Math.max(8, Math.min(WHITEBOARD_LOGICAL_H - 44, Math.round(rawY - (TEXT_PAD_Y + fontSize * 0.55))));
   return { x: snappedX, y: snappedY };
 }
 
@@ -162,6 +168,7 @@ interface SinglePageCanvasProps {
   shapeFillMode: ShapeFillMode;
   color: string;
   brushSize: number;
+  brushOpacity: number;
   textFormat: TextFormatting;
   selectedIds: string[];
   liveCaret: LiveNotebookCaret | null;
@@ -189,6 +196,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
   shapeFillMode,
   color,
   brushSize,
+  brushOpacity,
   textFormat,
   selectedIds,
   liveCaret,
@@ -445,9 +453,9 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       return;
     }
 
-    // 4. FILL BUCKET (MS-Paint 1-click closed shape fill)
+    // 4. FILL BUCKET (Authentic MS-Paint interior fill: fills hollow/filled closed shapes, closed hand-drawn loops, or text boxes!)
     if (tool === 'fill') {
-      const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
+      const hit = hitTestFillTarget(page.actions, pt.x, pt.y, ctx);
       if (hit && isShapeTool(hit.kind) && !isOpenLineLikeShape(hit.kind)) {
         onUpdatePage(
           page.id,
@@ -455,7 +463,35 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
             ...prev,
             actions: prev.actions.map((a) =>
               a.id === hit.id && isShapeTool(a.kind)
-                ? { ...a, fillColor: color, fillMode: 'solid' }
+                ? { ...a, fillColor: color, fillMode: 'solid', opacity: brushOpacity / 100 }
+                : a
+            ),
+            updatedAt: new Date().toISOString(),
+          }),
+          true
+        );
+      } else if (hit && hit.kind === 'pen') {
+        onUpdatePage(
+          page.id,
+          (prev) => ({
+            ...prev,
+            actions: prev.actions.map((a) =>
+              a.id === hit.id && a.kind === 'pen'
+                ? { ...a, fillColor: color, opacity: brushOpacity / 100 }
+                : a
+            ),
+            updatedAt: new Date().toISOString(),
+          }),
+          true
+        );
+      } else if (hit && hit.kind === 'text') {
+        onUpdatePage(
+          page.id,
+          (prev) => ({
+            ...prev,
+            actions: prev.actions.map((a) =>
+              a.id === hit.id && a.kind === 'text'
+                ? { ...a, bgFill: true, bgColor: color }
                 : a
             ),
             updatedAt: new Date().toISOString(),
@@ -463,7 +499,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
           true
         );
       } else {
-        onNotify('Click inside any closed shape to fill it with color', 'info');
+        onNotify('Click inside any closed shape, hand-drawn loop, or text box to fill it!', 'info');
       }
       return;
     }
@@ -501,9 +537,10 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       setDraftAction({
         id: makeActionId(),
         kind: tool,
-        brushStyle: tool === 'highlighter' ? 'highlighter' : brushStyle,
+        brushStyle: tool === 'highlighter' ? 'marker' : brushStyle,
         color: tool === 'eraser' ? '#ffffff' : color,
         size: brushSize,
+        opacity: brushOpacity / 100,
         points: [pt],
       });
     } else if (isShapeTool(tool)) {
@@ -512,6 +549,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
         kind: tool,
         color,
         size: brushSize,
+        opacity: brushOpacity / 100,
         x1: pt.x,
         y1: pt.y,
         x2: pt.x,
@@ -640,9 +678,20 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       setSelectMarquee(null);
       const ctx = canvasRef.current?.getContext('2d');
       if (box.w >= 6 || box.h >= 6) {
-        // Authentic MS-Paint rectangular marquee selects ALL items inside the box!
-        const hits = hitTestAllActionsInMarquee(page.actions, box, ctx);
-        onSelectIds(hits.map((h) => h.id));
+        // Exact MS-Paint Region Selection (Image 3 fix!): clips crossing lines/strokes strictly inside box!
+        const extracted = extractMarqueeRegionActions(page.actions, box, ctx);
+        if (extracted.didSplit) {
+          onUpdatePage(
+            page.id,
+            (prev) => ({
+              ...prev,
+              actions: extracted.nextActions,
+              updatedAt: new Date().toISOString(),
+            }),
+            true
+          );
+        }
+        onSelectIds(extracted.selectedIds);
       } else {
         // Clean single click selects the item under cursor!
         const hit = hitTestActions(page.actions, pt.x, pt.y, ctx);
@@ -762,10 +811,12 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     ? 'grab'
     : tool === 'none'
     ? 'text'
-    : tool === 'pen'
+    : tool === 'pen' || tool === 'highlighter'
     ? PENCIL_CURSOR_CSS
     : tool === 'eraser'
     ? ERASER_CURSOR_CSS
+    : tool === 'fill'
+    ? FILL_CURSOR_CSS
     : 'crosshair';
 
   const surfaceRectW = surfaceRef.current?.clientWidth || 1200;
@@ -967,9 +1018,9 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
           <div
             className="nb-live-caret-host"
             style={{
-              left: `${Math.min(92, (liveCaret.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
-              top: `${Math.min(92, (liveCaret.y / WHITEBOARD_LOGICAL_H) * 100)}%`,
-              maxWidth: `${Math.max(12, 96 - (liveCaret.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
+              left: `${Math.min(97, (liveCaret.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
+              top: `${Math.min(96, (liveCaret.y / WHITEBOARD_LOGICAL_H) * 100)}%`,
+              maxWidth: `${Math.max(6, 99 - (liveCaret.x / WHITEBOARD_LOGICAL_W) * 100)}%`,
               pointerEvents: liveCaret.text.length === 0 ? 'none' : 'auto',
             }}
             onPointerDown={(e) => e.stopPropagation()}
@@ -983,8 +1034,14 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
                 aria-hidden="true"
                 style={{
                   left: `${Math.round(TEXT_PAD_X * displayScale)}px`,
-                  top: `${Math.max(1, Math.round(TEXT_PAD_Y * displayScale) - 1)}px`,
-                  height: `${Math.max(15, Math.round(textFormat.fontSize * displayScale * 0.92))}px`,
+                  top:
+                    (page.paperStyle ?? 'lined') === 'lined'
+                      ? `${Math.max(1, Math.round(2 * displayScale))}px`
+                      : `${Math.max(1, Math.round(TEXT_PAD_Y * displayScale) - 1)}px`,
+                  height:
+                    (page.paperStyle ?? 'lined') === 'lined'
+                      ? `${Math.max(20, Math.round((LINED_ROW_STEP - 6) * displayScale))}px`
+                      : `${Math.max(18, Math.round(textFormat.fontSize * displayScale * 1.1))}px`,
                   backgroundColor: color,
                 }}
               />
@@ -1085,10 +1142,11 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   // Default tool = 'none' (Inbuilt Click-Anywhere Blinking Text Cursor! No 'Write' or 'T' buttons needed!)
   const [tool, setToolState] = useState<PaintTool>('none');
   const [spaceHandMode, setSpaceHandMode] = useState(false);
-  const [brushStyle, setBrushStyle] = useState<BrushStyle>('pen');
+  const [brushStyle, setBrushStyle] = useState<BrushStyle>('brush');
   const [shapeFillMode, setShapeFillMode] = useState<ShapeFillMode>('none');
   const [color, setColorState] = useState<string>('#0f172a');
   const [brushSize, setBrushSize] = useState<number>(7);
+  const [brushOpacity, setBrushOpacity] = useState<number>(100);
   const [textFormat, setTextFormat] = useState<TextFormatting>({
     ...DEFAULT_TEXT_FORMAT,
     fontSize: 28,
@@ -1104,8 +1162,6 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   const [showBrushesMenu, setShowBrushesMenu] = useState(false);
   const [showShapesMore, setShowShapesMore] = useState(false);
   const [showCalculator, setShowCalculator] = useState(false);
-  const [calcDisplay, setCalcDisplay] = useState('');
-  const [calcHistory, setCalcHistory] = useState<string[]>([]);
 
   // Windows-Taskbar Style Auto-Hiding Bottom Footer (#7)
   const [footerVisible, setFooterVisible] = useState(true);
@@ -1513,37 +1569,6 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       return hist.slice(1);
     });
   }, [commitLiveCaretSync]);
-
-  const handleCalcKey = useCallback(
-    (key: string) => {
-      if (key === 'C') setCalcDisplay('');
-      else if (key === '⌫') setCalcDisplay((d) => d.slice(0, -1));
-      else if (key === '√') {
-        const val = parseFloat(evaluateMathExpression(calcDisplay || '0'));
-        if (Number.isFinite(val) && val >= 0) {
-          const res = String(Math.round(Math.sqrt(val) * 1e10) / 1e10);
-          setCalcHistory((h) => [`√(${calcDisplay || '0'}) = ${res}`, ...h.slice(0, 3)]);
-          setCalcDisplay(res);
-        } else setCalcDisplay('Error');
-      } else if (key === 'x²') {
-        const val = parseFloat(evaluateMathExpression(calcDisplay || '0'));
-        if (Number.isFinite(val)) {
-          const res = String(Math.round(val * val * 1e10) / 1e10);
-          setCalcHistory((h) => [`(${calcDisplay || '0'})² = ${res}`, ...h.slice(0, 3)]);
-          setCalcDisplay(res);
-        } else setCalcDisplay('Error');
-      } else if (key === '=') {
-        const res = evaluateMathExpression(calcDisplay);
-        if (res !== 'Error' && calcDisplay.trim()) {
-          setCalcHistory((h) => [`${calcDisplay} = ${res}`, ...h.slice(0, 3)]);
-        }
-        setCalcDisplay(res);
-      } else {
-        setCalcDisplay((d) => (d === 'Error' ? key : d + key));
-      }
-    },
-    [calcDisplay]
-  );
 
   // Export PDF AND persist vector pages to IndexedDB ONLY when Export PDF is clicked!
   const handleExportPdfAndPersist = useCallback(() => {
@@ -1977,7 +2002,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
 
             <div className="pause-ribbon-sep" />
 
-            {/* Brush Thickness & Style (Default 7px!) */}
+            {/* Brush Styles (Windows 11 MS-Paint 9-Brush Gallery Dropdown — Image 5!) */}
             <div className="pause-ribbon-group pause-ribbon-pop-anchor">
               <button
                 type="button"
@@ -1986,7 +2011,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                   setShowBrushesMenu((v) => !v);
                   setShowShapesMore(false);
                 }}
-                title="Brushes & Thickness"
+                title="Brushes (9 MS-Paint Styles · Drag left sliders for Size & Opacity)"
                 aria-label="Brushes"
               >
                 <Paintbrush size={16} />
@@ -1995,49 +2020,18 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
                 </span>
               </button>
               {showBrushesMenu && (
-                <div className="pause-ribbon-dropdown">
-                  <div className="pause-drop-title">Brush Style</div>
-                  <div className="pause-drop-grid-2">
-                    {(
-                      [
-                        ['pen', 'Pencil / Pen'],
-                        ['highlighter', 'Highlighter'],
-                        ['calligraphy', 'Calligraphy'],
-                        ['dashed', 'Dashed Pen'],
-                      ] as const
-                    ).map(([id, lbl]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        className={`pause-drop-opt ${brushStyle === id ? 'active' : ''}`}
-                        onClick={() => {
-                          setBrushStyle(id);
-                          setTool(id === 'highlighter' ? 'highlighter' : 'pen');
-                          setShowBrushesMenu(false);
-                        }}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="pause-drop-title" style={{ marginTop: 8 }}>
-                    Size ({brushSize}px)
-                  </div>
-                  <div className="pause-drop-sizes">
-                    {[2, 4, 7, 10, 16].map((sz) => (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`pause-drop-opt ${brushSize === sz ? 'active' : ''}`}
-                        onClick={() => {
-                          setBrushSize(sz);
-                          setShowBrushesMenu(false);
-                        }}
-                      >
-                        {sz}px
-                      </button>
-                    ))}
-                  </div>
+                <div className="pause-ribbon-dropdown is-brush-gallery">
+                  <BrushGalleryMenu
+                    activeBrush={brushStyle}
+                    color={color}
+                    onSelectBrush={(id) => {
+                      const meta = MS_PAINT_BRUSHES.find((b) => b.id === id);
+                      setBrushStyle(id);
+                      if (meta) setBrushOpacity(meta.defaultOpacity);
+                      setTool('pen');
+                      setShowBrushesMenu(false);
+                    }}
+                  />
                 </div>
               )}
             </div>
@@ -2354,58 +2348,23 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
           </div>
         </div>
 
-        {/* Floating Study Calculator Popover */}
+        {/* Floating Animated Study Calculator (Full Physical Keyboard Support!) */}
         {open && showCalculator && (
-          <div className="pause-top-popover pause-top-calc" style={{ right: 14 }} role="dialog" aria-label="Notebook Calculator">
-            <div className="pause-panel-head">
-              <span>Calculator</span>
-              <button
-                type="button"
-                className="pause-mini-btn"
-                onClick={() => setShowCalculator(false)}
-                aria-label="Close calculator"
-              >
-                <X size={12} />
-              </button>
-            </div>
-            {calcHistory.length > 0 && (
-              <div className="pause-calc-hist">
-                {calcHistory.map((line, i) => (
-                  <div key={i}>{line}</div>
-                ))}
-              </div>
-            )}
-            <input
-              className="pause-calc-screen"
-              value={calcDisplay}
-              placeholder="0"
-              onChange={(e) => setCalcDisplay(e.target.value)}
-              onKeyDown={(e) => {
-                e.stopPropagation();
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleCalcKey('=');
-                }
-              }}
-              onKeyUp={(e) => e.stopPropagation()}
-            />
-            <div className="pause-calc-grid">
-              {['C', '⌫', '(', ')', '7', '8', '9', '÷', '4', '5', '6', '×', '1', '2', '3', '-', '0', '.', '%', '+', '√', 'x²', '^', '='].map(
-                (k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    className={`pause-calc-key ${k === '=' ? 'eq' : ['÷', '×', '-', '+', '%', '^', '√', 'x²'].includes(k) ? 'op' : ''}`}
-                    onClick={() => handleCalcKey(k)}
-                  >
-                    {k}
-                  </button>
-                )
-              )}
-            </div>
-          </div>
+          <StudyCalculator rightOffset={16} onClose={() => setShowCalculator(false)} />
         )}
       </header>
+
+      {/* Windows 11 MS-Paint Floating Left-Edge Vertical Size & Opacity Sliders (Image 5!) */}
+      <PaintVerticalSliders
+        size={brushSize}
+        opacity={brushOpacity}
+        onChangeSize={setBrushSize}
+        onChangeOpacity={setBrushOpacity}
+        visible={
+          open &&
+          (tool === 'pen' || tool === 'highlighter' || tool === 'eraser' || isShapeTool(tool))
+        }
+      />
 
       {/* Spacebar Long-Press Hand-Clone Live Pill (#5) */}
       {spaceHandMode && (
@@ -2437,6 +2396,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
               shapeFillMode={shapeFillMode}
               color={color}
               brushSize={brushSize}
+              brushOpacity={brushOpacity}
               textFormat={textFormat}
               selectedIds={selectedIds}
               liveCaret={liveCaret}

@@ -13,7 +13,7 @@ A desktop-first, privacy-focused **web video learning studio** built with **Reac
 
 1. [Direct Local Folder Playback (Zero Duplication)](#1-direct-local-folder-playback-zero-duplication)
 2. [Cinema Player, Smart Adaptive Pace & Audio DSP](#2-cinema-player-smart-adaptive-pace--audio-dsp)
-3. [Closed Captions (CC), Bulk Subtitles & Concept Lookup](#3-closed-captions-cc-bulk-subtitles--concept-lookup)
+3. [Closed Captions (CC) & Bulk `.SRT` / `.VTT` Subtitles](#3-closed-captions-cc--bulk-srt--vtt-subtitles)
 4. [Fullscreen Pause MS-Paint Studio](#4-fullscreen-pause-ms-paint-studio)
 5. [Fullscreen Whiteboard Notebook Mode](#5-fullscreen-whiteboard-notebook-mode)
 6. [Offline Landscape A4 PDF Export](#6-offline-landscape-a4-pdf-export)
@@ -39,8 +39,8 @@ A desktop-first, privacy-focused **web video learning studio** built with **Reac
 
 ## 2. Cinema Player, Smart Adaptive Pace & Audio DSP
 
-- **Precision Playback Speed**: Smooth `0.25×` – `4.0×` playback for local/direct videos (up to `2.0×` on YouTube) with pitch preservation, quick speed buttons, fine-tune slider, right-click speed cycling, `<` / `>` keyboard shortcuts, and **Hold `Space` (`> 480 ms`)** for temporary `2.0×` speed.
-- **Smart Adaptive Speech Pace (`1.0×` ↔ `2.0×`)**: Analyzes live pre-EQ speech audio via Web Audio alongside subtitle word density and next-cue lookahead. Automatically speeds up slow pauses or casual talk up to `2.0×`, applies an instant voice-onset brake back to `1.0×` during dense or fast technical explanations, and briefly holds `1.0×` after rewinding (**Focus Replay**).
+- **Precision Playback Speed**: Smooth `0.25×` – `4.0×` playback for local/direct videos (up to `2.0×` on YouTube) with pitch preservation, quick preset buttons, right-click speed cycling, `<` / `>` keyboard shortcuts, and **Hold `Space` (`> 480 ms`)** for temporary `2.0×` speed.
+- **Smart Adaptive Speech Pace (`1.0×` ↔ `1.8×`)**: Analyzes live pre-EQ speech audio via Web Audio (with rolling P15/P90 noise-floor calibration for studio AC/fan hum) alongside subtitle word density and next-cue lookahead. Automatically speeds up slow pauses or board-writing moments up to `1.8×`, applies an instant zero-clip voice-onset brake back to `1.0×` during dense/fast explanations, holds `1.0×` after rewinding (**Focus Replay**), and runs distraction-free with no floating top-right status pill during playback.
 - **Web Audio 5-Band EQ & 300% Volume Boost**: Built-in 5-band equalizer (`60 Hz`, `230 Hz`, `910 Hz`, `3.6 kHz`, `14 kHz`), 6 presets (`Flat`, `Voice / Lecture`, `Deep Bass`, `Treble Clarity`, `Late Night`, `Cinema`), **Mono Mix** (fixes single-ear lecture recordings), up to `300%` gain boost, and a live 16-bar frequency spectrum visualizer.
 - **Waveform Seekbar & Rewatch Heatmap**: Decodes short local tracks (`≤ 30 min`, `≤ 45 MB`, abortable and cached in IndexedDB) into a 128-bar audio waveform paired with a 24-bucket personal rewatch intensity overlay, hover preview thumbnails, bookmark pins, chapter ticks, and `-10s` / `+10s` controls.
 - **Video Filters, Transform & Gestures**:
@@ -52,11 +52,10 @@ A desktop-first, privacy-focused **web video learning studio** built with **Reac
 
 ---
 
-## 3. Closed Captions (CC), Bulk Subtitles & Concept Lookup
+## 3. Closed Captions (CC) & Bulk `.SRT` / `.VTT` Subtitles
 
-- **Single & Bulk `.SRT` / `.VTT` Loading**: Load a subtitle file for the current video, or use **Pick Subtitle Folder / Pick Multiple `.SRT`/`.VTT` Files** to batch-match subtitles across every lecture in a playlist automatically.
-- **Clean Caption Rendering**: Toggleable CC (`C`), YouTube karaoke timestamp stripping, timing sync offset, optional live audio-detected sound cues such as `[music]`, and optional browser `SpeechRecognition` live captions (`en-IN`, `hi-IN`, `gu-IN`, `en-US`) when no subtitle file is attached.
-- **Instant Concept & Word Lookup**: Click any word directly inside the captions (or open Quick Lookup from the CC menu) to pause automatically and view definitions and translations in **English**, **हिन्दी**, or **ગુજરાતી**, listen to pronunciation, copy the explanation, or save the term directly to your lecture bookmarks. Uses a built-in offline study glossary first, with optional online dictionary/Wikipedia/translation fallback when connected.
+- **Simple Single & Bulk `.SRT` / `.VTT` Upload**: Load a `.srt` or `.vtt` file for the current video, or use **Bulk Upload Folder (All Videos)** / **Bulk Upload `.SRT` / `.VTT` Files** to auto-match subtitles across every lecture in a playlist in one click.
+- **Clean, Distraction-Free Controls**: Toggle CC On/Off (`C`), switch between loaded caption languages/tracks, adjust caption text size (`S`, `M`, `L`, `XL`, `XXL`), and fine-tune timing sync (`-0.5s` / `Reset` / `+0.5s`) with YouTube karaoke timestamp cleanup — zero popups or clickable-text interruptions while watching.
 
 ---
 
@@ -64,11 +63,11 @@ A desktop-first, privacy-focused **web video learning studio** built with **Reac
 
 Pausing inside **Fullscreen** unlocks a full-featured, single-row MS-Paint annotation ribbon directly over the paused video frame — while automatically shutting off disruptive playback shortcuts (`F`, `T`, `M`, `B`, `J`, `L`, `0`–`9`) so typing or drawing never triggers accidental actions.
 
-- **Authentic MS-Paint `Select` Tool**: Drag a rectangular marquee to select multiple strokes/shapes/text at once, `Shift + Click` to toggle items, resize using all **8 white square handles** (`NW`, `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`), move groups, recolor live, copy/cut/paste/duplicate (`Ctrl+A/C/X/V/D`), delete (`Delete`/`Backspace`), nudge with Arrow keys, or **hold `Space` + drag** (Hand-Clone mode) to pull unlimited copies.
-- **Tools & Brushes**: Pencil (with custom Paint pencil cursor), Fill Bucket, Text Box (`Tab` shortcut; click anywhere to place, `Enter` prints onto the canvas, `Shift + Enter` inserts a newline, rich formatting `px` / Bold / Italic / Underline / Strike / Align / Fill), Eraser, Eyedropper, Zoom, and 4 brush styles (`Pen`, `Highlighter`, `Calligraphy`, `Dashed`) with `2–16 px` stroke width (default `7 px`).
+- **Precision MS-Paint `Select` Tool**: Drag a rectangular marquee to select **only the exact drawn region** (crossing straight lines and freehand strokes are clipped cleanly along the marquee edges without grabbing outside shapes!), `Shift + Click` to toggle items, resize using all **8 white square handles** (`NW`, `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`), move groups, recolor live, copy/cut/paste/duplicate (`Ctrl+A/C/X/V/D`), delete (`Delete`/`Backspace`), nudge with Arrow keys, or **hold `Space` + drag** (Hand-Clone mode) to pull unlimited copies.
+- **Tools, 9 MS-Paint Brushes & Left-Edge Sliders**: Pencil (with crisp MS-Paint pencil cursor), true interior **Fill Bucket** (fills inside hollow/filled shapes, closed hand-drawn loops, and text boxes), Text Box (`Tab` shortcut; click anywhere to place, `Enter` prints onto the canvas, `Shift + Enter` inserts a newline, rich formatting `px` / Bold / Italic / Underline / Strike / Align / Fill), Eraser, Eyedropper, Zoom, **9 Windows 11 MS-Paint Brush Styles** (`Brush`, `Calligraphy brush`, `Calligraphy pen`, `Airbrush`, `Oil brush`, `Crayon`, `Marker`, `Natural pencil`, `Watercolor brush`), and sleek **left-edge vertical Size (`1–32 px`) & Opacity (`10–100%`) sliders**.
 - **24 Vector Shapes**: Line, Dashed Line, Arrow, Double Arrow, Curved Arc, Rectangle, Rounded Rectangle, Oval, Triangle, Right Triangle, Diamond, Pentagon, Hexagon, Octagon, Parallelogram, Star, Cross, X–Y Axes, Curly Bracket, Callout, and 4 Block Arrows (Right, Left, Up, Down).
-- **20-Color Swatch Palette + Custom Picker** and compact vertical **History** (`Undo`, `Redo`, `Clear`).
-- **Studio Utilities & Split Sidebar**: Slide-in Studio Sidebar (`Notes & PDF Queue`, `FX / EQ`, `Focus Timer`), green **`✓` Save-to-PDF Queue** button, Full Screenshot, drag-to-select Area Crop, Quick Note Pad, Scientific Calculator, and 1-click **PDF** export.
+- **20-Color Swatch Palette + Custom Picker** and wide, easy-to-click vertical **History** (`Undo`, `Redo`, `Clear`).
+- **Studio Utilities & Animated Physical-Keyboard Calculator**: Slide-in Studio Sidebar (`Notes & PDF Queue`, `FX / EQ`, `Focus Timer`), green **`✓` Save-to-PDF Queue** button, Full Screenshot, working **Area Crop Screenshot** (drags spotlight box, downloads cropped image immediately, and queues it for PDF), Quick Note Pad, **draggable animated Scientific Calculator with full physical keyboard support** (`0–9`, `+ - * / % ^ ( )`, `Enter`, `Backspace`, `C`, `Esc`), and 1-click **PDF** export.
 - **Quick Bookmark Note (`B`)**: Press `B` during playback to pause, capture the current video frame thumbnail, write a timestamped note, save it to Studio Tools Notes, and resume.
 
 ---
@@ -78,8 +77,8 @@ Pausing inside **Fullscreen** unlocks a full-featured, single-row MS-Paint annot
 Launch **Notebook Mode** right from the fullscreen controls to write structured multi-page lecture notes without leaving the player.
 
 - **Full-Width Multi-Page Paper**: Up to **100 virtualized pages** per lecture with `Lined`, `Plain`, or `Grid` paper styles. Scrolling past the bottom of the last page automatically adds a fresh page.
-- **Click-Anywhere Live Row Cursor**: Click anywhere on a page to place a blinking cursor directly inside that row and start typing immediately (`Enter` commits the text onto the line and moves to the next row; `Shift + Enter` adds a newline), with inline formatting (`A-` / `px` / `A+`, Bold, Italic, Underline, Strike, Align).
-- **Full MS-Paint Drawing Ribbon**: Shares the same single-row ribbon (`Select` marquee/8-handle resize/clipboard/Hold-`Space` clone, Pencil, Fill Bucket, Highlighter, Eraser, Brushes, all **24 Shapes**, 20+ colors, vertical Undo/Redo, Paper Style selector, and Calculator), plus vertically stacked top-right in-page `Clear`/`Delete` controls and a clean bottom-right `Page N` label.
+- **Click-Anywhere Full-Row Paper Cursor**: Click literally anywhere on a page (including margins and top/bottom rows) to place a blinking cursor sized to the exact ruled line height on lined paper and start typing immediately (`Enter` commits the line and moves to the next row; `Shift + Enter` adds a newline), with inline formatting (`A-` / `px` / `A+`, Bold, Italic, Underline, Strike, Align).
+- **Full MS-Paint Drawing Ribbon**: Shares the same single-row ribbon (precision-clipping `Select` marquee / 8-handle resize / clipboard / Hold-`Space` clone, Pencil, interior Fill Bucket, Highlighter, Eraser, **9 MS-Paint Brushes** + left-edge vertical **Size & Opacity sliders**, all **24 Shapes**, 20+ colors, wide vertical Undo/Redo, Paper Style selector, and animated physical-keyboard Calculator), plus vertically stacked top-right in-page `Clear`/`Delete` controls and a clean bottom-right `Page N` label.
 - **Draggable, Minimizable & Maximizable Corner Video PiP**: Keep watching or listening to the lecture in a movable floating corner window while writing. Minimize shrinks it to a compact `AUDIO` pill; closing it pauses playback; clicking **`Back to Video`** returns directly to Fullscreen and resumes playback automatically.
 - **Auto-Hiding Footer & RAM-First Drafts**: The bottom bar auto-hides like a desktop taskbar while writing and slides back when you move the cursor to the bottom edge — offering **`Back to Video`**, instant **`Page 1`** jump, page selector, **`+ Add Page`**, and **`Save & PDF`**. Active drafts stay in RAM (zero disk writes while typing/drawing) and persist vector pages to IndexedDB when you export PDF.
 
@@ -94,8 +93,8 @@ Launch **Notebook Mode** right from the fullscreen controls to write structured 
 
 ## 7. Home Hub, Per-Playlist Analytics, Planner & Focus Timer
 
-- **Home Hub**: Live digital clock, daily study streak & goal progress bar, instant search + `Ctrl + K` Command Palette, playlist filters (`All`, `Local`, `In Progress`, `Notes`), **`INSTALL APP`** button for installing as a standalone Desktop PWA (also accessible from the `☰` Quick Menu and `Ctrl + K`), custom playlist cover uploader (local image, URL, or studio gradient), **Customize Hub** modal, and an optional **Local Profile + 4–6 digit PIN Lock Screen**.
-- **Per-Playlist & Global Analytics (`#analytics`)**: View stats across **All Playlists** or isolate any individual playlist. Includes adaptive **Monthly** and **365-Day Yearly** study heatmaps that track each playlist from its own **`START`** date (so courses added months later display accurate per-course progress and consistency), current/best streaks, **Course ETA Predictor**, and **Time Saved** from `>1×` playback.
+- **Home Hub**: Live digital clock, daily study streak & goal progress bar, instant search + `Ctrl + K` Command Palette, playlist filters (`All`, `Local`, `In Progress`, `Notes`), custom playlist cover uploader (local image, URL, or studio gradient), **Customize Hub & Theme** modal (edit both Home Heading and Home Subtitle, theme, card layout, and custom daily goal up to `1440m`), and an optional **Local Profile + 4–6 digit PIN Lock Screen**.
+- **Per-Playlist & Global Analytics (`#analytics`)**: Clean, animated progress dashboard tracking **All Playlists** or any individual playlist independently. Features honest **50-minute minimum daily streaks**, **30-minute honest Completion ETA gating** (never fabricates ETAs from a few minutes of watch time), custom unlimited daily goals (`5–1440 min`), adaptive **Monthly** and **365-Day Yearly** study heatmaps anchored to each playlist's **`START`** date, **8 Tiered Milestones & Badges** (`Bronze → Silver → Gold → Diamond` with live progress bars), **Course Watch-Time Donut**, **6-Month Watch Velocity**, **Time Saved**, and **Storage Manager**.
 - **Study Planner (`#planning`)**: Calendar scheduler with bulk multi-lesson scheduling, status tracking (`Scheduled`, `In Progress`, `Completed`, `Missed`), and automatic completion sync when you finish lectures.
 - **Focus / Sleep Timer & Break Screen**: App-level wall-clock timer (keeps running even if the Studio Sidebar is closed) with presets + custom minute input and optional auto-pause at `0:00` that opens an animated full-screen break overlay (*Keep Break · Eat Food · Go to Walk* with Stay Paused, Resume, or `+15 min`).
 
@@ -106,7 +105,7 @@ Launch **Notebook Mode** right from the fullscreen controls to write structured 
 - **IndexedDB Primary + Compact Mirror**: Saves full library state in IndexedDB (`smart-video-player-pro-state`) with a lightweight `localStorage` fallback mirror and throttled **live playback progress** saves that persist resume timestamps without rewriting heavy playlists on every second.
 - **Versioned SHA-256 JSON Backup & Restore**: Export your entire workspace (playlists, progress, notes, bookmarks, whiteboard pages, settings, planner, daily stats) to a checksum-verified `.json` file. Restoring previews counts beforehand, saves an automatic safety copy, verifies integrity across reload, and supports **1-click Undo last restore**.
 - **Cross-Tab Protection & Undo Removed Lectures**: Detects simultaneous open tabs to prevent accidental overwrites (`TabNotice`), and shows an **Undo** bar after deleting lectures so accidental removals can be restored cleanly.
-- **Installable Desktop PWA & Offline App Shell**: Subpath-scoped Web App Manifest (`manifest.webmanifest` with `192×192`, `512×512`, and maskable PNG icons) + Service Worker (`sw.js`, network-first HTML + media byte-range bypass). Click **`INSTALL APP`** on the Home Hub (or **`☰` Quick Menu → `INSTALL DESKTOP APP`**, or **`Ctrl + K` → `Install Desktop App`**) to install Smart Video Player Pro as a standalone desktop window that launches from your Start Menu / Desktop and works offline for local folders, Paint Studio, Notebook Mode, and PDF exports. Automatically hides once running in standalone app mode.
+- **Installable Desktop PWA & Offline App Shell**: Subpath-scoped Web App Manifest (`manifest.webmanifest` with `192×192`, `512×512`, and maskable PNG icons) + Service Worker (`sw.js`, network-first HTML + media byte-range bypass). Install via **`☰` Quick Menu → `INSTALL DESKTOP APP`**, **`Ctrl + K` → `Install Desktop App (PWA)`**, or your browser's native address-bar install icon to launch Smart Video Player Pro as a standalone desktop window that works offline for local folders, Paint Studio, Notebook Mode, and PDF exports. Automatically hides once running in standalone app mode.
 
 ---
 
@@ -169,8 +168,7 @@ Switch anytime from **Customize**, the **`☰` Quick Menu**, the **Local Sign-In
 - **What stays strictly on your device**: Local video files, folder/file handles, playlists, resume timestamps, visual bookmarks, whiteboard notebook pages, cover images, daily study analytics, planner schedules, and JSON backups stay locally in your browser (IndexedDB + File System Access API) with **zero backend servers and zero tracking**.
 - **When network requests occur**:
   - Playing YouTube embeds or external direct video URLs connects directly to those hosts.
-  - Looking up a caption word that is not in the built-in offline study glossary optionally queries Free Dictionary API, Wikipedia REST Summary API, and MyMemory Translate (for Hindi/Gujarati).
-  - Turning on optional browser `SpeechRecognition` live captions uses your browser's built-in speech service.
+  - Loading Google Fonts on first visit (cached by the browser/service worker).
 - **Platform & Browser Limits**:
   - **Desktop-only layout (`≥ 1024px`)**: Designed for laptop/PC screens; smaller viewports display a desktop notice.
   - **Persistent Direct Folder Playback**: Requires a Chromium browser with the File System Access API (Chrome / Edge / Brave). Other browsers fall back to session file input.
@@ -201,7 +199,9 @@ smart-video-player-v2/
 │   │   ├── PauseStudyOverlay.tsx      # Fullscreen Pause MS-Paint Studio ribbon & vector canvas
 │   │   ├── FullscreenNotebookOverlay.tsx # Multi-page whiteboard notebook, live caret & draggable PiP
 │   │   ├── PaintShapeGlyph.tsx        # Crisp SVG glyphs for all 24 Paint shapes
-│   │   ├── CaptionOverlay.tsx         # Interactive CC overlay + Concept Lookup popup
+│   │   ├── PaintBrushDock.tsx         # 9 MS-Paint brush gallery & left-edge Size/Opacity sliders
+│   │   ├── StudyCalculator.tsx        # Animated draggable calculator with physical keyboard support
+│   │   ├── CaptionOverlay.tsx         # Clean non-intrusive .SRT/.VTT Closed Captions overlay
 │   │   ├── InspectorPanel.tsx         # Studio Tools drawer (Notes/PDF Queue, FX/EQ, Focus Timer)
 │   │   ├── SleepBreakOverlay.tsx      # Full-screen Focus/Sleep timer break reveal
 │   │   ├── PlaylistSidebar.tsx        # Flat numbered playlist + drag/button reordering
@@ -221,12 +221,11 @@ smart-video-player-v2/
 │   │   ├── UndoBar.tsx                # Undo Removed Lectures recovery toast
 │   │   └── ErrorBoundary.tsx          # Crash recovery screen with JSON backup export
 │   ├── lib/
-│   │   ├── adaptivePace.ts            # Smart Adaptive Speech Pace engine (1.0×–2.0×)
+│   │   ├── adaptivePace.ts            # Smart Adaptive Speech Pace engine (1.0×–1.8×)
 │   │   ├── audioEngine.ts             # Web Audio 5-band EQ, 300% boost, mono mix, pre-EQ VAD
-│   │   ├── pauseCanvas.ts             # Vector drawing, 24 shapes, marquee select, resize & clone
+│   │   ├── pauseCanvas.ts             # Vector engine, 24 shapes, 9 brushes, interior fill & region clip
 │   │   ├── pdfExport.ts               # Offline client-side Landscape A4 PDF 1.4 builder
 │   │   ├── whiteboardExport.ts        # Whiteboard page model, paper renderer & PDF exporter
-│   │   ├── conceptLookup.ts           # Offline study glossary + EN/HI/GU lookup & pronunciation
 │   │   ├── subtitleMatcher.ts         # Bulk playlist .srt/.vtt auto-matcher
 │   │   ├── fsHandles.ts               # Persistent File System Access API directory handles
 │   │   ├── mediaVault.ts              # File handles + safe legacy cached-blob cleanup
@@ -247,8 +246,8 @@ smart-video-player-v2/
 │   ├── utils/
 │   │   ├── format.ts                  # Time/bytes formatting, URL normalizer, image compression
 │   │   └── subtitles.ts               # SRT/VTT parser, karaoke stripper & Markdown export
-│   ├── styles/theme.css               # Design tokens, 4 themes, Paint ribbon, Notebook & layout CSS
-│   └── __tests__/                     # 20 Vitest unit test suites (118 tests)
+│   ├── styles/theme.css               # Design tokens, 4 themes, Paint ribbon, Notebook & Analytics CSS
+│   └── __tests__/                     # 20 Vitest unit test suites (121 tests)
 └── package.json
 ```
 
@@ -265,7 +264,7 @@ npm install
 # Start local dev server (http://localhost:5199)
 npm run dev
 
-# Run all 20 Vitest unit test suites (118 tests)
+# Run all 20 Vitest unit test suites (121 tests)
 npm test
 
 # Type-check & build production bundle

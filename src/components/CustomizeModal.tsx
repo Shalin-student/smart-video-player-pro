@@ -137,6 +137,49 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
               />
             </label>
 
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>Home Subtitle</span>
+                <button
+                  type="button"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: 'var(--accent)',
+                    fontSize: 11,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    padding: 0,
+                  }}
+                  onClick={() =>
+                    onUpdateSettings((prev) => ({
+                      ...prev,
+                      hub: {
+                        ...prev.hub,
+                        hubTitle: DEFAULT_HUB_CUSTOMIZATION.hubTitle,
+                        hubSubtitle: DEFAULT_HUB_CUSTOMIZATION.hubSubtitle,
+                      },
+                    }))
+                  }
+                >
+                  Reset default text
+                </button>
+              </div>
+              <textarea
+                className="input-field"
+                rows={2}
+                style={{ minHeight: 54, padding: '8px 10px', resize: 'vertical', lineHeight: 1.45 }}
+                value={settings.hub.hubSubtitle}
+                onChange={(e) =>
+                  onUpdateSettings((prev) => ({
+                    ...prev,
+                    hub: { ...prev.hub, hubSubtitle: e.target.value },
+                  }))
+                }
+                placeholder={DEFAULT_HUB_CUSTOMIZATION.hubSubtitle}
+              />
+            </label>
+
             {/* Theme Picker */}
             <div>
               <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--text-bright)', marginBottom: 8 }}>
@@ -191,19 +234,22 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = ({
               </div>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-                <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>Daily Goal (minutes)</span>
+                <span style={{ fontWeight: 800, color: 'var(--text-bright)' }}>Daily Goal (minutes — custom)</span>
                 <input
                   type="number"
                   min={5}
-                  max={600}
+                  max={1440}
                   className="input-field"
                   value={settings.dailyGoalMinutes}
-                  onChange={(e) =>
-                    onUpdateSettings((prev) => ({
-                      ...prev,
-                      dailyGoalMinutes: Math.max(5, Math.min(600, Number(e.target.value) || 45)),
-                    }))
-                  }
+                  onChange={(e) => {
+                    const raw = Number(e.target.value);
+                    if (Number.isFinite(raw)) {
+                      onUpdateSettings((prev) => ({
+                        ...prev,
+                        dailyGoalMinutes: Math.max(5, Math.min(1440, Math.round(raw))),
+                      }));
+                    }
+                  }}
                 />
               </label>
             </div>

@@ -448,23 +448,32 @@ export function saveAppState(state: PlayerAppState, sessionEpoch: number, savedA
   }
 }
 
-export function calculateStreaks(dailyStats: Record<string, DailyWatchStats>): {
+/** Minimum focused watch time in a single day required to count as a streak day (50 minutes). */
+export const STREAK_MIN_SECONDS = 50 * 60;
+
+export function calculateStreaks(
+  dailyStats: Record<string, DailyWatchStats>,
+  minSeconds: number = STREAK_MIN_SECONDS
+): {
   current: number;
   best: number;
   todaySeconds: number;
+  todayQualified: boolean;
+  minSeconds: number;
 } {
   const today = new Date();
   const todayKey = toLocalDateKey(today);
   const todaySeconds = dailyStats[todayKey]?.seconds ?? 0;
+  const todayQualified = todaySeconds >= minSeconds;
 
   let current = 0;
   const cursor = new Date(today);
-  if (todaySeconds <= 0) {
+  if (!todayQualified) {
     cursor.setDate(cursor.getDate() - 1);
   }
   while (true) {
     const key = toLocalDateKey(cursor);
-    if ((dailyStats[key]?.seconds ?? 0) > 0) {
+    if ((dailyStats[key]?.seconds ?? 0) >= minSeconds) {
       current++;
       cursor.setDate(cursor.getDate() - 1);
     } else {
@@ -473,7 +482,7 @@ export function calculateStreaks(dailyStats: Record<string, DailyWatchStats>): {
   }
 
   const activeDates = Object.values(dailyStats)
-    .filter((d) => d.seconds > 0)
+    .filter((d) => d.seconds >= minSeconds)
     .map((d) => d.date)
     .sort();
 
@@ -491,5 +500,5 @@ export function calculateStreaks(dailyStats: Record<string, DailyWatchStats>): {
     prevTime = t;
   }
 
-  return { current, best, todaySeconds };
+  return { current, best, todaySeconds, todayQualified, minSeconds };
 }

@@ -1,7 +1,32 @@
-// Vector annotation engine for Fullscreen Pause Study Studio (MS Paint-style Ribbon)
-// Supports Selection, Move, Resize, Re-Edit Rich Text, 15 Shapes, Fill Bucket, Brushes & PDF Export
+// Vector annotation engine for Fullscreen Pause Study Studio & Notebook Mode (Windows 11 MS Paint-style)
+// Supports Selection, Exact Marquee Region Clipping, Move, Resize, Re-Edit Rich Text, 24 Shapes, 9 Brushes, Opacity, Fill Bucket & PDF Export
 
-export type BrushStyle = 'pen' | 'highlighter' | 'calligraphy' | 'dashed';
+export type BrushStyle =
+  | 'brush'
+  | 'calligraphyBrush'
+  | 'calligraphyPen'
+  | 'airbrush'
+  | 'oilBrush'
+  | 'crayon'
+  | 'marker'
+  | 'naturalPencil'
+  | 'watercolor'
+  | 'pen'
+  | 'highlighter'
+  | 'calligraphy'
+  | 'dashed';
+
+export const MS_PAINT_BRUSHES: readonly { id: BrushStyle; label: string; defaultOpacity: number }[] = [
+  { id: 'brush', label: 'Brush', defaultOpacity: 100 },
+  { id: 'calligraphyBrush', label: 'Calligraphy brush', defaultOpacity: 100 },
+  { id: 'calligraphyPen', label: 'Calligraphy pen', defaultOpacity: 100 },
+  { id: 'airbrush', label: 'Airbrush', defaultOpacity: 85 },
+  { id: 'oilBrush', label: 'Oil brush', defaultOpacity: 95 },
+  { id: 'crayon', label: 'Crayon', defaultOpacity: 92 },
+  { id: 'marker', label: 'Marker', defaultOpacity: 60 },
+  { id: 'naturalPencil', label: 'Natural pencil', defaultOpacity: 85 },
+  { id: 'watercolor', label: 'Watercolor brush', defaultOpacity: 48 },
+] as const;
 
 export type ShapeFillMode = 'none' | 'soft' | 'solid';
 
@@ -85,11 +110,15 @@ export interface StrokeBase {
   id: string;
   color: string;
   size: number;
+  /** Optional stroke opacity in [0.1 .. 1.0]; defaults to 1.0 */
+  opacity?: number;
 }
 
 export type FreehandAction = StrokeBase & {
   kind: 'pen' | 'highlighter' | 'eraser';
   brushStyle?: BrushStyle;
+  /** Optional interior fill color when user clicks Fill Bucket inside a closed hand-drawn loop */
+  fillColor?: string;
   points: { x: number; y: number }[];
 };
 
@@ -109,6 +138,8 @@ export type TextAction = StrokeBase &
     x: number;
     y: number;
     width?: number;
+    /** Optional custom background color when clicked with Fill Bucket */
+    bgColor?: string;
     text: string;
   };
 
@@ -220,6 +251,15 @@ const ERASER_SVG =
   `</svg>`;
 
 export const ERASER_CURSOR_CSS = `url("data:image/svg+xml,${encodeURIComponent(ERASER_SVG)}") 10 10, cell`;
+
+const FILL_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">` +
+  `<path d="M4 13 L11.5 5.5 L18.5 12.5 L11 20 C10 21 8.4 21 7.4 20 L4 16.6 C3 15.6 3 14 4 13 Z" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5" stroke-linejoin="round"/>` +
+  `<path d="M18.5 12.5 C20.5 14.2 21.5 16.2 21.5 17.8 A2.5 2.5 0 0 1 16.5 17.8 C16.5 16.2 17.5 14.2 18.5 12.5 Z" fill="#3b82f6" stroke="#0f172a" stroke-width="1.2"/>` +
+  `<path d="M8 2.5 L12.5 7" stroke="#0f172a" stroke-width="1.5" stroke-linecap="round"/>` +
+  `</svg>`;
+
+export const FILL_CURSOR_CSS = `url("data:image/svg+xml,${encodeURIComponent(FILL_SVG)}") 19 19, crosshair`;
 
 export function isOpenLineLikeShape(kind: ShapeKind): boolean {
   return (
@@ -549,25 +589,356 @@ export function hitTestActions(
   return null;
 }
 
-/** Finds ALL actions intersecting an MS-Paint rectangular marquee selection box (bottom-to-top order). */
+function pointInPolygon(px: number, py: number, pts: readonly { x: number; y: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x;
+    const yi = pts[i].y;
+    const xj = pts[j].x;
+    const yj = pts[j].y;
+    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Dedicated Fill Bucket hit-tester: detects clicks strictly INSIDE any closed shape
+ * (hollow or filled), inside a closed freehand loop, or on a text box (topmost first).
+ */
+export function hitTestFillTarget(
+  actions: PaintAction[],
+  px: number,
+  py: number,
+  ctx?: CanvasRenderingContext2D | null
+): PaintAction | null {
+  for (let i = actions.length - 1; i >= 0; i--) {
+    const act = actions[i];
+    if (act.kind === 'eraser') continue;
+    const b = getActionBounds(act, ctx);
+    if (px < b.x - 6 || px > b.x + b.w + 6 || py < b.y - 6 || py > b.y + b.h + 6) {
+      continue;
+    }
+
+    if (act.kind === 'text') {
+      if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+        return act;
+      }
+      continue;
+    }
+
+    if (isFreehandAction(act)) {
+      if (act.kind === 'pen' && act.points.length >= 4) {
+        const first = act.points[0];
+        const last = act.points[act.points.length - 1];
+        const diag = Math.hypot(b.w, b.h);
+        // Allow filling any roughly closed hand-drawn shape / loop!
+        const loopTolerance = Math.max(48, diag * 0.35);
+        if (Math.hypot(first.x - last.x, first.y - last.y) <= loopTolerance && pointInPolygon(px, py, act.points)) {
+          return act;
+        }
+      }
+      continue;
+    }
+
+    if (!isShapeAction(act) || isOpenLineLikeShape(act.kind)) continue;
+
+    const left = Math.min(act.x1, act.x2);
+    const top = Math.min(act.y1, act.y2);
+    const w = Math.max(2, Math.abs(act.x2 - act.x1));
+    const h = Math.max(2, Math.abs(act.y2 - act.y1));
+
+    if (act.kind === 'circle') {
+      const rx = Math.max(4, w / 2) + 4;
+      const ry = Math.max(4, h / 2) + 4;
+      const cx = left + w / 2;
+      const cy = top + h / 2;
+      if (Math.hypot((px - cx) / rx, (py - cy) / ry) <= 1.02) return act;
+      continue;
+    }
+
+    const verts = getPolygonVerticesForHit(act.kind, left, top, w, h);
+    if (verts && verts.length >= 3) {
+      if (pointInPolygon(px, py, verts)) return act;
+      // Also allow clicking right on the shape border with Fill Bucket
+      for (let e = 0; e < verts.length; e++) {
+        const va = verts[e];
+        const vb = verts[(e + 1) % verts.length];
+        if (distToSegment(px, py, va.x, va.y, vb.x, vb.y) <= Math.max(8, act.size + 4)) {
+          return act;
+        }
+      }
+      continue;
+    }
+
+    if (px >= left && px <= left + w && py >= top && py <= top + h) {
+      return act;
+    }
+  }
+  return null;
+}
+
+function pointInBox(px: number, py: number, box: BoundingBox): boolean {
+  return px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h;
+}
+
+/** Liang–Barsky exact segment clipping against an axis-aligned rectangle. Returns clipped segment [t0, t1] in [0..1] or null. */
+function clipSegmentToBoxParam(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  box: BoundingBox
+): [number, number] | null {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  let t0 = 0;
+  let t1 = 1;
+  const checks: [number, number][] = [
+    [-dx, x1 - box.x],
+    [dx, box.x + box.w - x1],
+    [-dy, y1 - box.y],
+    [dy, box.y + box.h - y1],
+  ];
+  for (const [p, q] of checks) {
+    if (Math.abs(p) < 1e-9) {
+      if (q < 0) return null;
+    } else {
+      const r = q / p;
+      if (p < 0) {
+        if (r > t1) return null;
+        if (r > t0) t0 = r;
+      } else {
+        if (r < t0) return null;
+        if (r < t1) t1 = r;
+      }
+    }
+  }
+  if (t1 < t0) return null;
+  return [t0, t1];
+}
+
+function isWholeObjectContainedEnough(b: BoundingBox, box: BoundingBox): boolean {
+  const ix1 = Math.max(b.x, box.x);
+  const iy1 = Math.max(b.y, box.y);
+  const ix2 = Math.min(b.x + b.w, box.x + box.w);
+  const iy2 = Math.min(b.y + b.h, box.y + box.h);
+  if (ix2 <= ix1 || iy2 <= iy1) return false;
+  const interArea = (ix2 - ix1) * (iy2 - iy1);
+  const itemArea = Math.max(1, b.w * b.h);
+  const overlapRatio = interArea / itemArea;
+  if (overlapRatio >= 0.45) return true;
+  // Also accept when item center is inside marquee AND marquee covers a meaningful slice of both axes
+  const cx = b.x + b.w / 2;
+  const cy = b.y + b.h / 2;
+  return pointInBox(cx, cy, box) && ix2 - ix1 >= b.w * 0.35 && iy2 - iy1 >= b.h * 0.35;
+}
+
+/**
+ * Finds actions genuinely inside a marquee selection box (strict geometry containment —
+ * NEVER grabs huge outside circles or diagonal lines merely because an outer bounding box grazed the marquee!).
+ */
 export function hitTestAllActionsInMarquee(
   actions: PaintAction[],
   box: BoundingBox,
   ctx?: CanvasRenderingContext2D | null
 ): PaintAction[] {
-  const rx1 = box.x;
-  const ry1 = box.y;
-  const rx2 = box.x + box.w;
-  const ry2 = box.y + box.h;
   const matched: PaintAction[] = [];
   for (let i = 0; i < actions.length; i++) {
     const act = actions[i];
     if (act.kind === 'eraser') continue;
+
+    if (isFreehandAction(act)) {
+      if (act.points.length === 0) continue;
+      let insidePts = 0;
+      for (const p of act.points) {
+        if (pointInBox(p.x, p.y, box)) insidePts++;
+      }
+      if (insidePts > 0 && insidePts / act.points.length >= 0.5) {
+        matched.push(act);
+      }
+      continue;
+    }
+
+    if (isShapeAction(act) && (act.kind === 'line' || act.kind === 'dashedLine')) {
+      const clipped = clipSegmentToBoxParam(act.x1, act.y1, act.x2, act.y2, box);
+      if (clipped && clipped[1] - clipped[0] >= 0.5) {
+        matched.push(act);
+      }
+      continue;
+    }
+
     const b = getActionBounds(act, ctx);
-    const overlaps = b.x <= rx2 && b.x + b.w >= rx1 && b.y <= ry2 && b.y + b.h >= ry1;
-    if (overlaps) matched.push(act);
+    if (isWholeObjectContainedEnough(b, box)) {
+      matched.push(act);
+    }
   }
   return matched;
+}
+
+/**
+ * Authentic MS-Paint Precision Region Extraction (solves Image 3!):
+ * - Whole shapes / text genuinely inside the red marquee box `box` are selected cleanly as-is.
+ * - Giant outside circles/shapes whose bounding box merely touches `box` are IGNORED.
+ * - Crossing straight lines (`line`/`dashedLine`) and freehand strokes (`pen`/`highlighter`) that pass
+ *   THROUGH `box` are mathematically split at the exact 4 edges of `box`, leaving outside portions untouched
+ *   and selecting ONLY the exact clipped portions strictly inside the user's red box!
+ */
+export function extractMarqueeRegionActions(
+  actions: PaintAction[],
+  box: BoundingBox,
+  ctx?: CanvasRenderingContext2D | null
+): { nextActions: PaintAction[]; selectedIds: string[]; didSplit: boolean } {
+  const nextActions: PaintAction[] = [];
+  const selectedIds: string[] = [];
+  let didSplit = false;
+
+  for (const act of actions) {
+    if (act.kind === 'eraser') {
+      nextActions.push(act);
+      continue;
+    }
+
+    // 1. Straight line / dashedLine crossing the red marquee -> exact Liang–Barsky split!
+    if (isShapeAction(act) && (act.kind === 'line' || act.kind === 'dashedLine')) {
+      const clipped = clipSegmentToBoxParam(act.x1, act.y1, act.x2, act.y2, box);
+      if (!clipped) {
+        nextActions.push(act);
+        continue;
+      }
+      const [t0, t1] = clipped;
+      const frac = t1 - t0;
+      if (frac >= 0.92) {
+        nextActions.push(act);
+        selectedIds.push(act.id);
+        continue;
+      }
+      if (frac <= 0.01) {
+        nextActions.push(act);
+        continue;
+      }
+      // Split into outside prefix, inside selected segment, and outside suffix!
+      didSplit = true;
+      const dx = act.x2 - act.x1;
+      const dy = act.y2 - act.y1;
+      const ix1 = act.x1 + dx * t0;
+      const iy1 = act.y1 + dy * t0;
+      const ix2 = act.x1 + dx * t1;
+      const iy2 = act.y1 + dy * t1;
+
+      if (t0 > 0.015) {
+        nextActions.push({ ...act, id: makeActionId(), x2: ix1, y2: iy1 });
+      }
+      const insideId = makeActionId();
+      nextActions.push({ ...act, id: insideId, x1: ix1, y1: iy1, x2: ix2, y2: iy2 });
+      selectedIds.push(insideId);
+      if (t1 < 0.985) {
+        nextActions.push({ ...act, id: makeActionId(), x1: ix2, y1: iy2 });
+      }
+      continue;
+    }
+
+    // 2. Freehand stroke crossing the red marquee -> exact segment-by-segment box split!
+    if (isFreehandAction(act)) {
+      if (act.points.length === 0) {
+        nextActions.push(act);
+        continue;
+      }
+      if (act.points.length === 1) {
+        nextActions.push(act);
+        if (pointInBox(act.points[0].x, act.points[0].y, box)) {
+          selectedIds.push(act.id);
+        }
+        continue;
+      }
+      let anyInside = false;
+      let anyOutside = false;
+      const outRuns: { x: number; y: number }[][] = [];
+      const inRuns: { x: number; y: number }[][] = [];
+      let curOut: { x: number; y: number }[] = [];
+      let curIn: { x: number; y: number }[] = [];
+
+      const flushOut = () => {
+        if (curOut.length >= 2) outRuns.push(curOut);
+        curOut = [];
+      };
+      const flushIn = () => {
+        if (curIn.length >= 2) inRuns.push(curIn);
+        curIn = [];
+      };
+      const pushPt = (arr: { x: number; y: number }[], p: { x: number; y: number }) => {
+        const last = arr[arr.length - 1];
+        if (!last || Math.hypot(last.x - p.x, last.y - p.y) > 0.25) arr.push(p);
+      };
+
+      for (let i = 0; i < act.points.length - 1; i++) {
+        const p1 = act.points[i];
+        const p2 = act.points[i + 1];
+        const clip = clipSegmentToBoxParam(p1.x, p1.y, p2.x, p2.y, box);
+        if (!clip) {
+          anyOutside = true;
+          flushIn();
+          pushPt(curOut, p1);
+          pushPt(curOut, p2);
+        } else {
+          const [t0, t1] = clip;
+          const dx = p2.x - p1.x;
+          const dy = p2.y - p1.y;
+          const cStart = { x: p1.x + dx * t0, y: p1.y + dy * t0 };
+          const cEnd = { x: p1.x + dx * t1, y: p1.y + dy * t1 };
+
+          if (t0 > 0.001) {
+            anyOutside = true;
+            flushIn();
+            pushPt(curOut, p1);
+            pushPt(curOut, cStart);
+            flushOut();
+          }
+          if (t1 - t0 > 0.001) {
+            anyInside = true;
+            flushOut();
+            pushPt(curIn, cStart);
+            pushPt(curIn, cEnd);
+          }
+          if (t1 < 0.999) {
+            anyOutside = true;
+            flushIn();
+            pushPt(curOut, cEnd);
+            pushPt(curOut, p2);
+          }
+        }
+      }
+      flushOut();
+      flushIn();
+
+      if (!anyInside) {
+        nextActions.push(act);
+      } else if (!anyOutside) {
+        nextActions.push(act);
+        selectedIds.push(act.id);
+      } else {
+        didSplit = true;
+        for (const pts of outRuns) {
+          nextActions.push({ ...act, id: makeActionId(), fillColor: undefined, points: pts });
+        }
+        for (const pts of inRuns) {
+          const nid = makeActionId();
+          nextActions.push({ ...act, id: nid, fillColor: undefined, points: pts });
+          selectedIds.push(nid);
+        }
+      }
+      continue;
+    }
+
+    // 3. All other shapes & text: only include when genuinely contained inside the red box!
+    nextActions.push(act);
+    const b = getActionBounds(act, ctx);
+    if (isWholeObjectContainedEnough(b, box)) {
+      selectedIds.push(act.id);
+    }
+  }
+
+  return { nextActions, selectedIds, didSplit };
 }
 
 /** Finds the topmost action intersecting an MS-Paint rectangular marquee selection box. */
@@ -996,32 +1367,192 @@ export function drawActionOnContext(
       ctx.restore();
       return;
     }
+    const baseOpacity = typeof action.opacity === 'number' ? Math.max(0.08, Math.min(1, action.opacity)) : 1;
+
+    // If user clicked Fill Bucket inside a closed hand-drawn pen loop, fill its interior first!
+    if (action.kind === 'pen' && action.fillColor && action.points.length >= 3) {
+      ctx.save();
+      ctx.globalAlpha = baseOpacity;
+      ctx.fillStyle = action.fillColor;
+      ctx.beginPath();
+      ctx.moveTo(action.points[0].x * scaleX, action.points[0].y * scaleY);
+      for (let i = 1; i < action.points.length; i++) {
+        ctx.lineTo(action.points[i].x * scaleX, action.points[i].y * scaleY);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    const tracePolyline = () => {
+      ctx.beginPath();
+      ctx.moveTo(action.points[0].x * scaleX, action.points[0].y * scaleY);
+      for (let i = 1; i < action.points.length; i++) {
+        ctx.lineTo(action.points[i].x * scaleX, action.points[i].y * scaleY);
+      }
+      if (action.points.length === 1) {
+        ctx.lineTo(action.points[0].x * scaleX + 0.5, action.points[0].y * scaleY + 0.5);
+      }
+    };
+
+    const style: BrushStyle =
+      action.kind === 'highlighter' ? 'marker' : action.brushStyle ?? 'brush';
+
     if (action.kind === 'eraser') {
       ctx.globalCompositeOperation = 'destination-out';
       ctx.strokeStyle = 'rgba(0,0,0,1)';
       ctx.lineWidth = action.size * 3.4 * avgScale;
-    } else if (action.kind === 'highlighter' || action.brushStyle === 'highlighter') {
-      ctx.globalAlpha = 0.36;
-      ctx.strokeStyle = action.color;
-      ctx.lineWidth = action.size * 3.8 * avgScale;
-    } else if (action.brushStyle === 'calligraphy') {
+      tracePolyline();
+      ctx.stroke();
+    } else if (style === 'marker' || style === 'highlighter') {
+      ctx.globalAlpha = Math.min(0.62, baseOpacity * 0.56);
       ctx.lineCap = 'butt';
       ctx.strokeStyle = action.color;
-      ctx.lineWidth = action.size * 1.8 * avgScale;
-    } else if (action.brushStyle === 'dashed') {
+      ctx.lineWidth = action.size * 2.8 * avgScale;
+      tracePolyline();
+      ctx.stroke();
+    } else if (style === 'calligraphyBrush' || style === 'calligraphy') {
+      // Angled wide nib ribbon stroke (distinct calligraphic thick/thin feel!)
+      ctx.globalAlpha = baseOpacity;
+      ctx.fillStyle = action.color;
+      ctx.strokeStyle = action.color;
+      const nibW = action.size * 1.15 * avgScale;
+      const nibH = action.size * 0.42 * avgScale;
+      for (let i = 0; i < action.points.length; i++) {
+        const px = action.points[i].x * scaleX;
+        const py = action.points[i].y * scaleY;
+        const next = action.points[Math.min(action.points.length - 1, i + 1)];
+        const nx = next.x * scaleX;
+        const ny = next.y * scaleY;
+        ctx.beginPath();
+        ctx.moveTo(px - nibW, py + nibH);
+        ctx.lineTo(px + nibW, py - nibH);
+        ctx.lineTo(nx + nibW, ny - nibH);
+        ctx.lineTo(nx - nibW, ny + nibH);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (style === 'calligraphyPen') {
+      // Sharp tilted fine calligraphy pen
+      ctx.globalAlpha = baseOpacity;
+      ctx.fillStyle = action.color;
+      const nibW = action.size * 0.72 * avgScale;
+      const nibH = action.size * 0.72 * avgScale;
+      for (let i = 0; i < action.points.length; i++) {
+        const px = action.points[i].x * scaleX;
+        const py = action.points[i].y * scaleY;
+        const next = action.points[Math.min(action.points.length - 1, i + 1)];
+        const nx = next.x * scaleX;
+        const ny = next.y * scaleY;
+        ctx.beginPath();
+        ctx.moveTo(px - nibW, py - nibH * 0.35);
+        ctx.lineTo(px + nibW, py + nibH * 0.35);
+        ctx.lineTo(nx + nibW, ny + nibH * 0.35);
+        ctx.lineTo(nx - nibW, ny - nibH * 0.35);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (style === 'airbrush') {
+      // Deterministic non-flickering soft spray particle cloud!
+      const radius = Math.max(6, action.size * 2.1 * avgScale);
+      ctx.fillStyle = action.color;
+      for (let i = 0; i < action.points.length; i++) {
+        const px = action.points[i].x * scaleX;
+        const py = action.points[i].y * scaleY;
+        const dots = 12;
+        for (let d = 0; d < dots; d++) {
+          const seed = Math.sin((i + 1) * 127.1 + (d + 1) * 311.7) * 43758.5453;
+          const r1 = seed - Math.floor(seed);
+          const seed2 = Math.sin((i + 1) * 269.5 + (d + 1) * 183.3) * 43758.5453;
+          const r2 = seed2 - Math.floor(seed2);
+          const ang = r1 * Math.PI * 2;
+          const dist = Math.sqrt(r2) * radius;
+          ctx.globalAlpha = baseOpacity * (0.14 + (1 - dist / radius) * 0.24);
+          ctx.fillRect(px + Math.cos(ang) * dist, py + Math.sin(ang) * dist, Math.max(1.4, avgScale * 1.6), Math.max(1.4, avgScale * 1.6));
+        }
+      }
+    } else if (style === 'oilBrush') {
+      // Rich layered bristle oil stroke
+      ctx.strokeStyle = action.color;
+      ctx.globalAlpha = baseOpacity * 0.78;
+      ctx.lineWidth = action.size * 1.45 * avgScale;
+      tracePolyline();
+      ctx.stroke();
+      const offsets = [-0.36, 0, 0.36];
+      for (const off of offsets) {
+        ctx.save();
+        ctx.translate(off * action.size * avgScale, off * action.size * 0.65 * avgScale);
+        ctx.globalAlpha = baseOpacity * 0.42;
+        ctx.lineWidth = Math.max(1.5, action.size * 0.42 * avgScale);
+        tracePolyline();
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (style === 'crayon') {
+      // Grainy wax crayon texture (deterministic stipple)
+      ctx.strokeStyle = action.color;
+      ctx.globalAlpha = baseOpacity * 0.62;
+      ctx.lineWidth = action.size * 1.25 * avgScale;
+      ctx.setLineDash([Math.max(2, action.size * 0.55 * avgScale), Math.max(1, action.size * 0.28 * avgScale)]);
+      tracePolyline();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = action.color;
+      const spread = action.size * 0.68 * avgScale;
+      for (let i = 0; i < action.points.length; i++) {
+        const px = action.points[i].x * scaleX;
+        const py = action.points[i].y * scaleY;
+        for (let d = 0; d < 5; d++) {
+          const s1 = Math.sin((i + 3) * 73.1 + d * 199.3) * 9137.3;
+          const s2 = Math.sin((i + 7) * 149.7 + d * 91.9) * 9137.3;
+          const ox = ((s1 - Math.floor(s1)) * 2 - 1) * spread;
+          const oy = ((s2 - Math.floor(s2)) * 2 - 1) * spread;
+          ctx.globalAlpha = baseOpacity * 0.55;
+          ctx.fillRect(px + ox, py + oy, Math.max(1.5, action.size * 0.28 * avgScale), Math.max(1.5, action.size * 0.28 * avgScale));
+        }
+      }
+    } else if (style === 'naturalPencil') {
+      // Fine graphite textured pencil
+      ctx.strokeStyle = action.color;
+      ctx.globalAlpha = baseOpacity * 0.76;
+      ctx.lineWidth = Math.max(1.4, action.size * 0.58 * avgScale);
+      tracePolyline();
+      ctx.stroke();
+      ctx.globalAlpha = baseOpacity * 0.34;
+      ctx.lineWidth = Math.max(1, action.size * 0.35 * avgScale);
+      ctx.setLineDash([Math.max(2, avgScale * 2.5), Math.max(1.5, avgScale * 1.5)]);
+      tracePolyline();
+      ctx.stroke();
+    } else if (style === 'watercolor') {
+      // Soft feathered layered translucent watercolor wash
+      ctx.strokeStyle = action.color;
+      ctx.globalAlpha = baseOpacity * 0.16;
+      ctx.lineWidth = action.size * 2.6 * avgScale;
+      tracePolyline();
+      ctx.stroke();
+      ctx.globalAlpha = baseOpacity * 0.24;
+      ctx.lineWidth = action.size * 1.75 * avgScale;
+      tracePolyline();
+      ctx.stroke();
+      ctx.globalAlpha = baseOpacity * 0.28;
+      ctx.lineWidth = action.size * 1.05 * avgScale;
+      tracePolyline();
+      ctx.stroke();
+    } else if (style === 'dashed') {
+      ctx.globalAlpha = baseOpacity;
       ctx.setLineDash([action.size * 2.4 * avgScale, action.size * 1.8 * avgScale]);
       ctx.strokeStyle = action.color;
       ctx.lineWidth = action.size * avgScale;
+      tracePolyline();
+      ctx.stroke();
     } else {
+      // Default smooth round Brush / Pen
+      ctx.globalAlpha = baseOpacity;
       ctx.strokeStyle = action.color;
       ctx.lineWidth = action.size * avgScale;
+      tracePolyline();
+      ctx.stroke();
     }
-    ctx.beginPath();
-    ctx.moveTo(action.points[0].x * scaleX, action.points[0].y * scaleY);
-    for (let i = 1; i < action.points.length; i++) {
-      ctx.lineTo(action.points[i].x * scaleX, action.points[i].y * scaleY);
-    }
-    ctx.stroke();
     ctx.restore();
     return;
   }
@@ -1047,8 +1578,10 @@ export function drawActionOnContext(
     const boxW = contentW + padX * 2;
     const boxH = lines.length * lineHeight + padY * 2;
 
-    if (action.bgFill) {
-      ctx.fillStyle = onWhitePaper ? 'rgba(254, 249, 195, 0.92)' : 'rgba(10, 12, 20, 0.8)';
+    if (action.bgFill || action.bgColor) {
+      ctx.fillStyle =
+        action.bgColor ||
+        (onWhitePaper ? 'rgba(254, 249, 195, 0.92)' : 'rgba(10, 12, 20, 0.8)');
       const r = 8 * avgScale;
       ctx.beginPath();
       ctx.moveTo(boxX + r, boxY);
@@ -1112,6 +1645,9 @@ export function drawActionOnContext(
   const y1 = action.y1 * scaleY;
   const x2 = action.x2 * scaleX;
   const y2 = action.y2 * scaleY;
+  if (typeof action.opacity === 'number') {
+    ctx.globalAlpha = Math.max(0.08, Math.min(1, action.opacity));
+  }
   ctx.strokeStyle = action.color;
   ctx.fillStyle = action.fillColor || action.color;
   ctx.lineWidth = action.size * avgScale;

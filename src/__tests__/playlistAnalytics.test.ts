@@ -56,9 +56,9 @@ describe('Per-Playlist Personal Tracking & Adaptive Timeline', () => {
     for (let d = 90; d >= 2; d -= 2) {
       stats = recordDailyPlaylistActivity(stats, daysAgoKey(d), oldPl.id, 2400, d % 10 === 0 ? 1 : 0, 1.5);
     }
-    // New playlist added 4 days ago (5 calendar days inclusive: days 4, 3, 2, 1, 0) and studied 4 of those 5 days!
+    // New playlist added 4 days ago (5 calendar days inclusive: days 4, 3, 2, 1, 0) and studied 4 of those 5 days (50+ min/day = 3600s)!
     for (const d of [4, 3, 1, 0]) {
-      stats = recordDailyPlaylistActivity(stats, daysAgoKey(d), newPl.id, 1800, d === 4 || d === 0 ? 1 : 0, 1.25);
+      stats = recordDailyPlaylistActivity(stats, daysAgoKey(d), newPl.id, 3600, d === 4 || d === 0 ? 1 : 0, 1.25);
     }
 
     const oldScoped = extractPlaylistDailyStats(oldPl.id, stats);
@@ -73,15 +73,41 @@ describe('Per-Playlist Personal Tracking & Adaptive Timeline', () => {
     expect(newMeta.daysSinceStart).toBe(5);
     expect(newMeta.activeDaysSinceStart).toBe(4);
     expect(newMeta.consistencyPct).toBe(80); // 4/5 days = 80%, NOT 4/365!
-    expect(newMeta.effectiveWatchSeconds).toBe(7200);
+    expect(newMeta.effectiveWatchSeconds).toBe(14400);
 
-    // New playlist's own streak (days 0 and 1 -> 2 days) & own ETA (3600s remaining / 1800s/day -> 2 days!)
+    // New playlist's own streak (days 0 and 1 >= 50m -> 2 days) & own ETA (3600s remaining / 3600s/day -> 1 day!)
     const newStreak = calculateStreaks(newScoped);
     expect(newStreak.best).toBe(2);
 
     const newEta = computeCourseEtaAndTimeSaved([newPl], newScoped, now);
     expect(newEta.remainingSeconds).toBe(3600);
-    expect(newEta.estimatedDays).toBe(2);
+    expect(newEta.estimatedDays).toBe(1);
+  });
+
+  it('requires 50+ minutes/day for a streak day and 30+ minutes of study before forecasting an ETA', () => {
+    const now = new Date(2026, 11, 29, 10, 0, 0);
+    const todayKey = toLocalDateKey(now);
+    const pl = makePlaylist('pl-reas', 'SSC Reasoning', now.toISOString(), [3600, 3600, 3600], 0);
+
+    // 4 seconds or 3 minutes must NOT grant a streak day or fabricate a completion ETA!
+    const tinyStats = recordDailyPlaylistActivity({}, todayKey, pl.id, 180, 0, 1.0);
+    const tinyStreak = calculateStreaks(tinyStats);
+    expect(tinyStreak.current).toBe(0);
+    expect(tinyStreak.best).toBe(0);
+    expect(tinyStreak.todayQualified).toBe(false);
+
+    const tinyEta = computeCourseEtaAndTimeSaved([pl], tinyStats, now);
+    expect(tinyEta.estimatedDays).toBeNull();
+    expect(tinyEta.targetDateLabel).toContain('Need');
+
+    // 49 minutes (2940s) still does NOT qualify for a 50m streak, while 50 minutes (3000s) DOES!
+    const almostStats = recordDailyPlaylistActivity({}, todayKey, pl.id, 2940, 0, 1.0);
+    expect(calculateStreaks(almostStats).best).toBe(0);
+
+    const qualifiedStats = recordDailyPlaylistActivity({}, todayKey, pl.id, 3000, 0, 1.0);
+    expect(calculateStreaks(qualifiedStats).best).toBe(1);
+    expect(calculateStreaks(qualifiedStats).todayQualified).toBe(true);
+    expect(computeCourseEtaAndTimeSaved([pl], qualifiedStats, now).estimatedDays).toBeGreaterThanOrEqual(1);
   });
 
   it('preserves per-playlist dailyStats.byPlaylist across Backup export and restore round-trip', async () => {

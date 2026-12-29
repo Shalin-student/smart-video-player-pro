@@ -61,10 +61,11 @@ describe('Fullscreen Whiteboard Notebook Pages, 24 MS-Paint Shapes & Backup Pers
     expect(hitTestActions([diagArrow], 500, 100)).toBeNull();
     expect(hitTestActions([diagArrow], 300, 302)?.id).toBe('arr-1');
 
-    // MS-Paint rectangular marquee selects ALL intersecting actions & supports 8-handle group scaling!
+    // Strict MS-Paint rectangular marquee: tiny corner graze must NOT grab a giant box (Image 3 fix!),
+    // while a marquee enclosing the items selects ALL of them & supports 8-handle group scaling!
     expect(ALL_RESIZE_HANDLES).toEqual(['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
-    expect(hitTestActionsInMarquee([hollowBox], { x: 80, y: 80, w: 50, h: 50 })?.id).toBe('box-1');
-    const multiHits = hitTestAllActionsInMarquee([hollowBox, diagArrow], { x: 40, y: 40, w: 560, h: 540 });
+    expect(hitTestActionsInMarquee([hollowBox], { x: 80, y: 80, w: 50, h: 50 })).toBeNull();
+    const multiHits = hitTestAllActionsInMarquee([hollowBox, diagArrow], { x: 40, y: 40, w: 580, h: 540 });
     expect(multiHits.map((m) => m.id)).toEqual(['box-1', 'arr-1']);
 
     const groupBounds = getGroupBounds([hollowBox, diagArrow], ['box-1', 'arr-1']);

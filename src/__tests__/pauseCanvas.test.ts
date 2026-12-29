@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_TEXT_FORMAT,
+  MS_PAINT_BRUSHES,
   PaintAction,
   TextAction,
   cloneAction,
+  extractMarqueeRegionActions,
   getActionBounds,
+  getGroupBounds,
   hitTestActions,
+  hitTestFillTarget,
   makeActionId,
   resizeActionFromCorner,
   resizeActionFromSE,
@@ -101,5 +105,91 @@ describe('pauseCanvas vector engine', () => {
     // NW corner resize adjusts top-left without shifting bottom-right
     const resizedNw = resizeActionFromCorner(rect, getActionBounds(rect), 'nw', -20, -15);
     expect(resizedNw.kind === 'rect' && resizedNw.x1 === 80 && resizedNw.y1 === 85 && resizedNw.x2 === 300).toBe(true);
+  });
+
+  it('clips ONLY the exact red marquee region for crossing lines while ignoring outside circles (Image 3 fix)', () => {
+    const leftCircle: PaintAction = {
+      id: 'left-circle',
+      kind: 'circle',
+      x1: 40,
+      y1: 220,
+      x2: 460,
+      y2: 640,
+      color: '#f97316',
+      size: 6,
+      fillMode: 'none',
+    };
+    const rightCircle: PaintAction = {
+      id: 'right-circle',
+      kind: 'circle',
+      x1: 620,
+      y1: 120,
+      x2: 1020,
+      y2: 520,
+      color: '#f97316',
+      size: 6,
+      fillMode: 'none',
+    };
+    const longLine: PaintAction = {
+      id: 'long-line',
+      kind: 'line',
+      x1: 200,
+      y1: 20,
+      x2: 960,
+      y2: 340,
+      color: '#f97316',
+      size: 6,
+    };
+    const redBox = { x: 470, y: 40, w: 130, h: 170 };
+    const result = extractMarqueeRegionActions([leftCircle, rightCircle, longLine], redBox);
+
+    expect(result.didSplit).toBe(true);
+    // Neither outside giant circle should be selected!
+    expect(result.selectedIds).not.toContain('left-circle');
+    expect(result.selectedIds).not.toContain('right-circle');
+    expect(result.selectedIds).toHaveLength(1);
+
+    // Selected clipped segment must stay tightly within the red box (never ballooning to 960px wide!)
+    const selBounds = getGroupBounds(result.nextActions, result.selectedIds);
+    expect(selBounds).not.toBeNull();
+    if (selBounds) {
+      expect(selBounds.x).toBeGreaterThanOrEqual(redBox.x - 12);
+      expect(selBounds.x + selBounds.w).toBeLessThanOrEqual(redBox.x + redBox.w + 12);
+    }
+  });
+
+  it('fills hollow shapes & closed hand-drawn loops cleanly via hitTestFillTarget and exposes 9 MS-Paint brushes', () => {
+    expect(MS_PAINT_BRUSHES).toHaveLength(9);
+
+    const hollowCircle: PaintAction = {
+      id: 'hollow-circle',
+      kind: 'circle',
+      x1: 100,
+      y1: 100,
+      x2: 300,
+      y2: 300,
+      color: '#ef4444',
+      size: 5,
+      fillMode: 'none',
+    };
+    // Center click inside hollow circle hits Fill Bucket target (even though idle hitTestActions skips interior!)
+    expect(hitTestActions([hollowCircle], 200, 200)).toBeNull();
+    expect(hitTestFillTarget([hollowCircle], 200, 200)?.id).toBe('hollow-circle');
+    expect(hitTestFillTarget([hollowCircle], 20, 20)).toBeNull();
+
+    const closedLoop: PaintAction = {
+      id: 'pen-loop',
+      kind: 'pen',
+      color: '#22c55e',
+      size: 5,
+      points: [
+        { x: 400, y: 100 },
+        { x: 520, y: 100 },
+        { x: 520, y: 220 },
+        { x: 400, y: 220 },
+        { x: 402, y: 104 },
+      ],
+    };
+    expect(hitTestFillTarget([closedLoop], 460, 160)?.id).toBe('pen-loop');
   });
 });

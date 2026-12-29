@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   Command,
-  Download,
   Film,
   Flame,
   Image as ImageIcon,
@@ -61,9 +60,6 @@ interface HomeViewProps {
   onOpenSignIn: () => void;
   onOpenQuickMenu: () => void;
   onOpenCommandPalette?: () => void;
-  canInstallPwa?: boolean;
-  pwaPromptReady?: boolean;
-  onInstallPwa?: () => void;
   onNavigate: (view: AppView) => void;
 }
 
@@ -108,9 +104,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenSignIn,
   onOpenQuickMenu,
   onOpenCommandPalette,
-  canInstallPwa,
-  pwaPromptReady,
-  onInstallPwa,
   onNavigate,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -321,16 +314,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
               >
                 <BookOpen size={16} />
               </button>
-              {canInstallPwa && onInstallPwa && (
-                <button
-                  className={`sp-btn-install-pwa tactile-press${pwaPromptReady ? ' ready' : ''}`}
-                  onClick={onInstallPwa}
-                  title="Install Smart Video Player Pro as a Desktop App (PWA)"
-                  aria-label="Install Desktop App"
-                >
-                  <Download size={14} strokeWidth={2.6} /> INSTALL APP
-                </button>
-              )}
             </div>
 
             {/* Big Centered Chrome-Style Search Bar with Symbol-Only Global Search Button */}
