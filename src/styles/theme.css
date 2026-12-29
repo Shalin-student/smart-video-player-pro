@@ -14828,3 +14828,22 @@ button:active:not(:disabled),
   transform: translateY(-1px) !important;
   border-color: rgba(99, 102, 241, 0.42) !important;
 }
+
+/* ==========================================================================
+   VERY SMALL BOTTOM-RIGHT COPYRIGHT CREDIT FOOTER
+   ========================================================================== */
+.sp-micro-credit {
+  width: 100%;
+  max-width: 1720px;
+  margin: auto auto 0;
+  padding: 10px clamp(20px, 3vw, 44px) 14px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text-muted);
+  opacity: 0.78;
+  user-select: none;
+}

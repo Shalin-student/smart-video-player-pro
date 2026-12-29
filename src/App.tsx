@@ -2801,6 +2801,13 @@ export function App() {
         </main>
       )}
 
+      {/* Subtle Bottom-Right Copyright Footer (non-intrusive; hidden during Video Player so controls stay 100% unobstructed) */}
+      {view !== 'player' && (
+        <footer className="sp-micro-credit" aria-label="Copyright">
+          © {new Date().getFullYear()} · made with ❤️ and ☕ by Shalin
+        </footer>
+      )}
+
       {/* Quick Menu is cleanly docked in the topbar/banner of every view (never floating over the video Fullscreen button!) */}
 
       {/* Quick Actions Overlay */}
