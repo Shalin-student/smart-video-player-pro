@@ -14000,6 +14000,22 @@ button:active:not(:disabled),
   pointer-events: auto;
   animation: paintSlidersSlideIn 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+/* In Notebook Mode ONLY: dock Size & Opacity sliders cleanly on the RIGHT side so left writing margin stays 100% clear! */
+.nb-fullscreen-shell .mspaint-left-sliders {
+  left: auto;
+  right: 18px;
+  animation: paintSlidersSlideInRight 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes paintSlidersSlideInRight {
+  from {
+    opacity: 0;
+    transform: translate(10px, -50%) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, -50%) scale(1);
+  }
+}
 @keyframes paintSlidersSlideIn {
   from {
     opacity: 0;
