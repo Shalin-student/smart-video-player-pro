@@ -91,6 +91,24 @@ describe('Fullscreen Whiteboard Notebook Pages, 24 MS-Paint Shapes & Backup Pers
     expect(cloned).toHaveLength(2);
     expect(cloned[0].id).not.toBe('box-1');
     expect(cloned[1].id).not.toBe('arr-1');
+
+    // ImageAction: bounds, hit-testing, move, and corner resize work seamlessly in Notebook Mode
+    const imgAction: PaintAction = {
+      id: 'img-1',
+      kind: 'image',
+      color: '#0f172a',
+      size: 1,
+      x: 120,
+      y: 140,
+      w: 320,
+      h: 200,
+      dataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+    };
+    expect(hitTestActions([imgAction], 240, 220)?.id).toBe('img-1');
+    expect(hitTestActions([imgAction], 50, 50)).toBeNull();
+    const imgBounds = getGroupBounds([imgAction], ['img-1'])!;
+    const resizedImg = resizeActionFromHandle(imgAction, imgBounds, 'se', 80, 50);
+    expect(resizedImg.kind === 'image' && resizedImg.w === 400 && resizedImg.h === 250).toBe(true);
   });
 
   it('detects empty vs written/drawn whiteboard pages accurately', () => {

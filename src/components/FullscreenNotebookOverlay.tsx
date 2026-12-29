@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsUp,
+  ClipboardPaste,
   Copy,
   Edit3,
   Eraser,
@@ -17,6 +18,7 @@ import {
   Grid3X3,
   Hand,
   Highlighter,
+  ImagePlus,
   Italic,
   Layers,
   Move,
@@ -64,7 +66,9 @@ import {
   isOpenLineLikeShape,
   isShapeTool,
   makeActionId,
+  preloadActionImages,
   resizeActionFromHandle,
+  subscribeActionImageLoads,
   translateAction,
 } from '../lib/pauseCanvas';
 import {
@@ -133,6 +137,49 @@ function getDefaultRow1CaretPos(paperStyle: WhiteboardPaperStyle | undefined, fo
   return { x: 56, y: 48 };
 }
 
+/** Reads an image File/Blob into a crisp compressed dataUrl + natural dimensions for Notebook pages. */
+async function readImageFileForNotebook(
+  file: Blob,
+  maxSide = 1120
+): Promise<{ dataUrl: string; naturalW: number; naturalH: number } | null> {
+  try {
+    const rawUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(new Error('read failed'));
+      reader.readAsDataURL(file);
+    });
+    if (!rawUrl) return null;
+
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('decode failed'));
+      el.src = rawUrl;
+    });
+
+    const nw = Math.max(24, img.naturalWidth || 480);
+    const nh = Math.max(24, img.naturalHeight || 320);
+    const scale = Math.min(1, maxSide / Math.max(nw, nh));
+    const outW = Math.max(24, Math.round(nw * scale));
+    const outH = Math.max(24, Math.round(nh * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { dataUrl: rawUrl, naturalW: outW, naturalH: outH };
+    ctx.drawImage(img, 0, 0, outW, outH);
+
+    // Keep transparent PNGs when small, otherwise use crisp JPEG 0.88 for fast IDB & PDF export
+    const isPng = file.type === 'image/png' && outW * outH <= 420000;
+    const dataUrl = isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.88);
+    return { dataUrl, naturalW: outW, naturalH: outH };
+  } catch {
+    return null;
+  }
+}
+
 export interface LiveNotebookCaret {
   pageId: string;
   actionId: string | null;
@@ -182,6 +229,7 @@ interface SinglePageCanvasProps {
   onUpdatePage: (pageId: string, updater: (prev: WhiteboardPage) => WhiteboardPage, recordUndo?: boolean) => void;
   onClearPage: (pageId: string) => void;
   onDeletePage: (pageId: string) => void;
+  onDropImageFile: (pageId: string, file: File, pt: { x: number; y: number }) => void;
   onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
 }
 
@@ -210,6 +258,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
   onUpdatePage,
   onClearPage,
   onDeletePage,
+  onDropImageFile,
   onNotify,
 }) => {
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -219,6 +268,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
 
   const [draftAction, setDraftAction] = useState<PaintAction | null>(null);
   const [hoveredCloneId, setHoveredCloneId] = useState<string | null>(null);
+  const [imageLoadTick, setImageLoadTick] = useState(0);
   const [selectMarquee, setSelectMarquee] = useState<{
     x1: number;
     y1: number;
@@ -267,6 +317,10 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    return subscribeActionImageLoads(() => setImageLoadTick((n) => n + 1));
+  }, []);
+
   // Render vector actions onto crisp white paper canvas ONLY when near viewport (keeps 50-page RAM tiny!)
   useEffect(() => {
     if (!isNearViewport) return;
@@ -288,7 +342,7 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
         drawActionOnContext(ctx, action, 1, 1, true);
       }
     }
-  }, [isNearViewport, page.actions, page.paperStyle, draftAction, isCaretOnThisPage, liveCaret?.actionId]);
+  }, [isNearViewport, page.actions, page.paperStyle, draftAction, isCaretOnThisPage, liveCaret?.actionId, imageLoadTick]);
 
   const toLogicalPoint = useCallback((clientX: number, clientY: number): { x: number; y: number } => {
     const el = surfaceRef.current ?? canvasRef.current;
@@ -836,6 +890,21 @@ const WhiteboardPageCard: React.FC<SinglePageCanvasProps> = ({
       className="nb-page-sheet"
       data-testid={`nb-page-${pageIndex + 1}`}
       onPointerDown={() => onFocusPage(pageIndex)}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+        }
+      }}
+      onDrop={(e) => {
+        const files = e.dataTransfer?.files;
+        if (!files || files.length === 0) return;
+        const imgFile = Array.from(files).find((f) => f.type.startsWith('image/'));
+        if (!imgFile) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const pt = toLogicalPoint(e.clientX, e.clientY);
+        onDropImageFile(page.id, imgFile, pt);
+      }}
     >
       <div ref={surfaceRef} className={`nb-page-surface style-${page.paperStyle ?? 'lined'}`}>
         {isNearViewport ? (
@@ -1169,6 +1238,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   const footerTimerRef = useRef<number | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const overscrollAccumRef = useRef(0);
   const lastAutoAddAtRef = useRef(0);
   const spaceHoldTimerRef = useRef<number | null>(null);
@@ -1571,7 +1641,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   }, [commitLiveCaretSync]);
 
   // Export PDF AND persist vector pages to IndexedDB ONLY when Export PDF is clicked!
-  const handleExportPdfAndPersist = useCallback(() => {
+  const handleExportPdfAndPersist = useCallback(async () => {
     // Commit any active live caret text into a snapshot before exporting!
     const curCaret = liveCaretRef.current;
     let exportList = pagesRef.current;
@@ -1602,6 +1672,8 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       setLiveCaret({ ...curCaret, actionId: null, text: '', y: Math.min(WHITEBOARD_LOGICAL_H - 48, curCaret.y + 40) });
     }
 
+    await preloadActionImages(exportList.flatMap((p) => p.actions));
+
     const res = exportWhiteboardPagesToPdf({
       pages: exportList,
       videoTitle,
@@ -1618,6 +1690,129 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       'success'
     );
   }, [videoId, videoTitle, playlistName, currentTime, color, brushSize, textFormat, onPersistExportedPages, onNotify]);
+
+  /** Inserts an image File/Blob onto a notebook page, selects it with 8 resize handles, and notifies user. */
+  const insertImageFileToPage = useCallback(
+    async (file: Blob, targetPageId?: string, spot?: { x: number; y: number }) => {
+      const decoded = await readImageFileForNotebook(file);
+      if (!decoded) {
+        onNotify('Could not read that image file.', 'info');
+        return;
+      }
+      const activePage =
+        (targetPageId ? pagesRef.current.find((p) => p.id === targetPageId) : null) ??
+        pagesRef.current[activePageIdx] ??
+        pagesRef.current[0];
+      if (!activePage) return;
+
+      const maxFitW = 680;
+      const maxFitH = 440;
+      const fitScale = Math.min(1, maxFitW / decoded.naturalW, maxFitH / decoded.naturalH);
+      const w = Math.max(80, Math.round(decoded.naturalW * fitScale));
+      const h = Math.max(60, Math.round(decoded.naturalH * fitScale));
+
+      const caret = liveCaretRef.current;
+      const baseX =
+        spot?.x ??
+        (caret && caret.pageId === activePage.id ? caret.x : Math.round((WHITEBOARD_LOGICAL_W - w) / 2));
+      const baseY =
+        spot?.y ??
+        (caret && caret.pageId === activePage.id ? caret.y : Math.round((WHITEBOARD_LOGICAL_H - h) / 2));
+
+      const x = Math.max(16, Math.min(WHITEBOARD_LOGICAL_W - w - 16, Math.round(baseX)));
+      const y = Math.max(16, Math.min(WHITEBOARD_LOGICAL_H - h - 16, Math.round(baseY)));
+
+      const imgAction: PaintAction = {
+        id: makeActionId(),
+        kind: 'image',
+        color: '#0f172a',
+        size: 1,
+        opacity: 1,
+        x,
+        y,
+        w,
+        h,
+        dataUrl: decoded.dataUrl,
+      };
+
+      handleUpdatePage(
+        activePage.id,
+        (prev) => ({
+          ...prev,
+          actions: [...prev.actions, imgAction],
+          updatedAt: new Date().toISOString(),
+        }),
+        true
+      );
+      setToolState('select');
+      setSelectedIds([imgAction.id]);
+      onNotify('Image added! Drag corners to resize or drag inside to move.', 'success');
+    },
+    [activePageIdx, handleUpdatePage, onNotify]
+  );
+
+  const insertPlainTextFromClipboard = useCallback(
+    (rawText: string) => {
+      const text = rawText.replace(/\r\n/g, '\n');
+      if (!text.trim()) return;
+      const cur = liveCaretRef.current;
+      const activePage = pagesRef.current[activePageIdx] ?? pagesRef.current[0];
+      if (!activePage) return;
+
+      setToolState('none');
+      if (cur && cur.pageId === activePage.id) {
+        setLiveCaret({ ...cur, text: cur.text + text });
+      } else {
+        const pos = getDefaultRow1CaretPos(activePage.paperStyle ?? 'lined', textFormat.fontSize);
+        setLiveCaret({ pageId: activePage.id, actionId: null, x: pos.x, y: pos.y, text });
+      }
+      onNotify('Pasted text at cursor (press Enter to place on page)', 'info');
+    },
+    [activePageIdx, textFormat.fontSize, onNotify]
+  );
+
+  const handlePasteButtonClick = useCallback(async () => {
+    try {
+      if (typeof navigator.clipboard?.read === 'function') {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find((t) => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            await insertImageFileToPage(blob);
+            return;
+          }
+        }
+      }
+      if (typeof navigator.clipboard?.readText === 'function') {
+        const txt = await navigator.clipboard.readText();
+        if (txt && txt.trim()) {
+          insertPlainTextFromClipboard(txt);
+          return;
+        }
+      }
+    } catch {
+      // Clipboard API permission denied or empty — fall back to internal canvas clipboard or Ctrl+V tip
+    }
+
+    if (clipboardRef.current.length > 0) {
+      const activePage = pagesRef.current[activePageIdx];
+      if (activePage) {
+        const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
+        clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
+        handleUpdatePage(
+          activePage.id,
+          (prev) => ({ ...prev, actions: [...prev.actions, ...pasted], updatedAt: new Date().toISOString() }),
+          true
+        );
+        setToolState('select');
+        setSelectedIds(pasted.map((p) => p.id));
+        onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`, 'info');
+        return;
+      }
+    }
+    onNotify('Copy an image or text first, then press Ctrl+V (or click Paste).', 'info');
+  }, [activePageIdx, handleUpdatePage, insertImageFileToPage, insertPlainTextFromClipboard, onNotify]);
 
   // Track which page is centered while scrolling
   const handleScrollerScroll = useCallback(() => {
@@ -1752,21 +1947,24 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
           }
           return;
         }
-        if (lower === 'v' && clipboardRef.current.length > 0) {
-          const activePage = pagesRef.current[activePageIdx];
-          if (activePage) {
-            e.preventDefault();
-            const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
-            clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
-            handleUpdatePage(
-              activePage.id,
-              (prev) => ({ ...prev, actions: [...prev.actions, ...pasted], updatedAt: new Date().toISOString() }),
-              true
-            );
-            setToolState('select');
-            setSelectedIds(pasted.map((p) => p.id));
-            onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`, 'info');
+        if (lower === 'v') {
+          if (clipboardRef.current.length > 0) {
+            const activePage = pagesRef.current[activePageIdx];
+            if (activePage) {
+              e.preventDefault();
+              const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
+              clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
+              handleUpdatePage(
+                activePage.id,
+                (prev) => ({ ...prev, actions: [...prev.actions, ...pasted], updatedAt: new Date().toISOString() }),
+                true
+              );
+              setToolState('select');
+              setSelectedIds(pasted.map((p) => p.id));
+              onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`, 'info');
+            }
           }
+          // Otherwise allow native browser 'paste' event to fire so OS clipboard images & text paste cleanly!
           return;
         }
         if (lower === 'd' && selectedIds.length > 0) {
@@ -1871,10 +2069,51 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
+
+    // Native OS Clipboard Paste (Ctrl+V for copied screenshots, images & plain text anywhere in Notebook Mode!)
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const dt = e.clipboardData;
+      if (!dt) return;
+
+      // 1. Check for image in OS clipboard (works even when liveCaret textarea is focused!)
+      const items = Array.from(dt.items ?? []);
+      const imgItem = items.find((it) => it.type.startsWith('image/'));
+      if (imgItem) {
+        const blob = imgItem.getAsFile();
+        if (blob) {
+          e.preventDefault();
+          e.stopPropagation();
+          void insertImageFileToPage(blob);
+          return;
+        }
+      }
+      const files = Array.from(dt.files ?? []);
+      const imgFile = files.find((f) => f.type.startsWith('image/'));
+      if (imgFile) {
+        e.preventDefault();
+        e.stopPropagation();
+        void insertImageFileToPage(imgFile);
+        return;
+      }
+
+      // 2. Plain text paste when NOT already inside an input/textarea
+      const isInput = target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT');
+      if (!isInput) {
+        const plain = dt.getData('text/plain');
+        if (plain && plain.trim()) {
+          e.preventDefault();
+          insertPlainTextFromClipboard(plain);
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('paste', onPaste);
     };
   }, [
     open,
@@ -1887,6 +2126,8 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     handleUpdatePage,
     setTool,
     handleJumpToPageOne,
+    insertImageFileToPage,
+    insertPlainTextFromClipboard,
     onNotify,
   ]);
 
@@ -2324,8 +2565,50 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
 
           <div className="pause-ribbon-major-split" />
 
-          {/* RIGHT SIDE OF RIBBON: Paper Style & Study Calculator (Save & PDF lives cleanly in the bottom footer!) */}
+          {/* RIGHT SIDE OF RIBBON: Image Attachment + Clipboard Paste | Paper Style & Calculator */}
           <div className="pause-ribbon-studio-side">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={(e) => {
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                e.target.value = '';
+                files.forEach((f, idx) => {
+                  void insertImageFileToPage(f, undefined, idx > 0 ? { x: 140 + idx * 40, y: 120 + idx * 40 } : undefined);
+                });
+              }}
+            />
+
+            <div className="nb-attach-group" role="group" aria-label="Insert Image or Paste">
+              <button
+                type="button"
+                className="nb-attach-btn"
+                data-testid="nb-add-image-btn"
+                onClick={() => imageInputRef.current?.click()}
+                title="Attach Image from PC (PNG, JPG, WebP — drag corners to resize)"
+                aria-label="Add Image"
+              >
+                <ImagePlus size={15} />
+                <span>Add Image</span>
+              </button>
+              <button
+                type="button"
+                className="nb-attach-btn paste"
+                data-testid="nb-paste-btn"
+                onClick={() => void handlePasteButtonClick()}
+                title="Paste copied image or text from clipboard (Ctrl+V)"
+                aria-label="Paste from clipboard"
+              >
+                <ClipboardPaste size={15} />
+                <span>Paste</span>
+              </button>
+            </div>
+
+            <div className="pause-ribbon-sep" />
+
             <button
               type="button"
               className="pause-ribbon-studio-btn"
@@ -2410,6 +2693,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
               onUpdatePage={handleUpdatePage}
               onClearPage={handleClearPage}
               onDeletePage={handleDeletePage}
+              onDropImageFile={(pgId, file, pt) => void insertImageFileToPage(file, pgId, pt)}
               onNotify={onNotify}
             />
           ))}
@@ -2565,7 +2849,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
             className="nb-export-btn compact"
             data-testid="nb-export-pdf-btn"
             disabled={nonEmptyPageCount === 0}
-            onClick={handleExportPdfAndPersist}
+            onClick={() => void handleExportPdfAndPersist()}
             title="Export Pro Landscape PDF & save pages to IndexedDB"
           >
             <FileDown size={14} />

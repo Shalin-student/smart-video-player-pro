@@ -14847,3 +14847,40 @@ button:active:not(:disabled),
   opacity: 0.78;
   user-select: none;
 }
+
+/* Notebook Ribbon Image Attachment & Clipboard Paste Buttons */
+.nb-attach-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.nb-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1.5px solid #cbd5e1;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+.nb-attach-btn:hover {
+  background: #dbeafe;
+  border-color: #60a5fa;
+  transform: translateY(-1px);
+}
+.nb-attach-btn.paste {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+.nb-attach-btn.paste:hover {
+  background: #d1fae5;
+  border-color: #34d399;
+}

@@ -143,7 +143,16 @@ export type TextAction = StrokeBase &
     text: string;
   };
 
-export type PaintAction = FreehandAction | ShapeAction | TextAction;
+export type ImageAction = StrokeBase & {
+  kind: 'image';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  dataUrl: string;
+};
+
+export type PaintAction = FreehandAction | ShapeAction | TextAction | ImageAction;
 
 export interface BoundingBox {
   x: number;
@@ -273,7 +282,7 @@ export function isOpenLineLikeShape(kind: ShapeKind): boolean {
   );
 }
 
-export function isShapeTool(tool: PaintTool): tool is ShapeKind {
+export function isShapeTool(tool: string): tool is ShapeKind {
   return (SHAPE_KINDS as string[]).includes(tool);
 }
 
@@ -332,6 +341,9 @@ export function getActionBounds(
   action: PaintAction,
   ctx?: CanvasRenderingContext2D | null
 ): BoundingBox {
+  if (action.kind === 'image') {
+    return { x: action.x, y: action.y, w: Math.max(24, action.w), h: Math.max(24, action.h) };
+  }
   if (action.kind === 'text') {
     return measureTextActionBounds(action, ctx);
   }
@@ -485,7 +497,7 @@ function hitTestSingleAction(
   if (px < b.x - tol || px > b.x + b.w + tol || py < b.y - tol || py > b.y + b.h + tol) {
     return false;
   }
-  if (act.kind === 'text') {
+  if (act.kind === 'text' || act.kind === 'image') {
     return px >= b.x - 4 && px <= b.x + b.w + 4 && py >= b.y - 4 && py <= b.y + b.h + 4;
   }
   if (isFreehandAction(act)) {
@@ -990,6 +1002,9 @@ export function cloneActionsGroup(actions: PaintAction[], dx = 0, dy = 0): Paint
 
 /** Translates any PaintAction by (dx, dy). */
 export function translateAction(action: PaintAction, dx: number, dy: number): PaintAction {
+  if (action.kind === 'image') {
+    return { ...action, x: action.x + dx, y: action.y + dy };
+  }
   if (action.kind === 'text') {
     return { ...action, x: action.x + dx, y: action.y + dy };
   }
@@ -1038,6 +1053,20 @@ export function resizeActionFromHandle(
     : hasSouth
     ? Math.max(0.15, (baseH + dy) / baseH)
     : 1;
+
+  if (original.kind === 'image') {
+    const nextX = anchorX + (original.x - anchorX) * sx;
+    const nextY = anchorY + (original.y - anchorY) * sy;
+    const nextW = Math.max(36, Math.round(original.w * sx));
+    const nextH = Math.max(36, Math.round(original.h * sy));
+    return {
+      ...original,
+      x: hasWest ? Math.min(anchorX - 36, original.x + dx) : nextX,
+      y: hasNorth ? Math.min(anchorY - 36, original.y + dy) : nextY,
+      w: nextW,
+      h: nextH,
+    };
+  }
 
   if (original.kind === 'text') {
     const nextX = anchorX + (original.x - anchorX) * sx;
@@ -1636,6 +1665,28 @@ export function drawActionOnContext(
     return;
   }
 
+  if (action.kind === 'image') {
+    const ix = action.x * scaleX;
+    const iy = action.y * scaleY;
+    const iw = Math.max(12, action.w * scaleX);
+    const ih = Math.max(12, action.h * scaleY);
+    if (typeof action.opacity === 'number') {
+      ctx.globalAlpha = Math.max(0.08, Math.min(1, action.opacity));
+    }
+    const img = getOrLoadActionImage(action.dataUrl);
+    if (img && img.complete && img.naturalWidth > 0) {
+      ctx.drawImage(img, ix, iy, iw, ih);
+    } else {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.16)';
+      ctx.fillRect(ix, iy, iw, ih);
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = Math.max(1, avgScale);
+      ctx.strokeRect(ix, iy, iw, ih);
+    }
+    ctx.restore();
+    return;
+  }
+
   // Shapes
   if (!isShapeAction(action)) {
     ctx.restore();
@@ -1769,4 +1820,57 @@ export function evaluateMathExpression(expr: string): string {
   const result = parseExpr();
   if (!Number.isFinite(result) || pos < tokens.length) return 'Error';
   return String(Math.round(result * 1e10) / 1e10);
+}
+
+const actionImageCache = new Map<string, HTMLImageElement>();
+const actionImageListeners = new Set<() => void>();
+
+export function subscribeActionImageLoads(listener: () => void): () => void {
+  actionImageListeners.add(listener);
+  return () => actionImageListeners.delete(listener);
+}
+
+export function getOrLoadActionImage(dataUrl: string): HTMLImageElement | null {
+  if (typeof Image === 'undefined' || !dataUrl) return null;
+  const cached = actionImageCache.get(dataUrl);
+  if (cached) return cached;
+  const img = new Image();
+  img.onload = () => {
+    actionImageListeners.forEach((fn) => {
+      try {
+        fn();
+      } catch {
+        // ignore
+      }
+    });
+  };
+  img.src = dataUrl;
+  actionImageCache.set(dataUrl, img);
+  return img;
+}
+
+export async function preloadActionImages(actions: readonly PaintAction[]): Promise<void> {
+  if (typeof Image === 'undefined') return;
+  const urls = Array.from(
+    new Set(
+      actions
+        .filter((a): a is ImageAction => a.kind === 'image' && Boolean(a.dataUrl))
+        .map((a) => a.dataUrl)
+    )
+  );
+  await Promise.all(
+    urls.map(
+      (url) =>
+        new Promise<void>((resolve) => {
+          const img = getOrLoadActionImage(url);
+          if (!img || img.complete) {
+            resolve();
+            return;
+          }
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+        })
+    )
+  );
 }
