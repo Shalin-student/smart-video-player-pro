@@ -10,7 +10,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronsUp,
-  ClipboardPaste,
   Copy,
   Edit3,
   Eraser,
@@ -199,6 +198,10 @@ interface FullscreenNotebookOverlayProps {
   onShowPip: () => void;
   /** Back to Video: closes notebook smoothly and auto-plays video in Fullscreen! */
   onBackToVideo: () => void;
+  /** Called right before opening the native OS file picker so parent preserves Notebook Mode across OS fullscreen exit */
+  onBeforeOpenFilePicker?: () => void;
+  /** Called right after the native OS file picker finishes or cancels */
+  onAfterCloseFilePicker?: (reenterNativeFs?: boolean) => void;
   /** Called ONLY when user clicks Export PDF — persists vector pages to IndexedDB! */
   onPersistExportedPages: (videoId: string, pages: WhiteboardPage[]) => void;
   onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
@@ -1200,6 +1203,8 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   pipVisible,
   onShowPip,
   onBackToVideo,
+  onBeforeOpenFilePicker,
+  onAfterCloseFilePicker,
   onPersistExportedPages,
   onNotify,
 }) => {
@@ -1694,6 +1699,11 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
   /** Inserts an image File/Blob onto a notebook page, selects it with 8 resize handles, and notifies user. */
   const insertImageFileToPage = useCallback(
     async (file: Blob, targetPageId?: string, spot?: { x: number; y: number }) => {
+      // Safely commit any in-progress typed text before switching selection onto the newly inserted image
+      if (liveCaretRef.current && liveCaretRef.current.text.trim().length > 0) {
+        commitLiveCaretSync(false);
+      }
+
       const decoded = await readImageFileForNotebook(file);
       if (!decoded) {
         onNotify('Could not read that image file.', 'info');
@@ -1748,7 +1758,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
       setSelectedIds([imgAction.id]);
       onNotify('Image added! Drag corners to resize or drag inside to move.', 'success');
     },
-    [activePageIdx, handleUpdatePage, onNotify]
+    [activePageIdx, commitLiveCaretSync, handleUpdatePage, onNotify]
   );
 
   const insertPlainTextFromClipboard = useCallback(
@@ -1771,48 +1781,28 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     [activePageIdx, textFormat.fontSize, onNotify]
   );
 
-  const handlePasteButtonClick = useCallback(async () => {
-    try {
-      if (typeof navigator.clipboard?.read === 'function') {
-        const items = await navigator.clipboard.read();
-        for (const item of items) {
-          const imgType = item.types.find((t) => t.startsWith('image/'));
-          if (imgType) {
-            const blob = await item.getType(imgType);
-            await insertImageFileToPage(blob);
-            return;
-          }
-        }
-      }
-      if (typeof navigator.clipboard?.readText === 'function') {
-        const txt = await navigator.clipboard.readText();
-        if (txt && txt.trim()) {
-          insertPlainTextFromClipboard(txt);
-          return;
-        }
-      }
-    } catch {
-      // Clipboard API permission denied or empty — fall back to internal canvas clipboard or Ctrl+V tip
-    }
+  const handleOpenImagePicker = useCallback(() => {
+    onBeforeOpenFilePicker?.();
+    const input = imageInputRef.current;
+    if (!input) return;
 
-    if (clipboardRef.current.length > 0) {
-      const activePage = pagesRef.current[activePageIdx];
-      if (activePage) {
-        const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
-        clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
-        handleUpdatePage(
-          activePage.id,
-          (prev) => ({ ...prev, actions: [...prev.actions, ...pasted], updatedAt: new Date().toISOString() }),
-          true
-        );
-        setToolState('select');
-        setSelectedIds(pasted.map((p) => p.id));
-        onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`, 'info');
-        return;
-      }
-    }
-    onNotify('Copy an image or text first, then press Ctrl+V (or click Paste).', 'info');
-  }, [activePageIdx, handleUpdatePage, insertImageFileToPage, insertPlainTextFromClipboard, onNotify]);
+    let settled = false;
+    const finish = (reenterNativeFs: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('focus', onWindowFocus);
+      input.removeEventListener('cancel', onInputCancel);
+      onAfterCloseFilePicker?.(reenterNativeFs);
+    };
+    const onInputCancel = () => finish(false);
+    const onWindowFocus = () => {
+      // Wait briefly so onChange runs first if user picked file(s)
+      window.setTimeout(() => finish(false), 350);
+    };
+    input.addEventListener('cancel', onInputCancel, { once: true });
+    window.addEventListener('focus', onWindowFocus, { once: true });
+    input.click();
+  }, [onBeforeOpenFilePicker, onAfterCloseFilePicker]);
 
   // Track which page is centered while scrolling
   const handleScrollerScroll = useCallback(() => {
@@ -1923,6 +1913,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
             if (chosen.length > 0) {
               e.preventDefault();
               clipboardRef.current = cloneActionsGroup(chosen, 0, 0);
+              navigator.clipboard?.writeText?.('__SVP_CANVAS_COPY__').catch(() => {});
               onNotify(`Copied ${chosen.length} item${chosen.length === 1 ? '' : 's'} — press Ctrl+V to paste`, 'info');
             }
           }
@@ -1936,6 +1927,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
             if (chosen.length > 0) {
               e.preventDefault();
               clipboardRef.current = cloneActionsGroup(chosen, 0, 0);
+              navigator.clipboard?.writeText?.('__SVP_CANVAS_COPY__').catch(() => {});
               handleUpdatePage(
                 activePage.id,
                 (prev) => ({ ...prev, actions: prev.actions.filter((a) => !idSet.has(a.id)) }),
@@ -1947,26 +1939,8 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
           }
           return;
         }
-        if (lower === 'v') {
-          if (clipboardRef.current.length > 0) {
-            const activePage = pagesRef.current[activePageIdx];
-            if (activePage) {
-              e.preventDefault();
-              const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
-              clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
-              handleUpdatePage(
-                activePage.id,
-                (prev) => ({ ...prev, actions: [...prev.actions, ...pasted], updatedAt: new Date().toISOString() }),
-                true
-              );
-              setToolState('select');
-              setSelectedIds(pasted.map((p) => p.id));
-              onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`, 'info');
-            }
-          }
-          // Otherwise allow native browser 'paste' event to fire so OS clipboard images & text paste cleanly!
-          return;
-        }
+        // Note: Do NOT preventDefault on Ctrl+V in keydown — let the browser's native 'paste' event fire
+        // so fresh OS clipboard screenshots/images and copied text ALWAYS work seamlessly alongside canvas copies!
         if (lower === 'd' && selectedIds.length > 0) {
           const activePage = pagesRef.current[activePageIdx];
           if (activePage) {
@@ -2070,13 +2044,16 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
 
-    // Native OS Clipboard Paste (Ctrl+V for copied screenshots, images & plain text anywhere in Notebook Mode!)
+    // Unified Native OS Clipboard Paste (Ctrl+V):
+    // 1) OS Clipboard Image (Win+Shift+S screenshot, right-click Copy Image, Explorer image) -> ALWAYS inserts onto page!
+    // 2) Internal Canvas Copy (Ctrl+C/Ctrl+X on shapes/images) -> duplicates internal selection!
+    // 3) OS Clipboard Plain Text -> pastes cleanly into active cursor (or starts cursor if another tool was active)!
     const onPaste = (e: ClipboardEvent) => {
       const target = e.target as HTMLElement | null;
       const dt = e.clipboardData;
       if (!dt) return;
 
-      // 1. Check for image in OS clipboard (works even when liveCaret textarea is focused!)
+      // 1. OS clipboard image (works even when liveCaret textarea is focused!)
       const items = Array.from(dt.items ?? []);
       const imgItem = items.find((it) => it.type.startsWith('image/'));
       if (imgItem) {
@@ -2097,14 +2074,34 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         return;
       }
 
-      // 2. Plain text paste when NOT already inside an input/textarea
+      const plain = dt.getData('text/plain');
+      const isInternalMarker = plain === '__SVP_CANVAS_COPY__';
       const isInput = target && (target.tagName === 'TEXTAREA' || target.tagName === 'INPUT');
-      if (!isInput) {
-        const plain = dt.getData('text/plain');
-        if (plain && plain.trim()) {
+
+      // 2. Internal canvas copy (Ctrl+C / Ctrl+X on Notebook drawings/shapes/images)
+      if (clipboardRef.current.length > 0 && (isInternalMarker || (!plain.trim() && !isInput))) {
+        const activePage = pagesRef.current[activePageIdx];
+        if (activePage) {
           e.preventDefault();
-          insertPlainTextFromClipboard(plain);
+          e.stopPropagation();
+          const pasted = cloneActionsGroup(clipboardRef.current, 26, 26);
+          clipboardRef.current = cloneActionsGroup(pasted, 0, 0);
+          handleUpdatePage(
+            activePage.id,
+            (prev) => ({ ...prev, actions: [...prev.actions, ...pasted], updatedAt: new Date().toISOString() }),
+            true
+          );
+          setToolState('select');
+          setSelectedIds(pasted.map((p) => p.id));
+          onNotify(`Pasted ${pasted.length} item${pasted.length === 1 ? '' : 's'}`, 'info');
+          return;
         }
+      }
+
+      // 3. Plain text paste when NOT already inside an input/textarea
+      if (!isInput && plain && plain.trim() && !isInternalMarker) {
+        e.preventDefault();
+        insertPlainTextFromClipboard(plain);
       }
     };
     window.addEventListener('paste', onPaste);
@@ -2154,6 +2151,22 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
         if (e.clientY >= rect.bottom - 26) {
           wakeFooter(2500);
         }
+      }}
+      onDragOver={(e) => {
+        const hasFiles = Array.from(e.dataTransfer?.types ?? []).includes('Files');
+        if (hasFiles) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      onDrop={(e) => {
+        const files = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type.startsWith('image/'));
+        if (files.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        files.forEach((f, idx) => {
+          void insertImageFileToPage(f, undefined, idx > 0 ? { x: 140 + idx * 40, y: 120 + idx * 40 } : undefined);
+        });
       }}
     >
       {/* 1. SINGLE-ROW MS-PAINT STYLE TOP RIBBON (Image 2 Aesthetic — NO Write, NO T, NO Draft RAM clutter!) */}
@@ -2565,7 +2578,7 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
 
           <div className="pause-ribbon-major-split" />
 
-          {/* RIGHT SIDE OF RIBBON: Image Attachment + Clipboard Paste | Paper Style & Calculator */}
+          {/* RIGHT SIDE OF RIBBON: Image Attachment | Paper Style & Calculator */}
           <div className="pause-ribbon-studio-side">
             <input
               ref={imageInputRef}
@@ -2576,36 +2589,24 @@ export const FullscreenNotebookOverlay: React.FC<FullscreenNotebookOverlayProps>
               onChange={(e) => {
                 const files = e.target.files ? Array.from(e.target.files) : [];
                 e.target.value = '';
+                onAfterCloseFilePicker?.(true);
                 files.forEach((f, idx) => {
                   void insertImageFileToPage(f, undefined, idx > 0 ? { x: 140 + idx * 40, y: 120 + idx * 40 } : undefined);
                 });
               }}
             />
 
-            <div className="nb-attach-group" role="group" aria-label="Insert Image or Paste">
-              <button
-                type="button"
-                className="nb-attach-btn"
-                data-testid="nb-add-image-btn"
-                onClick={() => imageInputRef.current?.click()}
-                title="Attach Image from PC (PNG, JPG, WebP — drag corners to resize)"
-                aria-label="Add Image"
-              >
-                <ImagePlus size={15} />
-                <span>Add Image</span>
-              </button>
-              <button
-                type="button"
-                className="nb-attach-btn paste"
-                data-testid="nb-paste-btn"
-                onClick={() => void handlePasteButtonClick()}
-                title="Paste copied image or text from clipboard (Ctrl+V)"
-                aria-label="Paste from clipboard"
-              >
-                <ClipboardPaste size={15} />
-                <span>Paste</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              className="nb-attach-btn"
+              data-testid="nb-add-image-btn"
+              onClick={handleOpenImagePicker}
+              title="Add Image from PC (PNG, JPG, WebP — or press Ctrl+V anywhere to paste copied images/text)"
+              aria-label="Add Image"
+            >
+              <ImagePlus size={15} />
+              <span>Add Image</span>
+            </button>
 
             <div className="pause-ribbon-sep" />
 

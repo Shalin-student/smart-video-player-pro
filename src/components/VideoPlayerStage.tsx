@@ -325,6 +325,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
   const [notebookPipDragging, setNotebookPipDragging] = useState(false);
   const notebookModeRef = useRef(false);
   notebookModeRef.current = notebookMode;
+  const preserveNotebookAcrossFsExitRef = useRef(false);
+  const preserveNotebookTimerRef = useRef<number | null>(null);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showCcMenu, setShowCcMenu] = useState(false);
   const [ccEnabled, setCcEnabled] = useState<boolean>(() => Boolean(video?.subtitleTracks?.length));
@@ -1086,14 +1088,28 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     const onFsChange = () => {
       const active = Boolean(document.fullscreenElement);
       setIsNativeFullscreen(active);
-      if (!active) {
+      if (active) {
         setIsPseudoFullscreen(false);
-        setNotebookMode(false);
-        setNotebookPipOpen(true);
+        return;
       }
+      // Keep Notebook Mode seamlessly open in full-viewport pseudo-fullscreen whenever OS fullscreen drops
+      // (e.g., when opening the Add Image file picker, taking a Win+Shift+S screenshot, or Alt+Tabbing to copy an image!).
+      if (preserveNotebookAcrossFsExitRef.current || notebookModeRef.current) {
+        setIsPseudoFullscreen(true);
+        return;
+      }
+      setIsPseudoFullscreen(false);
+      setNotebookMode(false);
+      setNotebookPipOpen(true);
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      if (preserveNotebookTimerRef.current) {
+        window.clearTimeout(preserveNotebookTimerRef.current);
+        preserveNotebookTimerRef.current = null;
+      }
+    };
   }, []);
 
   // Compute active subtitle cue from attached .srt/.vtt tracks
@@ -1919,9 +1935,47 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
     }
   }, []);
 
+  const handleBeginNotebookFilePicker = useCallback(() => {
+    preserveNotebookAcrossFsExitRef.current = true;
+    if (preserveNotebookTimerRef.current) {
+      window.clearTimeout(preserveNotebookTimerRef.current);
+      preserveNotebookTimerRef.current = null;
+    }
+    // Hold full-viewport layout so opening Windows/Chrome's native file dialog NEVER closes Notebook Mode
+    setIsPseudoFullscreen(true);
+  }, []);
+
+  const handleEndNotebookFilePicker = useCallback((reenterNativeFs?: boolean) => {
+    if (preserveNotebookTimerRef.current) {
+      window.clearTimeout(preserveNotebookTimerRef.current);
+    }
+    preserveNotebookTimerRef.current = window.setTimeout(() => {
+      preserveNotebookAcrossFsExitRef.current = false;
+      preserveNotebookTimerRef.current = null;
+    }, 450);
+    if (reenterNativeFs && notebookModeRef.current && !document.fullscreenElement) {
+      const node = stageRef.current;
+      if (node && typeof node.requestFullscreen === 'function') {
+        node.requestFullscreen().catch(() => {
+          // Pseudo-fullscreen already holds Notebook Mode seamlessly if transient activation expired
+        });
+      }
+    }
+  }, []);
+
   const handleBackToVideoFromNotebook = useCallback(() => {
+    preserveNotebookAcrossFsExitRef.current = false;
     setNotebookMode(false);
     setNotebookPipOpen(true);
+    // Seamlessly restore real OS Fullscreen when returning from Notebook Mode (e.g., if Add Image dropped native FS)
+    if (!document.fullscreenElement) {
+      const node = stageRef.current;
+      if (node && typeof node.requestFullscreen === 'function') {
+        node.requestFullscreen().catch(() => {
+          // Pseudo-fullscreen stays active if OS fullscreen is unavailable
+        });
+      }
+    }
     // Always auto-play when returning from Notebook Mode to Fullscreen Video (never stay paused!)
     window.setTimeout(() => {
       resumeDirect();
@@ -3104,11 +3158,13 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
             if (isPlaying && !showSpeedMenu && !showCcMenu) setControlsVisible(false);
           }}
           onDragOver={(e) => {
+            if (notebookMode) return;
             e.preventDefault();
             setIsDragOver(true);
           }}
           onDragLeave={() => setIsDragOver(false)}
           onDrop={(e) => {
+            if (notebookMode) return;
             e.preventDefault();
             setIsDragOver(false);
             if (e.dataTransfer.files?.length) onDropFiles(e.dataTransfer.files);
@@ -4567,6 +4623,8 @@ export const VideoPlayerStage: React.FC<VideoPlayerStageProps> = ({
                 setNotebookPipSize('normal');
               }}
               onBackToVideo={handleBackToVideoFromNotebook}
+              onBeforeOpenFilePicker={handleBeginNotebookFilePicker}
+              onAfterCloseFilePicker={handleEndNotebookFilePicker}
               onPersistExportedPages={(vidId, pages) => {
                 onSaveWhiteboardPages?.(vidId, pages);
               }}
