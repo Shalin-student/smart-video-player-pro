@@ -1,7 +1,6 @@
 import { drawActionOnContext, PaintAction } from '../../lib/pauseCanvas';
-import type { BoundingBox } from '../../lib/pauseCanvas';
 import { VideoFilters } from '../../types/player';
-import { drawVideo } from '../board/frame';
+import { drawVideo } from '../cut/frame';
 import { youTubePoster } from '../capture';
 
 /** Width of the drawing in its own units. The height follows the shape of the video. */
@@ -32,12 +31,6 @@ export function loadPoster(youtubeId: string): HTMLImageElement {
 const canUse = (poster: HTMLImageElement | null): poster is HTMLImageElement => Boolean(poster && poster.naturalWidth > 0);
 const canRead = (video: HTMLVideoElement | null): video is HTMLVideoElement => Boolean(video && video.videoWidth > 0);
 
-/** Pixels of the picture for one unit of the drawing. */
-export function naturalScale({ video, poster }: Scene): number {
-  const width = canRead(video) ? video.videoWidth : canUse(poster) ? poster.naturalWidth : 1280;
-  return Math.max(1280, Math.min(3840, width)) / FRAME_W;
-}
-
 /** The picture as the student sees it: with brightness, colours, mirror, rotation and zoom. Returns false when it cannot be read. */
 function drawPicture(ctx: CanvasRenderingContext2D, scene: Scene, scale: number): boolean {
   const { video, poster, filters: f, frameHeight } = scene;
@@ -55,25 +48,23 @@ function drawPicture(ctx: CanvasRenderingContext2D, scene: Scene, scale: number)
   return false;
 }
 
-/** The paused picture with everything that is drawn on it, or a part of it. */
-export function takeShot(scene: Scene, actions: readonly PaintAction[], scale: number, crop?: BoundingBox): Shot | null {
-  const box = crop ?? { x: 0, y: 0, w: FRAME_W, h: scene.frameHeight };
+/** The paused picture with everything that is drawn on it. */
+export function takeShot(scene: Scene, actions: readonly PaintAction[], scale: number): Shot | null {
   const make = (withPicture: boolean): Shot => {
     const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(box.w * scale));
-    canvas.height = Math.max(1, Math.round(box.h * scale));
+    canvas.width = Math.round(FRAME_W * scale);
+    canvas.height = Math.max(1, Math.round(scene.frameHeight * scale));
     const ctx = canvas.getContext('2d')!;
-    ctx.translate(-box.x * scale, -box.y * scale);
     const real = drawPicture(ctx, withPicture ? scene : { ...scene, video: null, poster: null }, scale);
-    if (!real && !crop) {
+    if (!real) {
       ctx.fillStyle = '#ffe033';
       ctx.font = `800 ${30 * scale}px sans-serif`;
       ctx.fillText(`Lecture at ${scene.time}`, 32 * scale, 56 * scale);
     }
     // Drawings have their own layer, so that the eraser never removes the picture
     const ink = document.createElement('canvas');
-    ink.width = Math.round(FRAME_W * scale);
-    ink.height = Math.round(scene.frameHeight * scale);
+    ink.width = canvas.width;
+    ink.height = canvas.height;
     const inkCtx = ink.getContext('2d')!;
     for (const action of actions) drawActionOnContext(inkCtx, action, scale, scale);
     ctx.drawImage(ink, 0, 0);

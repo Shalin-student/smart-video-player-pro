@@ -141,15 +141,13 @@ describe('Pause Studio', () => {
     expect((await videoNow(page)).playing).toBe(false);
   });
 
-  it('saves a part of the picture as a file', async () => {
+  it('collects whole pictures for the PDF of the lecture', async () => {
     const page = await start();
     await openStudio(page);
-    await page.getByTestId('tool-crop').click();
-    await wait(250);
-    const at = await pointOn(page, PICTURE, 1920);
-    const [file] = await Promise.all([page.waitForEvent('download'), drag(page, [at(400, 300), at(1000, 700)])]);
-    expect(file.suggestedFilename()).toMatch(/^part_.*\.jpg$/);
-    expect(await page.getByTestId('tool-pdf').textContent()).toContain('1');
+    await page.getByTestId('tool-camera').click();
+    await expect.poll(() => page.getByTestId('tool-pdf').textContent()).toContain('1');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('tool-pdf').click()]);
+    expect(file.suggestedFilename()).toMatch(/\.pdf$/);
   });
 });
 

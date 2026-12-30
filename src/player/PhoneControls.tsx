@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Camera, Captions, Settings } from 'lucide-react';
+import { BookOpen, Captions, Crop, Settings } from 'lucide-react';
 import { PlaybackClock } from './clock';
 import { ExpandIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon, ShrinkIcon } from './icons';
 import { SpeedController } from './speed/SpeedController';
@@ -20,7 +20,7 @@ interface PhoneControlsProps {
   onTogglePlay: () => void;
   onPrevious: () => void;
   onNext: () => void;
-  onBoard: () => void;
+  onCut: () => void;
   onNotebook: () => void;
   onCaptions: () => void;
   onSettings: () => void;
@@ -33,8 +33,8 @@ export const PhoneControls: React.FC<PhoneControlsProps> = (p) => {
   return (
     <div className={`phone ${p.visible ? '' : 'is-hidden'}`} data-testid="player-controls">
       <div className="phone-top">
-        <button type="button" className="phone-btn" aria-label="Board to notebook" data-testid="board-to-notebook" onClick={p.onBoard}>
-          <Camera size={21} strokeWidth={2.4} />
+        <button type="button" className="phone-btn" aria-label="Cut for the notebook" data-testid="cut-button" onClick={p.onCut}>
+          <Crop size={21} strokeWidth={2.4} />
         </button>
         <button type="button" className="phone-btn" aria-label="Notebook" data-testid="enter-notebook-mode-btn" onClick={p.onNotebook}>
           <BookOpen size={21} strokeWidth={2.4} />

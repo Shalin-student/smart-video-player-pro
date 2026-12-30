@@ -17,6 +17,8 @@ export interface Picture {
   dataUrl: string;
   width: number;
   height: number;
+  /** How much of the width of the video it shows, from 0 to 1. */
+  share: number;
 }
 
 /** Where a picture went. */
@@ -29,16 +31,17 @@ export interface Placed {
   onNewPage: boolean;
 }
 
-/** Boards stand on the right half of a page, two below each other. The left half stays free for the student's own notes. */
+/** Pictures from the video stand on the right half of a page, below each other. The left half stays free for the student's own notes. */
 const LEFT = 750;
 const WIDTH = PAGE_W - 40 - LEFT;
 const HEIGHT = 386;
 const GAP = 12;
-/** Pictures of a small video get no larger than this, otherwise they are only blurred. */
-const LARGER = 2.4;
+/** So wide the whole video would be on paper. Then writing on the board is as large as typed text. */
+const VIDEO_WIDTH = 1180;
+const MIN_WIDTH = 150;
 
-function sizeOf({ width, height }: Picture): { w: number; h: number } {
-  const scale = Math.min(WIDTH / width, HEIGHT / height, LARGER);
+function sizeOf({ width, height, share }: Picture): { w: number; h: number } {
+  const scale = Math.min(Math.max(MIN_WIDTH, VIDEO_WIDTH * share) / width, WIDTH / width, HEIGHT / height);
   return { w: Math.round(width * scale), h: Math.round(height * scale) };
 }
 
@@ -59,8 +62,12 @@ function freePlace(page: WhiteboardPage, w: number, h: number): number | null {
   return null;
 }
 
-/** Puts a picture of the board on a page: on page `from` or a later one, where there is room, otherwise on a new one. */
-export function placeBoard(store: DrawStore, picture: Picture, moment: Moment, from = 0): Placed | null {
+/**
+ * Puts a picture from the video on a page: on page `from` or a later one, where there is room, otherwise on a new one.
+ * From there on it is a picture like any other: selected, and ready to be moved, resized or deleted.
+ */
+export function placePicture(store: DrawStore, picture: Picture, moment: Moment, from = 0): Placed | null {
+  store.finishTyping();
   const { w, h } = sizeOf(picture);
   const { pages } = store.get();
   let index = pages.findIndex((page, i) => i >= from && freePlace(page, w, h) !== null);
@@ -86,12 +93,15 @@ export function placeBoard(store: DrawStore, picture: Picture, moment: Moment, f
     moment,
   };
   const updatedAt = new Date().toISOString();
-  store.commit(next.map((page, i) => (i === index ? { ...page, actions: [...page.actions, action], updatedAt } : page)));
+  store.commit(
+    next.map((page, i) => (i === index ? { ...page, actions: [...page.actions, action], updatedAt } : page)),
+    { tool: 'none', pageId, selected: [action.id] }
+  );
   return { pageId, index, id: action.id, onNewPage };
 }
 
 /** Takes a picture away again, together with the page that was made for it. */
-export function removeBoard(store: DrawStore, placed: Placed): void {
+export function removePicture(store: DrawStore, placed: Placed): void {
   const { pages, pageId } = store.get();
   const without = pages.map((page) => (page.id === placed.pageId ? { ...page, actions: page.actions.filter((a) => a.id !== placed.id) } : page));
   const rest = placed.onNewPage ? without.filter((page) => page.id !== placed.pageId || isWhiteboardPageNonEmpty(page)) : without;
@@ -103,7 +113,3 @@ export function lastUsedPage(pages: WhiteboardPage[]): number {
   for (let index = pages.length - 1; index > 0; index--) if (isWhiteboardPageNonEmpty(pages[index])) return index;
   return 0;
 }
-
-/** Is a picture of nearly this second in the notebook already? */
-export const hasBoardOf = (pages: WhiteboardPage[], moment: Moment) =>
-  pages.some((page) => page.actions.some((a) => hasMoment(a) && a.moment.videoId === moment.videoId && Math.abs(a.moment.time - moment.time) < 0.4));

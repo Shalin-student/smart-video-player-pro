@@ -2,8 +2,8 @@ import React, { useCallback, useEffect } from 'react';
 import {
   BookOpen,
   Bookmark as BookmarkIcon,
-  Camera,
   Captions,
+  Crop,
   ImageDown,
   MoreHorizontal,
   Pencil,
@@ -59,7 +59,7 @@ interface ControlsProps {
   onNotebook: () => void;
   onWrite: () => void;
   onQuickNote: () => void;
-  onBoard: () => void;
+  onCut: () => void;
   onSnapshot: () => void;
   onLoop: () => void;
   onPip: () => void;
@@ -110,7 +110,7 @@ export const Controls: React.FC<ControlsProps> = (p) => {
     { label: 'Notebook', hint: 'endless pages', icon: <BookOpen size={19} />, run: p.onNotebook, room: 'medium', testId: 'enter-notebook-mode-btn' },
     { label: 'Write on the video', hint: 'pause in fullscreen', icon: <Pencil size={18} />, run: p.onWrite, room: 'large', testId: 'write-on-video' },
     { label: 'Write a note', hint: 'B', icon: <BookmarkIcon size={19} />, run: p.onQuickNote, room: 'medium' },
-    { label: 'Board to notebook', hint: 'S', icon: <Camera size={19} />, run: p.onBoard, room: 'medium', testId: 'board-to-notebook' },
+    { label: 'Cut for the notebook', hint: 'S', icon: <Crop size={19} />, run: p.onCut, room: 'medium', testId: 'cut-button' },
     {
       label: `Repeat: ${LOOP_NAMES[p.loopMode]}`,
       hint: 'off, lecture, playlist',

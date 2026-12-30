@@ -199,7 +199,7 @@ export class DrawStore {
 
   readonly setColor = (color: string): void => {
     const { tool, selected, pageId } = this.state;
-    if (tool === 'eraser' || tool === 'crop' || tool === 'eyedropper') this.setTool('pen');
+    if (tool === 'eraser' || tool === 'eyedropper') this.setTool('pen');
     this.set({ color });
     if (selected.length > 0)
       this.change(pageId, (actions) => actions.map((a) => (selected.includes(a.id) && a.kind !== 'eraser' ? { ...a, color } : a)));
@@ -213,6 +213,12 @@ export class DrawStore {
   };
 
   /* ---------- Selection ---------- */
+
+  /** Selects something without the Select tool: it can be moved and changed at once, and a tap elsewhere goes on with the text. */
+  choose(pageId: string, ids: string[]): void {
+    this.finishTyping();
+    this.set({ tool: 'none', pageId, selected: ids });
+  }
 
   chosen(): PaintAction[] {
     const { selected } = this.state;

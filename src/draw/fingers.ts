@@ -61,7 +61,9 @@ export function useFingers(area: RefObject<HTMLElement | null>, on: boolean, sto
       cancelAnimationFrame(frame);
       if (isHand(event) || (event.target as Element).closest('[data-sheet-ui]')) return;
       fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      if (fingers.size === 1) mode = latest.current.oneFinger() ? 'wait' : 'off';
+      // A finger on the frame around something selected moves only this
+      const onSelection = (event.target as Element).closest('[data-handle]') !== null;
+      if (fingers.size === 1) mode = !onSelection && latest.current.oneFinger() ? 'wait' : 'off';
       else if (fingers.size === 2) mode = store.cancelDrawing() ? 'two' : 'off';
       pinching = false;
       start = last = middle();

@@ -4,10 +4,10 @@ import {
   ArrowLeft,
   ArrowUpToLine,
   Calculator as CalculatorIcon,
-  Camera,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Crop,
   Eraser,
   FileDown,
   Grid3x3,
@@ -39,7 +39,6 @@ import { isTyping } from '../player/keys';
 import { useFlash } from '../player/useFlash';
 import '../styles/notebook.css';
 import { WhiteboardPage, WhiteboardPaperStyle } from '../types/player';
-import type { Placed } from './boards';
 import {
   addPage,
   deletePage,
@@ -58,6 +57,7 @@ import {
   textWidth,
 } from './pages';
 import { Paper } from './Paper';
+import type { Placed } from './pictures';
 import { TimePills } from './TimePills';
 import { useKeyboardRoom } from './useKeyboardRoom';
 
@@ -70,8 +70,8 @@ interface NotebookProps {
   pipOpen: boolean;
   onShowPip: () => void;
   onBackToVideo: () => void;
-  /** Puts the board of this moment on the page. Null when that did not work. */
-  onBoard: () => Promise<Placed | null>;
+  /** Lets the student cut a part out of the video, and puts it on the page. Null when he did not. */
+  onCut: () => Promise<Placed | null>;
   /** Plays the video from the second of a picture. */
   onJump: (moment: Moment) => void;
   /** The window of the system for files is closed again. */
@@ -105,7 +105,7 @@ const Notebook: React.FC<NotebookProps> = ({
   pipOpen,
   onShowPip,
   onBackToVideo,
-  onBoard,
+  onCut,
   onJump,
   onFilesChosen,
   onSave,
@@ -113,6 +113,8 @@ const Notebook: React.FC<NotebookProps> = ({
 }) => {
   const [draft] = useState(() => openDraft(videoId, savedPages));
   const { store } = draft;
+  /** A picture that came from the video while the notebook was closed. */
+  const [arrived] = useState(() => draft.fresh);
   store.say = (text) => onNotify(text, 'info');
   const pages = useDraw(store, (s) => s.pages);
   const tool = useDraw(store, (s) => s.tool);
@@ -208,12 +210,14 @@ const Notebook: React.FC<NotebookProps> = ({
     const later = window.setTimeout(() => {
       const first = pageEl(0);
       if (first && top > 0) el.scrollTop = first.offsetTop + top * ((pageEl(1)?.offsetTop ?? first.offsetHeight) - first.offsetTop);
-      const { typing, text, pages: all } = store.get();
+      const { typing, text, selected, pages: all } = store.get();
       const page = all[Math.max(0, Math.min(all.length - 1, Math.floor(top + 0.42)))];
-      if (!typing) showCursor(page, nextPlace(page, text));
-      else store.focusTyping();
+      if (typing) store.focusTyping();
+      else if (selected.length === 0) showCursor(page, nextPlace(page, text));
     }, 0);
-    store.set({ tool: 'none', selected: [] });
+    const page = store.get().pages.find(({ actions }) => actions.some((action) => action.id === arrived));
+    if (page && arrived) store.choose(page.id, [arrived]);
+    else store.set({ tool: 'none', selected: [] });
     return () => {
       window.clearTimeout(later);
       store.finishTyping();
@@ -376,8 +380,7 @@ const Notebook: React.FC<NotebookProps> = ({
         continue;
       }
       const action = imageOnPage(image, store.area, place);
-      store.setTool('select');
-      store.add(pageId, [action], { pageId, selected: [action.id] });
+      store.add(pageId, [action], { tool: 'none', pageId, selected: [action.id] });
       place = { x: action.x + 40, y: action.y + 40 };
     }
   };
@@ -391,11 +394,11 @@ const Notebook: React.FC<NotebookProps> = ({
     [setFresh]
   );
   useEffect(() => {
-    if (draft.fresh) showFresh(draft.fresh, 'auto');
+    if (arrived) showFresh(arrived, 'auto');
     draft.fresh = undefined;
-  }, [draft, showFresh]);
-  const addBoard = async () => {
-    const placed = await onBoard();
+  }, [draft, arrived, showFresh]);
+  const cut = async () => {
+    const placed = await onCut();
     if (placed) showFresh(placed.id, 'smooth');
   };
   useDrawClipboard(store, true, (data) => {
@@ -429,7 +432,14 @@ const Notebook: React.FC<NotebookProps> = ({
       else if (event.key === 'PageUp') el.scrollBy({ top: -el.clientHeight * 0.9, behavior: 'smooth' });
       else if (event.key === 'ArrowDown') el.scrollBy({ top: 90 });
       else if (event.key === 'ArrowUp') el.scrollBy({ top: -90 });
-      else return false;
+      else if (event.key.length === 1 && store.get().tool === 'none') {
+        // Whoever types while a picture is selected goes on with the text
+        const page = store.get().pages[at];
+        const place = nextPlace(page, store.get().text);
+        if (!place) return false;
+        typeAt(page, place);
+        store.type(event.key);
+      } else return false;
       return true;
     },
   });
@@ -521,7 +531,15 @@ const Notebook: React.FC<NotebookProps> = ({
     </PageButtons>
   );
   const actions: RibbonItem[] = [
-    { id: 'board', label: 'Board of this moment', icon: <Camera size={19} />, rank: 1, text: 'Board', strong: true, run: () => void addBoard() },
+    {
+      id: 'cut',
+      label: 'Cut a part out of the video',
+      icon: <Crop size={19} />,
+      rank: 1,
+      text: 'Cut from video',
+      strong: true,
+      run: () => void cut(),
+    },
     { id: 'image', label: 'Add image', icon: <ImagePlus size={19} />, rank: 2, text: 'Add image', run: () => files.current?.click() },
     {
       id: 'paper',
@@ -703,6 +721,7 @@ const NotebookPage: React.FC<NotebookPageProps> = memo(({ store, page, index, co
   const hooks = useMemo<SheetHooks>(
     () => ({
       onTap: (point, hit) => act.current.tap(id, point, hit),
+      canGrab: (action) => action.kind === 'image',
       onTypingKey: (event) => act.current.typingKey(event),
       textWidth,
     }),

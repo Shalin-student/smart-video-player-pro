@@ -37,8 +37,6 @@ import { parseSubtitleFilename } from '../lib/subtitleMatcher';
 import { useSmartAdaptive } from './adaptive/useSmartAdaptive';
 import { CaptionMenu } from './CaptionMenu';
 import { Captions } from './Captions';
-import { BoardCard } from './board/BoardCard';
-import { useBoard } from './board/useBoard';
 import { captureFrame, captureYouTubePoster, downloadUrl, fileNamePart, youTubePoster } from './capture';
 import { PlaybackClock } from './clock';
 import { Controls, StageMenu } from './Controls';
@@ -65,6 +63,8 @@ import {
 import type { StudyTab } from './StudySidebar';
 import type { StudioHandle } from './studio/PauseStudio';
 import { Timeline } from './Timeline';
+import { CutCard } from './cut/CutCard';
+import { useCut } from './cut/useCut';
 import { useAmbientGlow } from './useAmbientGlow';
 import { useAudioFx } from './useAudioFx';
 import { useClipRecorder } from './useClipRecorder';
@@ -77,9 +77,11 @@ import { useStageGestures } from './useStageGestures';
 import { IN_BOX, VideoBox } from './VideoBox';
 import { WatchProgress } from './WatchRecorder';
 
+const loadCutBox = () => import('./cut/CutBox');
 const loadStudio = () => import('./studio/PauseStudio');
 const loadNotebook = () => import('../notebook/Notebook');
 const loadSidebar = () => import('./StudySidebar');
+const CutBox = lazy(loadCutBox);
 const PauseStudio = lazy(loadStudio);
 const Notebook = lazy(loadNotebook);
 const StudySidebar = lazy(() => loadSidebar().then((m) => ({ default: m.StudySidebar })));
@@ -552,19 +554,25 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
   /* ---------- Notebook ---------- */
 
-  const board = useBoard({
+  const cut = useCut({
     video,
     area: picture,
     element: player.videoRef,
     getTime: player.getTime,
+    isPlaying: player.isPlaying,
+    play,
+    pause: player.pause,
+    seek,
     filters: settings.filters,
     notebookOpen: inNotebook,
     onMessage: inNotebook ? (text) => notify(text, 'info') : say,
   });
-  const boardToNotebook = () => {
+  const cutting = cut.step !== null;
+  const startCut = () => {
+    setMenu(null);
     // On a phone, the card takes the place of the buttons
-    if (phone && playing) setVisible(false);
-    void board.take([]);
+    if (phone) setVisible(false);
+    void cut.begin();
   };
   /** From a time in the notebook back to that second of the video. */
   const jumpTo = (moment: Moment) => {
@@ -581,7 +589,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   useEffect(() => setSticky(inNotebook), [inNotebook, setSticky]);
   const openNotebook = () => {
     setMenu(null);
-    board.close();
+    cut.closeCard();
     chooseSidebar(null);
     setInNotebook(true);
     setPip((p) => ({ open: true, size: smallScreen ? 'minimized' : p.size === 'minimized' ? 'normal' : p.size }));
@@ -615,7 +623,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   // Get the heavy tools while nothing else happens, so they open at once later (also without internet)
   useEffect(() => {
     if (!player.started) return;
-    const later = window.setTimeout(() => void Promise.all([loadStudio(), loadNotebook(), loadSidebar()]).catch(() => {}), 4000);
+    const later = window.setTimeout(() => void Promise.all([loadCutBox(), loadStudio(), loadNotebook(), loadSidebar()]).catch(() => {}), 4000);
     return () => window.clearTimeout(later);
   }, [player.started]);
 
@@ -648,7 +656,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     togglePip: () => void togglePip(),
     toggleCaptions,
     openQuickNote: openNote,
-    boardToNotebook,
+    cutToNotebook: startCut,
     takeSnapshot: () => void takeSnapshot(),
     setLoopStart: setLoopA,
     setLoopEnd: setLoopB,
@@ -664,10 +672,10 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     openShortcuts: actions.openShortcuts,
     escape,
   };
-  const keysOn = !mini && !props.shortcutsOff && !inNotebook && !note && connected;
+  const keysOn = !mini && !props.shortcutsOff && !inNotebook && !note && !cutting && connected;
   usePlayerShortcuts(keysOn, shortcuts, () => studio.current);
 
-  useStageGestures(picture, !mini && !inNotebook && connected && !note, {
+  useStageGestures(picture, !mini && !inNotebook && connected && !note && !cutting, {
     swipes: screen.active,
     onTap: () => (visible && playing ? setVisible(false) : wake()),
     onClick: toggle,
@@ -850,11 +858,11 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
             <div
               ref={picture}
-              className={`picture ${inNotebook ? (pip.open ? `is-pip is-pip-${pip.size} ${pipDrag.dragging ? 'is-dragging' : ''}` : 'is-away') : ''}`}
+              className={`picture ${inNotebook && !cut.inFront ? (pip.open ? `is-pip is-pip-${pip.size} ${pipDrag.dragging ? 'is-dragging' : ''}` : 'is-away') : ''}`}
               style={pipStyle}
               onClick={mini && connected ? toggle : undefined}
             >
-              {inNotebook && pip.open && connected && (
+              {inNotebook && !cut.inFront && pip.open && connected && (
                 <NotebookPip
                   size={pip.size}
                   playing={playing}
@@ -1013,7 +1021,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   onSidebar={chooseSidebar}
                   onQueue={actions.queuePages}
                   onExportPdf={actions.exportPdf}
-                  onBoard={(drawing) => void board.take(drawing)}
+                  onCut={(drawing) => void cut.begin(drawing)}
                   onResume={play}
                   onLeave={smallScreen ? () => setWriting(false) : screen.exit}
                   onRoom={setStudioRoom}
@@ -1087,7 +1095,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onTogglePlay={toggle}
                 onPrevious={actions.previous}
                 onNext={actions.next}
-                onBoard={boardToNotebook}
+                onCut={startCut}
                 onNotebook={openNotebook}
                 onCaptions={() => (isYouTube || track ? toggleCaptions() : setMenu('captions'))}
                 onSettings={() => setMenu('more')}
@@ -1158,7 +1166,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onNotebook={openNotebook}
                 onWrite={writeOnVideo}
                 onQuickNote={openNote}
-                onBoard={boardToNotebook}
+                onCut={startCut}
                 onSnapshot={() => void takeSnapshot()}
                 onLoop={changeLoop}
                 onPip={() => void togglePip()}
@@ -1168,18 +1176,29 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
             )}
             {mini && video && <MiniScrubBar clock={clock} onSeek={seek} />}
 
-            {board.card && !mini && !inNotebook && (
-              <BoardCard
-                key={board.card.key}
-                card={board.card}
+            {cut.card && !mini && !inNotebook && (
+              <CutCard
+                key={cut.card.key}
+                card={cut.card}
                 phone={phone}
                 onOpen={openNotebook}
-                onSwap={() => void board.swap()}
-                onReal={() => void board.takeReal()}
-                onSave={board.save}
-                onUndo={() => void board.undo()}
-                onClose={board.close}
+                onSave={cut.save}
+                onUndo={() => void cut.undo()}
+                onClose={cut.closeCard}
               />
+            )}
+            {cut.step && !mini && (
+              <Suspense fallback={null}>
+                <CutBox
+                  step={cut.step}
+                  phone={smallScreen}
+                  picture={inNotebook ? null : picture.current}
+                  onTake={(part, place) => void cut.take(part, place)}
+                  onAllow={() => void cut.allow()}
+                  onStandIn={() => void cut.takeStandIn()}
+                  onCancel={cut.cancel}
+                />
+              </Suspense>
             )}
 
             {note && !mini && (
@@ -1204,7 +1223,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   pipOpen={pip.open}
                   onShowPip={() => setPip({ open: true, size: 'normal' })}
                   onBackToVideo={backToVideo}
-                  onBoard={() => board.take([])}
+                  onCut={() => cut.begin()}
                   onJump={jumpTo}
                   onFilesChosen={screen.enter}
                   onSave={actions.saveNotebook}

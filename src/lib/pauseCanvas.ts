@@ -70,7 +70,6 @@ export type PaintTool =
   | 'eraser'
   | 'eyedropper'
   | 'zoom'
-  | 'crop'
   | ShapeKind;
 
 export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';

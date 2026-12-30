@@ -52,7 +52,7 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
     points: [
       'Click anywhere and type. Enter goes to the next row. The video goes on in a small window.',
       <>
-        Press <b>S</b> or the camera, and the board of this moment is on your page. Click its yellow time, and the video plays from there.
+        Press <b>S</b> and pull a box over a part of the video: it is in your notebook at once. Click its yellow time, and the video plays from there.
       </>,
       'Paste pictures with Ctrl + V, or drop them on the page. Scroll on at the end for a new page.',
       <>

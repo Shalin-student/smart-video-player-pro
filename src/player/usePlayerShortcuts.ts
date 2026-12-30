@@ -17,7 +17,7 @@ export interface PlayerActions {
   togglePip: () => void;
   toggleCaptions: () => void;
   openQuickNote: () => void;
-  boardToNotebook: () => void;
+  cutToNotebook: () => void;
   takeSnapshot: () => void;
   setLoopStart: () => void;
   setLoopEnd: () => void;
@@ -171,7 +171,7 @@ export function commandFor(event: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey
     case 'b':
       return act.openQuickNote;
     case 's':
-      return shiftKey ? act.takeSnapshot : act.boardToNotebook;
+      return shiftKey ? act.takeSnapshot : act.cutToNotebook;
     case 'n':
       return act.next;
     case 'p':

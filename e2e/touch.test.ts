@@ -1,6 +1,7 @@
-import type { CDPSession, Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { addFolder, type App, inkIn, loaded, openApp, type Point, pointOn, videoNow, wait } from './app';
+import { Fingers } from './fingers';
 
 let app: App;
 afterEach(async () => {
@@ -13,45 +14,6 @@ const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile:
 const PHONE_SIDEWAYS = { ...PHONE, viewport: { width: 844, height: 390 } };
 const TABLET = { viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 };
 const PAGE = '[data-testid="page-1"] .sheet';
-
-/** Real touches of one or more fingers. Each finger has its own list of points. */
-class Fingers {
-  constructor(private readonly cdp: CDPSession) {}
-  private send(type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) {
-    return this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
-  }
-  async move(paths: Point[][], hold = 0) {
-    await this.send(
-      'touchStart',
-      paths.map((path) => path[0])
-    );
-    if (hold) await wait(hold);
-    for (let i = 1; i < paths[0].length; i++) {
-      for (let part = 1; part <= 5; part++) {
-        await this.send(
-          'touchMove',
-          paths.map((path) => [
-            path[i - 1][0] + ((path[i][0] - path[i - 1][0]) * part) / 5,
-            path[i - 1][1] + ((path[i][1] - path[i - 1][1]) * part) / 5,
-          ])
-        );
-        await wait(12);
-      }
-    }
-    await this.send('touchEnd', []);
-  }
-  async tap(at: Point) {
-    await this.send('touchStart', [at]);
-    await wait(40);
-    await this.send('touchEnd', []);
-  }
-  async hold(at: Point, ms: number, during: () => Promise<void>) {
-    await this.send('touchStart', [at]);
-    await wait(ms);
-    await during();
-    await this.send('touchEnd', []);
-  }
-}
 
 const start = async (device: typeof PHONE): Promise<{ page: Page; fingers: Fingers }> => {
   app = await openApp(device);
@@ -71,7 +33,7 @@ describe('the player on a phone', () => {
     const { page } = await start(PHONE);
     const player = page.getByTestId('player-controls');
     const names = await player.getByRole('button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')));
-    expect(names).toEqual(['Board to notebook', 'Notebook', 'Captions', 'Settings', 'Previous lecture', 'Play', 'Next lecture', 'Fullscreen']);
+    expect(names).toEqual(['Cut for the notebook', 'Notebook', 'Captions', 'Settings', 'Previous lecture', 'Play', 'Next lecture', 'Fullscreen']);
     expect(await page.getByText(/continue at/i).count()).toBe(0);
     // Play is in the middle of the picture
     const [picture, play] = [(await page.locator('.picture').boundingBox())!, (await page.getByTestId('play-button').boundingBox())!];

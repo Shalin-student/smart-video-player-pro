@@ -34,7 +34,7 @@ export const SHORTCUTS: { title: string; items: Shortcut[] }[] = [
       { keys: ['T'], does: 'Wide view', press: ['t'] },
       { keys: ['I'], does: 'Small window over other programs', press: ['i'] },
       { keys: ['B'], does: 'Write a note at this second', press: ['b'] },
-      { keys: ['S'], does: 'Put the board into the notebook, with its time', press: ['s'] },
+      { keys: ['S'], does: 'Cut a part out of the picture for the notebook. Twice: the whole board', press: ['s'] },
       { keys: ['Shift', 'S'], does: 'Save the picture as a file', press: ['Shift+s'] },
       { keys: ['D'], does: 'Technical details of the video', press: ['d'] },
       { keys: ['Esc'], does: 'Close what is open', press: ['Escape'] },

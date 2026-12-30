@@ -48,12 +48,9 @@
   border: 2px dashed var(--blue);
   background: rgba(68, 82, 255, 0.1);
 }
-.sheet-box.is-crop {
-  border: 3px solid #ffe033;
-  background: rgba(255, 224, 51, 0.12);
-  outline: 2px solid #000;
+.sheet[data-over-picture] {
+  cursor: move !important;
 }
-.sheet-box span,
 .sheet-hover span {
   position: absolute;
   left: 0;

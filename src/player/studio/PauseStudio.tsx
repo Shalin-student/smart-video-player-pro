@@ -1,5 +1,5 @@
 import React, { MutableRefObject, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, BookPlus, Calculator as CalculatorIcon, Camera, Check, Crop, FileDown, Play, Sliders, StickyNote, Timer, X } from 'lucide-react';
+import { Bookmark, Calculator as CalculatorIcon, Camera, Check, Crop, FileDown, Play, Sliders, StickyNote, Timer, X } from 'lucide-react';
 import { Window } from '../../components/Window';
 import { Calculator } from '../../draw/Calculator';
 import { DrawStore, useDraw } from '../../draw/DrawStore';
@@ -9,15 +9,14 @@ import { Ribbon, RibbonItem, RibbonRoom } from '../../draw/Ribbon';
 import { imageOnPage, imagesIn, readImage } from '../../draw/images';
 import { Sheet, SheetHooks } from '../../draw/Sheet';
 import { useDrawClipboard, useDrawKeys } from '../../draw/useDrawKeys';
-import { BoundingBox, InkPoint, makeActionId, PaintAction } from '../../lib/pauseCanvas';
+import { InkPoint, makeActionId, PaintAction } from '../../lib/pauseCanvas';
 import '../../styles/studio.css';
 import { PdfQueueItem, VideoFilters } from '../../types/player';
 import { formatTime } from '../../utils/format';
-import { downloadUrl } from '../capture';
 import { PlaybackClock } from '../clock';
 import type { StudyTab } from '../StudySidebar';
 import { KeyOwner } from '../usePlayerShortcuts';
-import { colorAt, FRAME_W, loadPoster, naturalScale, Scene, Shot, takeShot } from './shot';
+import { colorAt, FRAME_W, loadPoster, Scene, Shot, takeShot } from './shot';
 
 type NewPage = Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>;
 
@@ -42,8 +41,8 @@ interface PauseStudioProps {
   onSidebar: (tab: StudyTab | null) => void;
   onQueue: (pages: NewPage[]) => void;
   onExportPdf: (pages?: NewPage[]) => void;
-  /** Puts the board with everything that is drawn on it into the notebook. */
-  onBoard: (drawing: readonly PaintAction[]) => void;
+  /** Lets the student cut a part out of the picture, with everything that is drawn on it. It goes into the notebook. */
+  onCut: (drawing: readonly PaintAction[]) => void;
   onResume: () => void;
   onLeave: () => void;
   onVolume: (step: number) => void;
@@ -258,15 +257,6 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     pictured.current = actions;
     addShot(takeShot(scene(), actions, 1280 / FRAME_W), 'Picture of the lecture', 'Picture added to the PDF');
   };
-  const shootPart = (box: BoundingBox) => {
-    const now = scene();
-    const inside = { x: Math.max(0, box.x), y: Math.max(0, box.y), w: 0, h: 0 };
-    inside.w = Math.min(FRAME_W, box.x + box.w) - inside.x;
-    inside.h = Math.min(frameHeight, box.y + box.h) - inside.y;
-    const shot = inside.w > 8 && inside.h > 8 ? takeShot(now, store.page().actions, naturalScale(now), inside) : null;
-    if (shot) downloadUrl(shot.jpeg, `part_${time().replace(/:/g, '-')}.jpg`);
-    addShot(shot, 'Part of the picture', 'Saved as a file and added to the PDF');
-  };
 
   /* ---------- Drawing ---------- */
 
@@ -281,11 +271,11 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
       maxWidth: FRAME_W - x - 24,
     });
   };
-  const toBoard = () => {
+  const cut = () => {
     store.finishTyping();
-    p.onBoard(store.page().actions);
+    p.onCut(store.page().actions);
   };
-  const doing = { shootPart, write, askOrResume, scene, zoomTo, toBoard };
+  const doing = { write, askOrResume, scene, zoomTo, cut };
   const latest = useRef({ p, asking, doing });
   latest.current = { p, asking, doing };
 
@@ -308,10 +298,6 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
         store.say(`Colour ${color.toUpperCase()}`);
       },
       onZoom: (x, y) => now().zoomTo((k) => ZOOMS.find((step) => step > k + 0.05) ?? 1, x, y),
-      onCrop: (box) => {
-        store.setTool('none');
-        now().shootPart(box);
-      },
       onPointer: (point) => {
         pointer.current = point;
       },
@@ -340,7 +326,7 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
       }
       if (!plain) return false;
       if (event.key.toLowerCase() === 'k' && store.get().tool === 'none') latest.current.doing.askOrResume();
-      else if (event.key.toLowerCase() === 's') latest.current.doing.toBoard();
+      else if (event.key.toLowerCase() === 's') latest.current.doing.cut();
       else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         const up = event.key === 'ArrowUp' ? 1 : -1;
         if (event.shiftKey) props.onBrightness(up * 5);
@@ -411,26 +397,8 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     tab('notes', 'Notes and bookmarks', <Bookmark size={19} />, 4, p.notes),
     tab('fx', 'Picture and sound', <Sliders size={19} />, 6),
     tab('timer', 'Study timer', <Timer size={19} />, 6, p.timerRunning ? 'dot' : undefined),
-    {
-      id: 'board',
-      label: 'Board to notebook',
-      hint: 'S',
-      icon: <BookPlus size={19} />,
-      rank: 3,
-      run: toBoard,
-    },
+    { id: 'cut', label: 'Cut a part for the notebook', hint: 'S', icon: <Crop size={19} />, rank: 3, run: cut },
     { id: 'camera', label: 'Add the whole picture to the PDF', icon: <Camera size={19} />, rank: 4, run: shootAll },
-    {
-      id: 'crop',
-      label: 'Save a part of the picture',
-      icon: <Crop size={19} />,
-      rank: 4,
-      active: busy && store.get().tool === 'crop',
-      run: () => {
-        store.toggleTool('crop');
-        if (store.get().tool === 'crop') p.onSay('Pull a box over the part that you want');
-      },
-    },
     {
       id: 'note',
       label: 'Write a note',

@@ -30,6 +30,16 @@ export function grabFrame(video: HTMLVideoElement | null, filters: VideoFilters)
   return canvas;
 }
 
+/** The picture of a video from another website may be shown, but not always read. */
+export function isReadable(frame: HTMLCanvasElement): boolean {
+  try {
+    frame.getContext('2d')!.getImageData(0, 0, 1, 1);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A small stretched copy, to look at it. */
 export function smallCopy(source: HTMLCanvasElement | HTMLVideoElement): CanvasRenderingContext2D {
   const canvas = document.createElement('canvas');

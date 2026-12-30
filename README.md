@@ -82,15 +82,16 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 - **Select** takes exactly what is inside the box, even if it has to cut a line. Move it, resize it with eight handles, copy it, or change its colour.
 - **Hold `Space` and pull** to get a copy of anything, as often as you like.
 - **Text:** press `Tab` and type. `Enter` places the text, `Shift + Enter` starts a new line.
-- **Save:** the whole picture or only a part as a file, everything of the lecture as a PDF, or the board with your drawing into the notebook (`S`).
+- **Keep it:** the camera collects whole pictures for the PDF of the lecture. The crop button cuts out a part, with your drawing on it, and puts it into the notebook (`S`).
 - **Next to the video:** your notes, picture and sound, the timer, and a calculator that listens to the keyboard.
 
 ## 5. Notebook
 
 ![Notebook with the video in a small window](docs/notebook.webp)
 
-- **One click puts the board on the page.** Press `S` or the camera while the lecture plays. The app cuts out only the writing: no black bars, no title bar or logo, and no teacher when he stands next to it. The picture stands on the right, your notes have the left side.
-- **Every board knows its second.** Click its yellow time, and the video plays from exactly there. The time is in the PDF too.
+- **Cut a part out of the video.** Press `S` or the crop button and pull a box over what you want. Exactly this part is in your notebook at once, and the video plays on. It works in every view, in the Pause Studio and in the notebook itself. Press `S` twice for the whole board without the teacher and the title bar.
+- **It is a picture like any other.** It is selected already: move it, resize it, copy it, delete it, draw on it. New parts stand on the right, your notes have the left side.
+- **Every part knows its second.** Click its yellow time, and the video plays from exactly there. The time is in the PDF too.
 - **Like paper.** Click anywhere and type: the cursor stands on the line. `Enter` goes to the next row. Lined, plain or squared paper, up to 100 pages for each lecture.
 - **It grows.** Scroll on at the end, or type past it, and a new page is there.
 - **All drawing tools** of the Pause Studio work here too, for hand and pen.
@@ -153,7 +154,7 @@ These keys do nothing while you type or draw.
 | `M` `C` | Sound off, captions |
 | `F` `T` `I` | Fullscreen, wide view, small window |
 | `B` | Write a note at this second |
-| `S` | Put the board into the notebook, with its time |
+| `S` | Cut a part out of the picture for the notebook. Twice: the whole board |
 | `Shift + S` | Save the picture as a file |
 | `D` | Technical details of the video |
 | `Ctrl + K` | Search lectures, notes and commands |
@@ -167,7 +168,7 @@ These keys do nothing while you type or draw.
 - A backup is a readable file. Keep it for yourself. Your PIN and profile photo are never in it.
 - The PIN keeps curious people away. It does not encrypt your data.
 - YouTube allows at most 2×, and some videos may not be shown on other websites.
-- YouTube hides its picture from other apps. For the board button, the browser asks once whether the app may see its own tab. Without that, the notebook gets the title picture with the time.
+- YouTube hides its picture from other apps. To cut something out of it, the browser asks once whether the app may see its own tab. Without that, the notebook gets the title picture with the time.
 - A browser can play only the formats that it knows. Some `.mkv` files have sound or video that no browser can play.
 
 ## 11. For developers
@@ -205,7 +206,7 @@ src/
 │   ├── VideoStage.tsx       Everything on and around the video
 │   ├── speed/               SpeedController: the only code that sets a speed
 │   ├── adaptive/            Smart Adaptive: reading ahead, planning, driving
-│   ├── board/               Board to notebook: finding the writing, cutting it out
+│   ├── cut/                 Cutting a part out of the video for the notebook
 │   └── studio/              Pause Studio
 ├── draw/                Drawing kit of Pause Studio and Notebook
 ├── notebook/            Notebook pages
@@ -231,7 +232,7 @@ The other `.md` files in this folder describe version 2.
 
 - Playback speed, Next and Auto-play were rebuilt and are covered by tests in a real browser.
 - Smart Adaptive looks and listens ahead in the file: slower while the teacher writes, faster when he looks at the class.
-- One click puts the board into the notebook, with a time that leads back to that second.
+- Pull a box over a part of the video, and it is in the notebook, with a time that leads back to that second.
 - Whole YouTube playlists can be added at once.
 - Phones have a player of their own, with large buttons on the picture.
 - Phones and tablets are supported. Version 2 only showed a notice there.

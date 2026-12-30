@@ -37,14 +37,13 @@ import { TypingField } from './TypingField';
 export interface SheetHooks {
   /** A tap without a tool. */
   onTap?: (point: InkPoint, hit: PaintAction | null) => void;
-  /** Objects that move without the Select tool. */
+  /** Objects that can be moved and changed without the Select tool. */
   canGrab?: (action: PaintAction) => boolean;
   /** A tap somewhere else only ends the typing. */
   tapEndsTyping?: boolean;
   onPlaceText?: (point: InkPoint, hit: PaintAction | null) => void;
   onPickColor?: (point: InkPoint) => void;
   onZoom?: (x: number, y: number) => void;
-  onCrop?: (box: BoundingBox) => void;
   onPointer?: (point: InkPoint) => void;
   /** Width that is free for a text which starts at `x`. */
   textWidth: (x: number) => number;
@@ -74,12 +73,14 @@ interface SheetProps {
 type Job = { id: number; byFinger: boolean; from: InkPoint; startedAt: number; travelled: number } & (
   | { kind: 'ink'; action: FreehandAction; hit: PaintAction | null; rubbed: number }
   | { kind: 'shape'; action: ShapeAction }
-  | { kind: 'box'; to: InkPoint; crop: boolean }
+  | { kind: 'box'; to: InkPoint }
   | {
       kind: 'move';
       items: PaintAction[];
       bounds: BoundingBox;
       handle: ResizeHandle | null;
+      /** It was selected before. */
+      again: boolean;
       copies: boolean;
       /** The objects at their new place, and how far they are moved. */
       now: PaintAction[] | null;
@@ -146,7 +147,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
   const job = useRef<Job | null>(null);
   const [version, setVersion] = useState(0);
   const [held, setHeld] = useState(NONE);
-  const [frameBox, setFrameBox] = useState<{ box: BoundingBox; crop: boolean } | null>(null);
+  const [frameBox, setFrameBox] = useState<BoundingBox | null>(null);
   const [moving, setMoving] = useState<BoundingBox | null>(null);
   const [hovered, setHovered] = useState<BoundingBox | null>(null);
 
@@ -280,7 +281,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
           layer.current?.shift(now.dx, now.dy);
           setMoving({ ...now.bounds, x: now.bounds.x + now.dx, y: now.bounds.y + now.dy });
         }
-      } else if (now.kind === 'box') setFrameBox({ box: boxOf(now.from, now.to), crop: now.crop });
+      } else if (now.kind === 'box') setFrameBox(boxOf(now.from, now.to));
     };
     const paintSoon = () => {
       if (frame === 0) frame = requestAnimationFrame(paint);
@@ -321,6 +322,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
           items: own,
           bounds,
           handle,
+          again: false,
           copies,
           now: null,
           dx: 0,
@@ -339,7 +341,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
       const handle = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-handle]')?.dataset.handle : undefined;
       if (handle) {
         const move = startMove(store.chosen(), handle === 'move' ? null : (handle as ResizeHandle), handle === 'move' && state.copying);
-        return move && { ...move, ...common };
+        return move && { ...move, ...common, again: true };
       }
       const hit = hitAt(point, event);
       if (state.copying) {
@@ -353,12 +355,16 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
       switch (active) {
         case 'none': {
           if (hit && h.canGrab?.(hit)) {
-            store.set({ selected: [hit.id] });
+            // On paper, one finger moves the page. So the finger has to select a picture first
+            if (common.byFinger && h.onTap) return tap(() => store.choose(p.id, [hit.id]));
+            store.choose(p.id, [hit.id]);
             const move = startMove([hit], null, false);
             return move && { ...move, ...common };
           }
-          if (state.selected.length > 0) return tap(() => store.set({ selected: [] }));
-          return tap(() => h.onTap?.(point, hit));
+          return tap(() => {
+            if (store.get().selected.length > 0) store.set({ selected: [] });
+            h.onTap?.(point, hit);
+          });
         }
         case 'select':
           if (event.shiftKey && hit)
@@ -366,9 +372,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
               store.set({ selected: state.selected.includes(hit.id) ? state.selected.filter((id) => id !== hit.id) : [...state.selected, hit.id] })
             );
           store.set({ selected: [] });
-          return { ...common, kind: 'box', to: point, crop: false };
-        case 'crop':
-          return { ...common, kind: 'box', to: point, crop: true };
+          return { ...common, kind: 'box', to: point };
         case 'fill':
           return tap(() => store.fillAt(p.id, point));
         case 'text':
@@ -465,7 +469,14 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
         if (event.pointerType === 'touch') return;
         area = el.getBoundingClientRect();
         const point = pointOf(event);
-        latest.current.hooks.onPointer?.(point);
+        const { hooks: h, page: p } = latest.current;
+        h.onPointer?.(point);
+        const over =
+          store.get().tool === 'none' &&
+          p.actions.some(
+            (a) => a.kind === 'image' && h.canGrab?.(a) && point.x >= a.x && point.x <= a.x + a.w && point.y >= a.y && point.y <= a.y + a.h
+          );
+        el.toggleAttribute('data-over-picture', over);
         if (!store.get().copying) return;
         const hit = hitAt(point, event);
         setHovered(hit && getActionBounds(hit, measuring()));
@@ -524,9 +535,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
           break;
         case 'box': {
           const box = boxOf(now.from, now.to);
-          if (now.crop) {
-            if (box.w >= px(12) && box.h >= px(12)) h.onCrop?.(box);
-          } else if (small) store.set({ selected: [hitAt(now.from, event)?.id].filter((id) => id !== undefined) });
+          if (small) store.set({ selected: [hitAt(now.from, event)?.id].filter((id) => id !== undefined) });
           else store.selectBox(p.id, box);
           break;
         }
@@ -538,7 +547,14 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
           } else if (now.now) {
             const moved = new Map(now.now.map((a) => [a.id, a]));
             store.change(p.id, (actions) => actions.map((a) => moved.get(a.id) ?? a));
-          } else clearTop();
+          } else {
+            clearTop();
+            // A second click on a picture writes on it
+            if (now.again && !now.handle && !now.byFinger && store.get().tool === 'none') {
+              store.set({ selected: [] });
+              h.onTap?.(now.from, null);
+            }
+          }
           break;
         }
       }
@@ -549,9 +565,10 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
       if ((active !== 'none' && active !== 'select') || (event.target instanceof Element && event.target.closest('[data-sheet-ui]'))) return;
       area = el.getBoundingClientRect();
       const point = { x: ((event.clientX - area.left) / area.width) * width, y: ((event.clientY - area.top) / area.height) * height };
-      const hit = hitTestActions(latest.current.page.actions, point.x, point.y, measuring());
-      if (hit?.kind === 'text') store.editText(latest.current.page.id, hit, latest.current.hooks.textWidth(hit.x));
-      else if (hit) store.set({ tool: 'select', typing: null, pageId: latest.current.page.id, selected: [hit.id] });
+      const { hooks: h, page: p } = latest.current;
+      const hit = hitTestActions(p.actions, point.x, point.y, measuring());
+      if (hit?.kind === 'text') store.editText(p.id, hit, h.textWidth(hit.x));
+      else if (hit && !h.canGrab?.(hit)) store.set({ tool: 'select', typing: null, pageId: p.id, selected: [hit.id] });
     };
     const onLeave = () => setHovered(null);
 
@@ -605,15 +622,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
           <span>Pull to copy</span>
         </div>
       )}
-      {frameBox && (
-        <div className={`sheet-box ${frameBox.crop ? 'is-crop' : ''}`} style={place(frameBox.box)}>
-          {frameBox.crop && (
-            <span className="num">
-              {Math.round(frameBox.box.w)} × {Math.round(frameBox.box.h)}
-            </span>
-          )}
-        </div>
-      )}
+      {frameBox && <div className="sheet-box" style={place(frameBox)} />}
       {bounds && selected.length > 0 && (
         <div className="pick" style={place(bounds)} data-handle="move" data-testid="selection">
           {!moving && (

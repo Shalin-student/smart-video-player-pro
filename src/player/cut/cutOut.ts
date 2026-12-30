@@ -1,9 +1,8 @@
-import { drawActionOnContext, getGroupBounds, PaintAction } from '../../lib/pauseCanvas';
-import { measuring } from '../../draw/text';
-import type { Picture } from '../../notebook/boards';
-import { FRAME_W } from '../studio/shot';
+import { drawActionOnContext, PaintAction } from '../../lib/pauseCanvas';
+import type { Picture } from '../../notebook/pictures';
 import { toGrey } from '../adaptive/board';
-import { findBoard, Part, WHOLE_PICTURE } from './findBoard';
+import { FRAME_W } from '../studio/shot';
+import { findBoard, Part } from './findBoard';
 import { LOOK_H, LOOK_W } from './frame';
 import { stillBlocks } from './still';
 
@@ -18,10 +17,10 @@ export function toPicture(frame: HTMLCanvasElement, { x, y, w, h }: Part): Pictu
   const ctx = canvas.getContext('2d', { alpha: false })!;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(frame, x * frame.width, y * frame.height, w * frame.width, h * frame.height, 0, 0, canvas.width, canvas.height);
-  return { dataUrl: canvas.toDataURL('image/jpeg', 0.88), width: canvas.width, height: canvas.height };
+  return { dataUrl: canvas.toDataURL('image/jpeg', 0.9), width: canvas.width, height: canvas.height, share: w };
 }
 
-/** Finds the board in the small copy. Fails when the video comes from another website, because then its picture may not be read. */
+/** Finds the board in the small copy. */
 export function boardIn(small: CanvasRenderingContext2D, looks: Uint8Array[] | null): Part {
   const { data } = small.getImageData(0, 0, LOOK_W, LOOK_H);
   if (!looks) return findBoard(data);
@@ -30,29 +29,19 @@ export function boardIn(small: CanvasRenderingContext2D, looks: Uint8Array[] | n
   return findBoard(data, stillBlocks(grey, looks));
 }
 
-/** Adds what the student drew on the video in Pause Studio. Returns the part that shows the board and all of the drawing. */
-export function addDrawing(frame: HTMLCanvasElement, actions: readonly PaintAction[], part: Part): Part {
-  if (actions.length === 0) return part;
-  const scale = frame.width / FRAME_W;
+/** What the student drew on the video in Pause Studio becomes a part of the picture. `aspect` is the shape of the video. */
+export function addDrawing(frame: HTMLCanvasElement, actions: readonly PaintAction[], aspect: number): void {
+  if (actions.length === 0) return;
+  // A picture from the screen can have black bars around the video
+  const width = Math.min(frame.width, frame.height * aspect);
+  const scale = width / FRAME_W;
   // Drawings have their own layer, so that the eraser never removes the picture
   const ink = document.createElement('canvas');
-  ink.width = frame.width;
-  ink.height = frame.height;
+  ink.width = Math.round(width);
+  ink.height = Math.round(width / aspect);
   const ctx = ink.getContext('2d')!;
   for (const action of actions) drawActionOnContext(ctx, action, scale, scale);
-  frame.getContext('2d')!.drawImage(ink, 0, 0);
-  const box = getGroupBounds(
-    [...actions],
-    actions.filter((a) => a.kind !== 'eraser').map((a) => a.id),
-    measuring()
-  );
-  if (!box) return part;
-  const inFrame = (value: number) => Math.max(0, Math.min(1, value));
-  const x = Math.min(part.x, inFrame((box.x * scale) / frame.width));
-  const y = Math.min(part.y, inFrame((box.y * scale) / frame.height));
-  const right = Math.max(part.x + part.w, inFrame(((box.x + box.w) * scale) / frame.width));
-  const bottom = Math.max(part.y + part.h, inFrame(((box.y + box.h) * scale) / frame.height));
-  return { x, y, w: right - x, h: bottom - y };
+  frame.getContext('2d')!.drawImage(ink, (frame.width - ink.width) / 2, (frame.height - ink.height) / 2);
 }
 
 /** Stands for a picture that cannot be read: the name of the lecture on a small board. */
@@ -79,5 +68,3 @@ export function nameBoard(title: string): HTMLCanvasElement {
   lines.slice(0, 4).forEach((text, i) => ctx.fillText(text, 60, 56 + i * 72, canvas.width - 120));
   return canvas;
 }
-
-export { WHOLE_PICTURE };

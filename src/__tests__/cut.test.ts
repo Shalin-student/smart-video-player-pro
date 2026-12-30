@@ -8,11 +8,11 @@ import {
   WHITEBOARD_LOGICAL_H as PAGE_H,
   WHITEBOARD_LOGICAL_W as PAGE_W,
 } from '../lib/whiteboardExport';
-import { hasBoardOf, lastUsedPage, placeBoard, removeBoard } from '../notebook/boards';
 import { firstPlace, openDraft, textRoom, textWidth } from '../notebook/pages';
-import { findBoard, Part, WHOLE_PICTURE } from '../player/board/findBoard';
-import { LOOK_H, LOOK_W } from '../player/board/frame';
-import { stillBlocks } from '../player/board/still';
+import { lastUsedPage, Picture, placePicture, removePicture } from '../notebook/pictures';
+import { findBoard, Part, WHOLE_PICTURE } from '../player/cut/findBoard';
+import { LOOK_H, LOOK_W } from '../player/cut/frame';
+import { stillBlocks } from '../player/cut/still';
 import { stubCanvas } from './fixtures/canvas';
 
 type Colour = [number, number, number];
@@ -165,10 +165,10 @@ describe('finding the board', () => {
   });
 });
 
-const picture = { dataUrl: 'data:image/jpeg;base64,AAAA', width: 1400, height: 780 };
-const at = (time: number, videoId = 'a') => ({ videoId, time });
+const picture: Picture = { dataUrl: 'data:image/jpeg;base64,AAAA', width: 1400, height: 780, share: 1 };
+const at = (time: number) => ({ videoId: 'a', time });
 let lectures = 0;
-const notebook = () => openDraft(`board-${++lectures}`).store;
+const notebook = () => openDraft(`cut-${++lectures}`).store;
 const images = (store: DrawStore, index = 0) => store.get().pages[index].actions.filter((a): a is ImageAction => a.kind === 'image');
 const text = (x: number, y: number, words: string): PaintAction => ({
   id: `t${x}-${y}`,
@@ -187,12 +187,12 @@ const text = (x: number, y: number, words: string): PaintAction => ({
   bgFill: false,
 });
 
-describe('boards in the notebook', () => {
+describe('pictures from the video in the notebook', () => {
   beforeAll(stubCanvas);
 
-  it('puts two boards on a page, on the right, and the third one on a new page', () => {
+  it('puts two large ones on a page, on the right, and the third one on a new page', () => {
     const store = notebook();
-    const placed = [10, 20, 30].map((time) => placeBoard(store, picture, at(time))!);
+    const placed = [10, 20, 30].map((time) => placePicture(store, picture, at(time))!);
     expect(placed.map((p) => p.index)).toEqual([0, 0, 1]);
     expect(placed[2].onNewPage).toBe(true);
     const [first, second] = images(store);
@@ -215,7 +215,7 @@ describe('boards in the notebook', () => {
     const store = notebook();
     const id = store.get().pages[0].id;
     store.add(id, [text(98, 100, 'my notes'), text(800, 90, 'a note on the right')]);
-    const placed = placeBoard(store, { ...picture, height: 500 }, at(5))!;
+    const placed = placePicture(store, { ...picture, height: 500 }, at(5))!;
     const [image] = images(store);
     expect(placed.index).toBe(0);
     expect(image.y).toBeGreaterThan(130);
@@ -226,22 +226,22 @@ describe('boards in the notebook', () => {
   it('goes on from the page where the student is', () => {
     const store = notebook();
     store.commit([...store.get().pages, createBlankWhiteboardPage(), createBlankWhiteboardPage()]);
-    expect(placeBoard(store, picture, at(1), 1)!.index).toBe(1);
+    expect(placePicture(store, picture, at(1), 1)!.index).toBe(1);
     expect(lastUsedPage(store.get().pages)).toBe(1);
-    expect(placeBoard(store, picture, at(2), 1)!.index).toBe(1);
-    expect(placeBoard(store, picture, at(3), 1)!.index).toBe(2);
+    expect(placePicture(store, picture, at(2), 1)!.index).toBe(1);
+    expect(placePicture(store, picture, at(3), 1)!.index).toBe(2);
   });
 
-  it('takes a board away again, with the page that was made for it, but not with notes on it', () => {
+  it('takes a picture away again, with the page that was made for it, but not with notes on it', () => {
     const store = notebook();
-    placeBoard(store, picture, at(1));
-    placeBoard(store, picture, at(2));
-    const third = placeBoard(store, picture, at(3))!;
-    removeBoard(store, third);
+    placePicture(store, picture, at(1));
+    placePicture(store, picture, at(2));
+    const third = placePicture(store, picture, at(3))!;
+    removePicture(store, third);
     expect(store.get().pages).toHaveLength(1);
-    const again = placeBoard(store, picture, at(3))!;
+    const again = placePicture(store, picture, at(3))!;
     store.add(again.pageId, [text(98, 100, 'important')]);
-    removeBoard(store, again);
+    removePicture(store, again);
     expect(store.get().pages).toHaveLength(2);
     expect(images(store, 1)).toHaveLength(0);
   });
@@ -254,28 +254,51 @@ describe('boards in the notebook', () => {
       actions: Array.from({ length: 22 }, (_, row) => ({ ...wide, id: `w${row}`, y: 40 + row * 40 }) as PaintAction),
     }));
     store.commit(full);
-    expect(placeBoard(store, picture, at(1))).toBeNull();
+    expect(placePicture(store, picture, at(1))).toBeNull();
     expect(store.get().pages).toHaveLength(MAX_WHITEBOARD_PAGES);
   });
 
-  it('knows which seconds are there already', () => {
+  it('is a picture like any other: selected at once, moved, made larger, and taken back with undo', () => {
     const store = notebook();
-    placeBoard(store, picture, at(60.2));
-    const { pages } = store.get();
-    expect(hasBoardOf(pages, at(60.4))).toBe(true);
-    expect(hasBoardOf(pages, at(61))).toBe(false);
-    expect(hasBoardOf(pages, at(60.2, 'b'))).toBe(false);
-    // Copies keep their time, pictures from elsewhere have none
-    expect(pages[0].actions.every(hasMoment)).toBe(true);
-    expect(hasMoment({ ...images(store)[0], moment: undefined })).toBe(false);
+    store.startTyping({ pageId: store.get().pages[0].id, x: 98, y: 100, maxWidth: 400, value: 'half a word' });
+    const placed = placePicture(store, picture, at(60.2))!;
+    // What was typed stays
+    expect(store.get().pages[0].actions.map((a) => a.kind)).toEqual(['text', 'image']);
+    expect(store.get()).toMatchObject({ tool: 'none', typing: null, pageId: placed.pageId, selected: [placed.id] });
+    const [before] = images(store);
+    store.nudge(-300, 40);
+    expect(images(store)[0]).toMatchObject({ x: before.x - 300, y: before.y + 40, moment: at(60.2) });
+    store.duplicateChosen();
+    expect(images(store).every(hasMoment)).toBe(true);
+    store.removeChosen();
+    store.undo();
+    store.undo();
+    store.undo();
+    expect(images(store)).toEqual([before]);
+    // Pictures from elsewhere have no time
+    expect(hasMoment({ ...before, moment: undefined })).toBe(false);
   });
 
-  it('lets text end in front of a board', () => {
+  it('is as large on paper as it was in the video, and always fits on the right half', () => {
+    const widthOf = (cut: Partial<Picture>) => {
+      const store = notebook();
+      placePicture(store, { ...picture, ...cut }, at(1));
+      return images(store)[0].w;
+    };
+    const small = widthOf({ width: 300, height: 90, share: 0.15 });
+    const twice = widthOf({ width: 600, height: 90, share: 0.3 });
+    expect(twice / small).toBeCloseTo(2, 1);
+    expect(widthOf({ width: 40, height: 30, share: 0.02 })).toBe(150);
+    expect(widthOf({ share: 1 })).toBeLessThanOrEqual(PAGE_W / 2);
+    expect(widthOf({ width: 300, height: 1000, share: 0.2 })).toBeLessThan(150);
+  });
+
+  it('lets text end in front of a picture', () => {
     const store = notebook();
     const page = () => store.get().pages[0];
     const start = firstPlace(page(), store.get().text);
     expect(textRoom(page(), start)).toBe(textWidth(start.x));
-    placeBoard(store, picture, at(1));
+    placePicture(store, picture, at(1));
     const [board] = images(store);
     expect(start.x + textRoom(page(), start)).toBeLessThan(board.x);
     // Far below it, and right of its left edge, everything is as before
