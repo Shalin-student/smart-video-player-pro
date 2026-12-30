@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Smart Video Player Pro",
   "short_name": "SmartPlayer Pro",
-  "description": "Desktop-first, privacy-focused web video learning studio with direct local folder playback, Smart Adaptive speech pace, 5-band EQ, Fullscreen Pause Paint Studio, Notebook Mode, and offline PDF export.",
+  "description": "Study with video lectures from your own device: speed that follows the teacher, drawing on the video, an endless notebook, flashcards and a study plan. Works on computers, tablets and phones, also without internet.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
