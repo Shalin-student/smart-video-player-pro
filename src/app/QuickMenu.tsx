@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, BookOpen, Calendar, Download, Home, Layers, Search, Sliders, Trophy } from 'lucide-react';
+import { BarChart3, BookOpen, Calendar, Download, Home, Layers, Orbit, Search, Sliders, Trophy } from 'lucide-react';
 import { Window } from '../components/Window';
 import { AppView, ThemeMode } from '../types/player';
 
@@ -35,6 +35,7 @@ export const QuickMenu: React.FC<QuickMenuProps> = ({
 }) => {
   const items: { label: string; color: string; icon: React.ReactNode; run: () => void }[] = [
     { label: 'My playlists', color: 'is-blue', icon: <Home size={18} />, run: () => onNavigate('home') },
+    { label: 'Universe', color: 'is-ink', icon: <Orbit size={18} />, run: () => onNavigate('universe') },
     { label: 'My progress', color: 'is-mint', icon: <BarChart3 size={18} />, run: () => onNavigate('analytics') },
     { label: 'Rank and quests', color: 'is-pink', icon: <Trophy size={18} />, run: () => onNavigate('rank') },
     { label: 'Study plan', color: 'is-lavender', icon: <Calendar size={18} />, run: () => onNavigate('planning') },

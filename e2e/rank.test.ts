@@ -32,7 +32,7 @@ describe('rating', () => {
     app = await openApp();
     const { page } = app;
     await addFolder(page);
-    expect((await game())?.rating ?? 1000).toBe(1000);
+    expect((await game())?.rating ?? 700).toBe(700);
     // Everything that ever comes up over the player
     await page.evaluate(() => {
       const seen: boolean[] = [];
@@ -46,7 +46,7 @@ describe('rating', () => {
     const done = page.getByTestId('lecture-done');
     await done.waitFor({ timeout: 14_000 });
     expect(await done.innerText()).toMatch(/Ratio[\s\S]*\+\d+ rating[\s\S]*\+\d+ XP/);
-    await expect.poll(async () => (await game())?.rating, SAVED).toBeGreaterThan(1000);
+    await expect.poll(async () => (await game())?.rating, SAVED).toBeGreaterThan(700);
     // The next lecture plays, without anything on it
     await expect.poll(async () => (await videoNow(page)).title).toBe('02 Percent');
     await wait(1500);
@@ -61,7 +61,7 @@ describe('rating', () => {
     await card.waitFor();
     expect(await card.innerText()).toMatch(/01 Ratio[\s\S]*rating, now[\s\S]*XP/);
     await card.getByRole('button', { name: 'My rank' }).click();
-    await expect.poll(async () => Number((await page.getByTestId('rating').innerText()).replace(/\D/g, ''))).toBeGreaterThan(1000);
+    await expect.poll(async () => Number((await page.getByTestId('rating').innerText()).replace(/\D/g, ''))).toBeGreaterThan(700);
     expect(await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)).toEqual([]);
     await expect.poll(async () => (await game())?.news, SAVED).toEqual([]);
   });
@@ -78,7 +78,7 @@ describe('rating', () => {
     expect(await done.innerText()).toMatch(/You saw \d+% of it/);
     expect(await done.innerText()).not.toMatch(/rating[\s\S]*XP/);
     await wait(2500);
-    expect((await game())?.rating).toBe(1000);
+    expect((await game())?.rating).toBe(700);
   });
 
   it('stays the same when a lecture is only ticked off', async () => {
@@ -88,7 +88,7 @@ describe('rating', () => {
     await page.keyboard.press('x');
     await page.getByText('Rating comes only from really watching it.').waitFor();
     await expect.poll(async () => (await savedLibrary(page))?.playlists[0].videos.filter((video) => video.completed).length, SAVED).toBe(1);
-    expect((await game())?.rating).toBe(1000);
+    expect((await game())?.rating).toBe(700);
   });
 });
 
@@ -100,7 +100,7 @@ describe('the page with rank and quests', () => {
     expect(await page.getByTestId('quest').count()).toBe(3);
     expect(await page.getByTestId('boss').innerText()).toMatch(/\d+ \/ \d+/);
     expect((await page.getByTestId('race-text').innerText()).length).toBeGreaterThan(10);
-    await tab('rank');
+    await tab('records');
     const graph = page.getByRole('img', { name: /^Rating from/ });
     await graph.focus();
     await page.keyboard.press('ArrowLeft');
@@ -159,7 +159,7 @@ describe('the page with rank and quests', () => {
     await add.click();
     const rows = page.getByTestId('board-row');
     await expect.poll(() => rows.count()).toBe(2);
-    expect(await rows.first().innerText()).toMatch(/Ravi[\s\S]*Grandmaster 2500[\s\S]*150h/);
+    expect(await rows.first().innerText()).toMatch(/Ravi[\s\S]*Visharad 2500[\s\S]*150h/);
     expect(await page.getByTestId('duel').innerText()).toMatch(/Shalin[\s\S]*VS[\s\S]*Ravi/);
     await expect.poll(async () => (await game())?.friends.length, SAVED).toBe(1);
     await page.getByRole('button', { name: 'Remove Ravi' }).click();
@@ -206,7 +206,7 @@ describe('Monk Mode', () => {
     await openLecture(page, 'Teacher');
     await openSpeedMenu(page);
     await page.getByTestId('monk-switch').click();
-    expect(await page.locator('.study').getAttribute('class')).toContain('is-theater');
+    await expect.poll(() => page.locator('.study').getAttribute('class')).toContain('is-theater');
     const time = async () => (await page.getByTestId('monk-chip').innerText()).trim();
     await expect.poll(time, { timeout: 9000 }).toMatch(/^0:(0[3-9]|1\d) \/ 25:00$/);
     await page.keyboard.press('Escape');
@@ -218,7 +218,7 @@ describe('Monk Mode', () => {
     await openSpeedMenu(page);
     await page.getByTestId('monk-switch').click();
     expect(await page.getByTestId('monk-chip').count()).toBe(0);
-    expect(await page.locator('.study').getAttribute('class')).not.toContain('is-theater');
+    await expect.poll(() => page.locator('.study').getAttribute('class')).not.toContain('is-theater');
   });
 
   it('starts from the page with the quests', async () => {

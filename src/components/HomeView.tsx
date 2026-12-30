@@ -10,8 +10,10 @@ import {
   Flame,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   LogOut,
   Menu,
+  Orbit,
   Play,
   Plus,
   Search,
@@ -224,6 +226,14 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
 
         {playlists.length > 0 && (
           <div className="home-tools">
+            <div className="segment home-look" role="group" aria-label="How to show the library">
+              <button type="button" aria-pressed="true">
+                <LayoutGrid size={16} /> Cards
+              </button>
+              <button type="button" aria-pressed="false" onClick={() => p.onNavigate('universe')} title="Your library as a sky full of stars (Alt+7)">
+                <Orbit size={16} /> Universe
+              </button>
+            </div>
             <div className="segment" role="group" aria-label="Show">
               {FILTERS.map(([id, label]) => (
                 <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>

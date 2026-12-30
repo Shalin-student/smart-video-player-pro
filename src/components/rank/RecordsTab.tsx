@@ -20,11 +20,10 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
-import { emblemOf, medalArt } from '../../game/art';
+import { medalArt } from '../../game/art';
 import { Playing, recordsOf } from '../../game/engine';
 import { shelfOf } from '../../game/medals';
 import { MilestoneId, milestonesOf, tierName } from '../../game/milestones';
-import { rankAt, RANKS } from '../../game/ranks';
 import { skillOf } from '../../game/skills';
 import type { RecordKind } from '../../game/types';
 import { parseLocalDateKey } from '../../lib/playlistAnalytics';
@@ -58,10 +57,9 @@ const ICONS: Record<MilestoneId, React.ReactNode> = {
   iron: <Mountain size={20} />,
 };
 
-/** How far the student has come: the graph, the ladder, records, medals, levels and milestones. */
-export const RatingTab: React.FC<{ state: Playing }> = ({ state }) => {
+/** What the student has done so far: the rating graph, records, medals, levels and milestones. */
+export const RecordsTab: React.FC<{ state: Playing }> = ({ state }) => {
   const { game, playlists, dailyStats } = state;
-  const now = rankAt(game.rating);
   const records = recordsOf(state);
   const shelf = useMemo(() => shelfOf(game.medals, game.day), [game.medals, game.day]);
   const levels = useMemo(
@@ -72,37 +70,12 @@ export const RatingTab: React.FC<{ state: Playing }> = ({ state }) => {
   const [all, setAll] = useState(false);
   return (
     <>
-      <div className="rank-two is-wide-left">
-        <section className="card card-pad">
-          <h2 className="card-title">
-            <LineChart size={20} /> Rating
-          </h2>
-          <RatingGraph history={game.history} today={game.day} rating={game.rating} />
-        </section>
-        <section className="card card-pad">
-          <h2 className="card-title">
-            <Trophy size={20} /> Ladder
-          </h2>
-          <ol className="ladder">
-            <li className={now.star > 0 ? 'is-now' : ''}>
-              <Star size={22} fill="#ffe033" stroke="#0a0a0a" />
-              <b>{now.star > 0 ? now.name : 'Stars ★1, ★2, ★3 …'}</b>
-              <span className="num">∞</span>
-            </li>
-            {[...RANKS].reverse().map((rank) => (
-              <li
-                key={rank.name}
-                className={`${game.rating >= rank.from ? 'is-reached' : ''} ${now.color === rank.color && now.star === 0 ? 'is-now' : ''}`}
-                style={{ '--rank': rank.color } as React.CSSProperties}
-              >
-                <Art drawing={emblemOf(Math.max(1, rank.from))} />
-                <b>{rank.name}</b>
-                <span className="num">{rank.from}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      </div>
+      <section className="card card-pad">
+        <h2 className="card-title">
+          <LineChart size={20} /> Rating
+        </h2>
+        <RatingGraph history={game.history} today={game.day} rating={game.rating} />
+      </section>
 
       <section className="card card-pad">
         <h2 className="card-title">

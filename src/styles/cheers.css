@@ -72,8 +72,78 @@
     transform: rotate(-40deg) scale(0.2);
   }
 }
-.cheers-icon.is-rank {
-  background: var(--lavender);
+.cheers-icon.is-step,
+.cheers-icon.is-welcome {
+  width: 66px;
+  height: 66px;
+  background: var(--rank);
+}
+.cheers-icon .badge {
+  width: 60px;
+}
+/* A new rank fills the whole card */
+.cheers-head.is-rank {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.cheers-head.is-rank strong {
+  font-size: 38px;
+  line-height: 1;
+}
+.cheers-head.is-rank > .btn {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  right: 12px;
+}
+.cheers-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(100% + 32px);
+  margin: -16px -16px 4px;
+  padding: 16px 0 12px;
+  border-bottom: 4px solid #0a0a0a;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--rank);
+  overflow: hidden;
+}
+[data-theme]:not([data-theme='neobrutalism']) .cheers-badge {
+  border-bottom: 1px solid var(--line);
+}
+/* Rays that turn slowly behind the badge */
+.cheers-badge::before {
+  content: '';
+  position: absolute;
+  width: 760px;
+  height: 760px;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.5) 0 9deg, transparent 9deg 18deg);
+  animation: cheers-rays 34s linear infinite;
+}
+@keyframes cheers-rays {
+  to {
+    rotate: 1turn;
+  }
+}
+.cheers-badge .badge {
+  position: relative;
+  width: 190px;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.35));
+  animation: cheers-icon 0.8s 0.15s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.cheers-hindi {
+  display: block;
+  margin-top: 2px;
+  font-size: 19px;
+}
+.cheers-era {
+  margin-top: 8px !important;
+  padding: 7px 12px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
 }
 .cheers-icon.is-medal,
 .cheers-icon.is-record {

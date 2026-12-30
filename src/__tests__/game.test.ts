@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { applyProgress, toggleComplete } from '../app/lectures';
+import { badgeOf } from '../game/badges';
 import { bossFor, bossName, damageTo } from '../game/boss';
 import { daysBetween, mondayOf, shiftDay } from '../game/calendar';
 import {
@@ -25,8 +26,8 @@ import { isOnSale, ITEMS } from '../game/items';
 import { medalOf, shelfOf } from '../game/medals';
 import { milestonesOf, stepAt, tierName } from '../game/milestones';
 import { boxOf, questProgress, questsFor, questText } from '../game/quests';
-import { rankAt, RANKS } from '../game/ranks';
-import { afterMissedDays, gainFor, kFactor, START_RATING, strengthOf, winChance } from '../game/rating';
+import { ERAS, rankAt, RANKS } from '../game/ranks';
+import { afterMissedDays, bonusFor, gainFor, kFactor, lecturesTo, START_RATING, strengthOf, winChance } from '../game/rating';
 import { readGame, readSeen } from '../game/read';
 import { buy, wear, whyNot } from '../game/shop';
 import { pointsForLevel, skillAt, skillOf } from '../game/skills';
@@ -125,7 +126,7 @@ describe('rating', () => {
     // A lecture of three hours is as strong as the student, whoever he is
     expect(strengthOf(180, 1234)).toBe(1234);
     expect(strengthOf(60, 1500)).toBeLessThan(1500);
-    expect(gainFor(1500, 180)).toBe(kFactor(1500) / 2);
+    expect(gainFor(1500, 180)).toBe(Math.round(kFactor(1500) / 2));
   });
 
   it('gives more for longer lectures, and about the same for the same time in shorter ones', () => {
@@ -146,39 +147,121 @@ describe('rating', () => {
     expect(afterMissedDays(1500, 1500, 1)).toBe(1496);
     expect(afterMissedDays(1500, 1500, 7)).toBe(afterMissedDays(1500, 1500, 60));
     expect(afterMissedDays(1405, 1410, 7)).toBe(1400);
-    expect(afterMissedDays(1605, 1800, 3)).toBe(1600);
+    // The best rank was Shilpi
+    expect(afterMissedDays(1705, 1800, 3)).toBe(1700);
   });
 });
 
 describe('ranks', () => {
-  it('go from Newbie to Legendary Grandmaster', () => {
-    expect([0, 1199, 1200, 1600, 2100, 3000].map((rating) => rankAt(rating).name)).toEqual([
-      'Newbie',
-      'Newbie',
-      'Pupil',
-      'Expert',
-      'Master',
-      'Legendary Grandmaster',
+  /** The list of the student, word for word. */
+  const LIST: [string, string, string, number, number][] = [
+    ['Jigyasu', 'जिज्ञासु', 'The Curious Seeker', 0, 799],
+    ['Pathik', 'पथिक', 'The Pathfinder', 800, 949],
+    ['Shishya', 'शिष्य', 'The Apprentice', 950, 1099],
+    ['Abhyasi', 'अभ्यासी', 'The Consistent Practitioner', 1100, 1249],
+    ['Ekagra', 'एकाग्र', 'The Focused One', 1250, 1399],
+    ['Sadhak', 'साधक', 'The Devoted Pursuer', 1400, 1549],
+    ['Daksh', 'दक्ष', 'The Skilled One', 1550, 1699],
+    ['Shilpi', 'शिल्पी', 'The Artisan', 1700, 1849],
+    ['Anveshak', 'अन्वेषक', 'The Discoverer', 1850, 1999],
+    ['Parkhi', 'पारखी', 'The Discerning Mind', 2000, 2199],
+    ['Manishi', 'मनीषी', 'The Deep Thinker', 2200, 2399],
+    ['Visharad', 'विशारद', 'The Expert', 2400, 2599],
+    ['Chanakya', 'चाणक्य', 'The Grand Strategist', 2600, 2799],
+    ['Acharya', 'आचार्य', 'The Master Teacher', 2800, 3049],
+    ['Praneta', 'प्रणेता', 'The Pioneer', 3050, 3299],
+    ['Dhurandhar', 'धुरंधर', 'The Formidable Master', 3300, 3599],
+    ['Diggaj', 'दिग्गज', 'The Titan', 3600, 3999],
+    ['Maharathi', 'महारथी', 'The Ultimate Master', 4000, 4399],
+  ];
+
+  it('are the eighteen of the list, three in each era', () => {
+    LIST.forEach(([name, hindi, about, from, to], i) => {
+      for (const rating of [from, to]) expect(rankAt(rating)).toMatchObject({ name, title: name, hindi, about, star: 0, era: Math.floor(i / 3) });
+      expect(rankAt(from).next).toBe(to + 1);
+    });
+    expect(ERAS.map((era) => era.name)).toEqual([
+      'The Awakening',
+      'The Discipline',
+      'The Rise',
+      'The Intellect',
+      'The Mastery',
+      'The Legends',
+      'Beyond Mastery',
     ]);
-    expect(rankAt(1500)).toMatchObject({ next: 1600, nextName: 'Expert', part: 0.5 });
   });
 
-  it('have stars without an end after the last title', () => {
-    expect(rankAt(3199).star).toBe(0);
-    expect(rankAt(3000).nextName).toBe('Legendary Grandmaster ★1');
-    expect(rankAt(3200).name).toBe('Legendary Grandmaster ★1');
-    let last = 3200;
-    for (let star = 1; star <= 500; star++) {
-      const rank = rankAt(last);
-      expect(rank.star).toBe(star);
-      expect(rank.next).toBeGreaterThan(last);
-      last = rank.next;
+  it('go on with the stars of ANANTA, then Chakravarti, and GOD from 10,000 without an end', () => {
+    const titles = [4400, 4799, 4800, 5200, 5600, 6000, 6399, 6400, 9599, 9600, 9999, 10_000, 10_499, 10_500, 11_000, 1_000_000];
+    expect(titles.map((rating) => rankAt(rating).title)).toEqual([
+      'ANANTA ★1',
+      'ANANTA ★1',
+      'ANANTA ★2',
+      'ANANTA ★3',
+      'ANANTA ★4',
+      'ANANTA ★5',
+      'ANANTA ★5',
+      'ANANTA ★6',
+      'ANANTA ★13',
+      'Chakravarti',
+      'Chakravarti',
+      'GOD',
+      'GOD',
+      'GOD ★1',
+      'GOD ★2',
+      'GOD ★1980',
+    ]);
+    expect(rankAt(9599)).toMatchObject({ next: 9600, nextName: 'Chakravarti' });
+    expect(rankAt(9999).nextName).toBe('GOD');
+  });
+
+  it('have three steps, so the next one is never far away', () => {
+    expect(rankAt(1400)).toMatchObject({ step: 1, full: 'Sadhak I', nextStep: 1450, nextStepName: 'Sadhak II', part: 0 });
+    expect(rankAt(1475)).toMatchObject({ step: 2, nextStep: 1500, part: 0.5 });
+    expect(rankAt(1549)).toMatchObject({ step: 3, full: 'Sadhak III', nextStep: 1550, nextStepName: 'Daksh' });
+    // Nobody is below the start, so the first rank has its steps after it
+    expect(rankAt(START_RATING)).toMatchObject({ step: 1, part: 0 });
+    let steps = 0;
+    for (let at = START_RATING; at < 20_000; steps++) {
+      const { nextStep } = rankAt(at);
+      expect(nextStep).toBeGreaterThan(at);
+      expect(nextStep - at).toBeLessThanOrEqual(167);
+      at = nextStep;
     }
-    expect(rankAt(1_000_000).name).toBe('Legendary Grandmaster ★4985');
+    expect(steps).toBeGreaterThan(130);
+  });
+
+  it('come fast at the start, and never stop coming', () => {
+    const study = (hours: number) => {
+      const reached: Record<string, number> = {};
+      let [rating, wait, longest] = [START_RATING, 0, 0];
+      for (let day = 1; !reached.god && day < 1000; day++) {
+        const before = rankAt(rating).full;
+        for (let lecture = 0; lecture < hours; lecture++) rating += gainFor(rating, 60, 0.95);
+        // Two quests a day
+        rating += 2 * bonusFor(rating, 1 / 20);
+        wait = rankAt(rating).full === before ? wait + 1 : 0;
+        longest = Math.max(longest, wait);
+        for (const { id, from } of RANKS) if (rating >= from) reached[id] ??= day;
+      }
+      return { reached, longest };
+    };
+    expect(lecturesTo(START_RATING, 800, 45)).toBeLessThanOrEqual(3);
+    const five = study(5);
+    expect(five.reached.shishya).toBeLessThanOrEqual(2);
+    expect(five.reached.parkhi).toBeLessThanOrEqual(16);
+    expect(five.reached.god).toBeGreaterThan(200);
+    expect(five.reached.god).toBeLessThan(300);
+    expect(five.longest).toBeLessThan(10);
+    expect(study(8).reached.god).toBeGreaterThan(130);
   });
 
   it('can all be read: black letters on every colour', () => {
     for (const { color } of RANKS) expect(contrast(color, '#0a0a0a')).toBeGreaterThan(4.5);
+  });
+
+  it('have a badge picture each', () => {
+    for (const { id } of RANKS) expect(badgeOf(id), id).toMatch(/\.webp/);
   });
 });
 
@@ -602,6 +685,34 @@ describe('the first day', () => {
     expect(start().game.news).toEqual([]);
     // Ticking off a hundred lectures without watching gives nothing
     expect(start({ dailyStats: { [TODAY]: { ...day(TODAY, 0), videosCompleted: 100 } } }).game.rating).toBe(START_RATING);
+  });
+
+  it('brings a game from before the Indian ranks to the new ladder, and nobody loses points', () => {
+    const past = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [shiftDay(TODAY, -i), day(shiftDay(TODAY, -i), 120, 2)]));
+    const fresh = start({ dailyStats: past });
+    const { ladder, ...game } = fresh.game;
+    expect(ladder).toBe(2);
+    // The first ladder gave fewer points for the same study
+    const before = { ...fresh, game: { ...game, rating: 1480, best: 1480, history: [[TODAY, 1480]], news: [] } } as Playing;
+    const after = openDay(before, at(11));
+    expect(after.game).toMatchObject({ rating: fresh.game.rating, best: fresh.game.rating, history: fresh.game.history, ladder: 2 });
+    expect(after.game.news).toMatchObject([{ kind: 'rank', title: rankAt(after.game.rating).title }]);
+    expect(openDay(after, at(11))).toBe(after);
+    // A higher rating stays as it is
+    const strong = openDay({ ...before, game: { ...before.game, rating: 5000, best: 5200 } }, at(11));
+    expect(strong.game).toMatchObject({ rating: 5000, best: 5200, history: [[TODAY, 5000 - 3520]] });
+  });
+
+  it('tells about every step and every new rank once', () => {
+    const first = watch(start(), 'a', 0, HOUR, at(9));
+    expect(first.state.game.news.filter(({ kind }) => kind === 'step')).toMatchObject([{ title: rankAt(first.state.game.rating).full }]);
+    expect(rankAt(first.state.game.rating)).toMatchObject({ name: 'Jigyasu', step: 3 });
+    const second = watch(first.state, 'b', 0, HOUR, first.end);
+    expect(second.state.game.rating).toBeGreaterThanOrEqual(800);
+    expect(second.state.game.news.filter(({ kind }) => kind === 'rank')).toMatchObject([{ title: 'Pathik', text: 'The Pathfinder' }]);
+    // The same rank again, after some points were lost, is not news
+    const lower = { ...second.state, game: { ...second.state.game, rating: 790, news: [] } };
+    expect(kinds(watch(lower, 'c', 0, HOUR, second.end).state)).not.toContain('rank');
   });
 
   it('messages go away when they were read, and points survive a deleted history', () => {

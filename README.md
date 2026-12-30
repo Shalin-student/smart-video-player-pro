@@ -116,7 +116,8 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 
 A game around your real study, made to make you curious for the next lecture. Open it with `Alt + 6`, or with the rank on the Home page.
 
-- **A rating without an end.** As in chess and on Codeforces, every lecture is an opponent, and long ones are stronger. You climb from *Newbie* to *Legendary Grandmaster*, and then from star to star: ★1, ★2, ★3 … A graph shows every day. What you studied in version 2 counts from the start.
+- **A rating without an end.** As in chess, every lecture is an opponent, and long ones are stronger. You climb 21 Indian ranks in seven eras, from *Jigyasu* (The Curious Seeker) to *GOD*, and then from star to star. Every rank has three steps, so the next one is always near. A graph shows every day. What you studied in version 2 counts from the start.
+- **The way of a student.** All ranks stand along one road through seven drawn lands. What you have not reached yet is a drawing without colours, and every new rank fills its place while you look. Taara, the little star traveller, stands exactly where your points are.
 - **Only real watching counts.** A lecture gives rating once, when at least 80 % of it was really played. Jumping to the end, ticking it off, a loop, another tab or an empty chair give nothing. *Focus integrity* shows how much of today was real.
 - **Three new quests every day,** made from your own playlists and your usual pace. All three open a surprise box.
 - **A boss every week.** Every honest minute is one hit. It is a bit stronger than your last weeks. Beating it gives a **streak shield**, which saves your streak on a day off by itself, and the **medal of this month**, which can never be won later.

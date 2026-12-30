@@ -1,12 +1,11 @@
 import React from 'react';
 import { ChevronRight, Gift, ScrollText, Swords } from 'lucide-react';
-import { emblemOf } from '../../game/art';
 import { bossName, damageTo } from '../../game/boss';
 import { rankAt } from '../../game/ranks';
 import type { GameState } from '../../game/types';
 import '../../styles/rank-strip.css';
 import type { DailyWatchStats } from '../../types/player';
-import { Art } from './Art';
+import { Badge, Steps } from './Badge';
 
 /** Rank, quests and boss in one line, for the other pages. It opens the whole page. */
 export const RankStrip: React.FC<{ game: GameState; dailyStats: Record<string, DailyWatchStats>; onOpen: () => void }> = ({
@@ -27,17 +26,17 @@ export const RankStrip: React.FC<{ game: GameState; dailyStats: Record<string, D
       style={{ '--rank': rank.color } as React.CSSProperties}
     >
       <span className="rank-strip-art">
-        <Art drawing={emblemOf(game.rating)} />
+        <Badge rank={rank} />
       </span>
       <span className="rank-strip-way">
         <span>
-          <b>{rank.name}</b> <span className="num">{game.rating.toLocaleString('en-IN')}</span>
+          <b>{rank.title}</b> <Steps step={rank.step} /> <span className="num">{game.rating.toLocaleString('en-IN')}</span>
         </span>
         <span className="meter">
           <span style={{ width: `${Math.max(2, rank.part * 100)}%` }} />
         </span>
         <small>
-          {rank.next - game.rating} points to {rank.nextName}
+          {rank.nextStep - game.rating} points to {rank.nextStepName}
         </small>
       </span>
       <span className="rank-strip-chips">

@@ -1,8 +1,7 @@
 import { bossLook } from './boss';
 import type { Medal, MedalSign } from './medals';
-import { rankAt, RANKS } from './ranks';
 
-/** A small drawing made of paths. The page shows it as SVG, and the posters paint the same paths on a canvas. */
+/** A small drawing made of paths. The page shows it as SVG. */
 export interface Shape {
   d: string;
   fill?: string;
@@ -29,62 +28,6 @@ export function star(x: number, y: number, r: number, points = 5, inner = 0.45, 
     return `${r1(x + size * Math.cos(angle))} ${r1(y + size * Math.sin(angle))}`;
   });
   return `M${at.join('L')}z`;
-}
-const chevron = (y: number, w = 26, h = 13, thick = 11) =>
-  `M${60 - w} ${y + h}L60 ${y}L${60 + w} ${y + h}V${y + h + thick}L60 ${y + thick}L${60 - w} ${y + h + thick}z`;
-const crown = (x: number, y: number, w: number, h: number) =>
-  `M${x - w} ${y + h}L${x - w * 1.12} ${y + h * 0.12}L${x - w * 0.5} ${y + h * 0.52}L${x} ${y - h * 0.18}L${x + w * 0.5} ${y + h * 0.52}L${x + w * 1.12} ${y + h * 0.12}L${x + w} ${y + h}z`;
-/** One wing of three feathers on the left, or the same on the right. */
-function wing(side: 1 | -1, size: number): string {
-  const x = (n: number) => r1(60 + side * n);
-  const feather = (y: number, long: number) =>
-    `M${x(42)} ${y}C${x(52)} ${y - 12} ${x(46 + long * 0.7)} ${y - 18} ${x(48 + long)} ${y - 20}C${x(47 + long)} ${y - 2} ${x(52)} ${y + 12} ${x(42)} ${y + 12}z`;
-  return [feather(44, 30 * size), feather(60, 24 * size), feather(76, 17 * size)].join('');
-}
-
-/** The sign of a rank. It grows from one stripe to a crown with wings. */
-export function emblemOf(rating: number): Drawing {
-  const { color, star: stars } = rankAt(rating);
-  const level = RANKS.findIndex((rank) => rank.color === color);
-  const wings: Shape[] =
-    level >= 5
-      ? ([-1, 1] as const).map((side) => ({ d: wing(side, level === 5 ? 0.7 : level === 6 ? 1 : 1.25), fill: WHITE, line: INK, width: 4.5 }))
-      : [];
-  const stripes: Shape[] = (level < 3 ? [[62], [52, 72], [42, 60, 78]][level] : []).map((y) => ({
-    d: chevron(y),
-    fill: WHITE,
-    line: INK,
-    width: 4.5,
-  }));
-  const marks: Shape[] =
-    level < 3
-      ? stripes
-      : [
-          { d: star(60, level >= 6 ? 74 : 64, level >= 6 ? 24 : 27), fill: level === 7 ? '#ffe033' : WHITE, line: INK, width: 4.5 },
-          ...(level === 4 ? [{ d: chevron(90, 20, 9, 8), fill: WHITE, line: INK, width: 4 }] : []),
-        ];
-  const tops: Shape[] = level >= 6 ? [{ d: crown(60, 12, 24, 24), fill: '#ffd60a', line: INK, width: 5 }] : [];
-  const extra: Shape[] =
-    stars > 0
-      ? Array.from({ length: Math.min(3, stars) }, (_, i) => ({
-          d: star(60 + (i - (Math.min(3, stars) - 1) / 2) * 20, 112, 8),
-          fill: '#ffe033',
-          line: INK,
-          width: 2.5,
-        }))
-      : [];
-  return {
-    width: 176,
-    height: 146,
-    shapes: [
-      ...wings,
-      { d: 'M60 26L108 38V74C108 104 88 122 60 134C32 122 12 104 12 74V38z', fill: color, line: INK, width: 6 },
-      { d: 'M60 40L95 49V75C95 96 81 109 60 119C39 109 25 96 25 75V49z', fill: 'rgba(255,255,255,0.32)' },
-      ...marks,
-      ...extra,
-      ...tops,
-    ].map((shape) => shift(shape, 28, 4)),
-  };
 }
 
 /** Moves a path. All numbers in our paths are pairs, except after H, V and A, so this only touches what it knows. */
@@ -231,27 +174,4 @@ export function medalArt({ sign, tier }: Pick<Medal, 'sign' | 'tier'>): Drawing 
       shift({ d: SIGN[sign], fill: inside, line: INK, width: 4.5 }, 60, 98),
     ],
   };
-}
-
-/* ---------- Painting on a canvas ---------- */
-
-export function paint(context: CanvasRenderingContext2D, drawing: Drawing, x: number, y: number, width: number): void {
-  context.save();
-  context.translate(x, y);
-  const scale = width / drawing.width;
-  context.scale(scale, scale);
-  context.lineJoin = 'round';
-  context.lineCap = 'round';
-  for (const { d, fill, line, width: thick } of drawing.shapes) {
-    const path = new Path2D(d);
-    if (fill) {
-      context.fillStyle = fill;
-      context.fill(path);
-    }
-    if (!line) continue;
-    context.strokeStyle = line;
-    context.lineWidth = thick ?? 4;
-    context.stroke(path);
-  }
-  context.restore();
 }

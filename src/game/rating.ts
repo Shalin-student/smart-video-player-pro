@@ -1,15 +1,12 @@
-import { rankAt } from './ranks';
+import { rankAt, START_RATING } from './ranks';
 
-/** Everybody starts here. */
-export const START_RATING = 1000;
+export { START_RATING };
 
-/** How much one result can change. High at the start, so the first ranks come quickly. Never zero, so it never ends. */
-export function kFactor(rating: number): number {
-  if (rating < 1200) return 80;
-  if (rating < 1600) return 64;
-  if (rating < 2100) return 48;
-  return rating < 3000 ? 28 : 20;
-}
+/**
+ * How much one result can change. Very high at the start: the first ranks come on the first day. It falls quickly,
+ * and never to zero. With five hours a day, a new step comes every few days also at the top, and GOD after some seven months.
+ */
+export const kFactor = (rating: number) => Math.round(24 + 230 * Math.exp((START_RATING - Math.max(START_RATING, rating)) / 480));
 
 /** The chance to win against an opponent, from 0 to 1. The formula of Arpad Elo, as in chess. */
 export const winChance = (mine: number, theirs: number) => 1 / (1 + 10 ** ((theirs - mine) / 400));
@@ -28,6 +25,13 @@ export const gainFor = (rating: number, minutes: number, quality = 1) =>
 
 /** Small fixed gains: a quest, a pure Monk session, a beaten boss. */
 export const bonusFor = (rating: number, share: number) => Math.max(1, Math.round(kFactor(rating) * share));
+
+/** About so many lectures of this length lead from one rating to another. */
+export function lecturesTo(from: number, to: number, minutes: number): number {
+  let count = 0;
+  for (let rating = from; rating < to && count < 999; count++) rating += gainFor(rating, minutes, 0.95);
+  return count;
+}
 
 /** After a week without study, nothing more is lost. */
 const MOST_MISSED = 7;

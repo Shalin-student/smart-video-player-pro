@@ -9,7 +9,7 @@ import { emptyDay } from './xp';
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH = /^\d{4}-\d{2}$/;
 const QUESTS = new Set<string>(['lecture', 'lectures', 'minutes', 'notes', 'reviews', 'early', 'ghost', 'combo', 'monk']);
-const NEWS = new Set<string>(['welcome', 'gain', 'rank', 'quest', 'boss', 'record', 'medal', 'monk', 'shield', 'milestone', 'level', 'loss']);
+const NEWS = new Set<string>(['welcome', 'gain', 'rank', 'step', 'quest', 'boss', 'record', 'medal', 'monk', 'shield', 'milestone', 'level', 'loss']);
 const RECORDS: RecordKind[] = ['stretch', 'day', 'streak', 'playlist'];
 const KINDS: ItemKind[] = ['palette', 'party', 'frame', 'title'];
 
@@ -137,6 +137,7 @@ export function readGame(raw: unknown): GameState | undefined {
     spent: number(raw.spent),
     rating,
     best: Math.max(rating, whole(raw.best, 0, 1e6)),
+    ...(typeof raw.ladder === 'number' ? { ladder: whole(raw.ladder, 1, 100) } : {}),
     history: list(raw.history).flatMap((entry): [string, number][] =>
       Array.isArray(entry) && isDay(entry[0]) && typeof entry[1] === 'number' ? [[entry[0], whole(entry[1], 0, 1e6)]] : []
     ),

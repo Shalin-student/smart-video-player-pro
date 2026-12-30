@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { daysBetween, shiftDay } from '../../game/calendar';
-import { FIRST_STAR, rankAt, RANKS, STAR_STEP } from '../../game/ranks';
+import { placesBetween, rankAt } from '../../game/ranks';
 import { START_RATING } from '../../game/rating';
 import { parseLocalDateKey } from '../../lib/playlistAnalytics';
 
@@ -41,15 +41,6 @@ function useWidth(): [React.RefObject<HTMLDivElement | null>, number] {
   return [box, width];
 }
 
-/** Every step between two ranks that a graph can show: the titles, then the stars. */
-function bandsBetween(low: number, high: number): { from: number; to: number; color: string; name: string }[] {
-  const starts = RANKS.map((rank) => rank.from);
-  for (let at = FIRST_STAR; at < high; at += STAR_STEP) starts.push(at);
-  return starts
-    .map((from, i) => ({ from, to: starts[i + 1] ?? Infinity, color: rankAt(from).color, name: rankAt(from).name }))
-    .filter((band) => band.to > low && band.from < high);
-}
-
 /** The rating of every day, like on the coding sites: the line climbs through the colours of the ranks. */
 export const RatingGraph: React.FC<RatingGraphProps> = ({ history, today, rating }) => {
   const [range, setRange] = useState<number>(RANGES[0][0]);
@@ -80,7 +71,7 @@ export const RatingGraph: React.FC<RatingGraphProps> = ({ history, today, rating
   const inner = Math.max(1, width - PAD.left - PAD.right);
   const x = (key: string) => PAD.left + (daysBetween(first, key) / days) * inner;
   const y = (value: number) => PAD.top + (1 - (value - low) / (high - low)) * (HEIGHT - PAD.top - PAD.bottom);
-  const bands = bandsBetween(low, high);
+  const bands = placesBetween(low, high).map(({ from, to, rank, title }) => ({ from, to, color: rank.color, name: title }));
   const line = points.map(([key, value], i) => `${i === 0 ? 'M' : 'L'}${x(key).toFixed(1)} ${y(value).toFixed(1)}`).join('');
 
   const pick = (clientX: number, svg: SVGSVGElement) => {
@@ -103,7 +94,7 @@ export const RatingGraph: React.FC<RatingGraphProps> = ({ history, today, rating
         <p className="readout" aria-live="polite" data-testid="graph-readout">
           {current ? (
             <>
-              {dayName(current[0], true)}: <b className="num">{current[1]}</b> {rankAt(current[1]).name}
+              {dayName(current[0], true)}: <b className="num">{current[1]}</b> {rankAt(current[1]).full}
               {change !== 0 && ` (${change > 0 ? '+' : '−'}${Math.abs(change)})`}
             </>
           ) : (

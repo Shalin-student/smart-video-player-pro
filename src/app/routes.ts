@@ -9,6 +9,7 @@ export interface Route {
 const VIEWS: Record<string, AppView> = {
   home: 'home',
   library: 'home',
+  universe: 'universe',
   analytics: 'analytics',
   dashboard: 'analytics',
   planning: 'planning',

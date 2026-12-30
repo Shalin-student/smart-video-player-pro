@@ -1,6 +1,6 @@
 import { parseLocalDateKey } from '../lib/playlistAnalytics';
 import { formatDurationHuman } from '../utils/format';
-import { emblemOf, paint, star } from './art';
+import { star } from './art';
 import type { PaletteColors } from './items';
 import { rankAt } from './ranks';
 import type { HeatDay, Recap, RecapKind } from './wrapped';
@@ -12,6 +12,8 @@ export const POSTER_SIZE: Record<PosterFormat, { width: number; height: number; 
 };
 
 export interface PosterLook {
+  /** The picture of the rank. */
+  badge: CanvasImageSource | null;
   format: PosterFormat;
   /** Null: the picture says nothing about who it is. */
   name: string | null;
@@ -268,16 +270,15 @@ function brand(pen: Pen, x: number, y: number, when: string): void {
   pen.text(when, x + width + 104 + long / 2, y + 39, { size: 28, weight: 800, align: 'center' });
 }
 
-function rankBox(pen: Pen, recap: Recap, x: number, y: number, width: number, height: number): void {
+function rankBox(pen: Pen, recap: Recap, badge: PosterLook['badge'], x: number, y: number, width: number, height: number): void {
   const rank = rankAt(recap.rating);
   pen.box(x, y, width, height, rank.color);
-  const art = emblemOf(recap.rating);
-  const size = Math.min(width * 0.46, height * 0.86);
-  paint(pen.context, art, x + 14, y + (height - (size * art.height) / art.width) / 2, size);
-  const left = x + size + 26;
-  const most = width - size - 44;
+  const size = Math.min(width * 0.46, height * 0.94);
+  if (badge) pen.context.drawImage(badge, x + 12, y + (height - size) / 2, size, size);
+  const left = x + size + 24;
+  const most = width - size - 40;
   pen.text('My rank', left, y + height * 0.27, { size: 26, weight: 800 });
-  const last = pen.lines(rank.name, left, y + height * 0.27 + 44, most, 40, 2, { size: 38, font: HEAD, weight: 800 });
+  const last = pen.lines(rank.title, left, y + height * 0.27 + 44, most, 40, 2, { size: 38, font: HEAD, weight: 800 });
   pen.text(String(recap.rating), left, last + 68, { size: 62, font: NUM, weight: 800, most });
 }
 
@@ -363,7 +364,7 @@ function story(pen: Pen, recap: Recap, look: PosterLook, onGround: string): void
 
   let y = 528 + big + 44;
   const half = (width - 28) / 2;
-  rankBox(pen, recap, x, y, half, 256);
+  rankBox(pen, recap, look.badge, x, y, half, 256);
   typeBox(pen, recap, x + half + 28, y, half, 256, colors.lavender);
   y += 256 + 38;
 
@@ -395,7 +396,7 @@ function square(pen: Pen, recap: Recap, look: PosterLook, onGround: string): voi
   pen.text(formatDurationHuman(recap.minutes * 60), x + 28, 446, { size: 168, font: HEAD, weight: 800, most: left - 56 });
   pen.text('of real, honest study', x + 32, 492, { size: 33, weight: 700 });
   prize(pen, recap, colors, x + left - 86, 286, 34);
-  rankBox(pen, recap, x + left + 30, 262, width - left - 30, 272);
+  rankBox(pen, recap, look.badge, x + left + 30, 262, width - left - 30, 272);
 
   const third = (width - 48) / 3;
   factsOf(recap).forEach(([value, words], i) =>

@@ -166,6 +166,7 @@ interface VideoStageProps {
   shortcutsOff: boolean;
   reconnecting: boolean;
   start: MutableRefObject<StartRequest | null>;
+  startPage: MutableRefObject<{ videoId: string; page: number } | null>;
   controller: MutableRefObject<StageController | null>;
   actions: StageActions;
 }
@@ -214,7 +215,7 @@ function useDelayed(value: boolean, ms: number): boolean {
 }
 
 export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
-  const { playlist, video, settings, mini, theater, loopMode, range, timer, monk, game, actions, controller, start } = props;
+  const { playlist, video, settings, mini, theater, loopMode, range, timer, monk, game, actions, controller, start, startPage } = props;
   const stage = useRef<HTMLDivElement | null>(null);
   const picture = useRef<HTMLDivElement | null>(null);
   const glow = useRef<HTMLDivElement | null>(null);
@@ -592,15 +593,34 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     play();
   };
 
-  const { setSticky } = screen;
-  useEffect(() => setSticky(inNotebook), [inNotebook, setSticky]);
-  const openNotebook = () => {
+  const { setSticky, enter: enterScreen, exit: leaveScreen } = screen;
+  useEffect(() => setSticky(inNotebook && !mini), [inNotebook, mini, setSticky]);
+  // The Back button of a phone can open another page while the player fills the screen
+  const noted = useRef(inNotebook);
+  noted.current = inNotebook;
+  useEffect(() => {
+    if (mini) leaveScreen();
+    else if (noted.current) enterScreen();
+  }, [mini, enterScreen, leaveScreen]);
+  /** The page of the notebook that shows first. Null: where the student was. */
+  const [firstPage, setFirstPage] = useState<number | null>(null);
+  const openNotebook = (page: number | null = null) => {
+    setFirstPage(page);
     setMenu(null);
     chooseSidebar(null);
     setInNotebook(true);
     setPip((p) => ({ open: true, size: smallScreen ? 'minimized' : p.size === 'minimized' ? 'normal' : p.size }));
     screen.enter();
   };
+  // Somebody clicked on a page of this notebook, for example in the universe
+  useEffect(() => {
+    const wanted = startPage.current;
+    if (mini || !connected || !wanted) return;
+    startPage.current = null;
+    if (wanted.videoId === videoId) openNotebook(wanted.page);
+    // Only when the lecture opens
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mini, connected, videoId]);
   const backToVideo = useCallback(() => {
     setInNotebook(false);
     pipDrag.reset();
@@ -748,7 +768,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     { label: 'Stats for nerds', on: stats, onChange: setStats },
   ];
   const phoneActions: PhoneAction[] = [
-    { label: 'Notebook', icon: <BookOpen size={20} />, run: openNotebook },
+    { label: 'Notebook', icon: <BookOpen size={20} />, run: () => openNotebook() },
     { label: 'Write on video', icon: <Pencil size={20} />, run: writeOnVideo },
     { label: 'Quick note', icon: <BookmarkIcon size={20} />, run: openNote },
     { label: 'Save picture', icon: <ImageDown size={20} />, run: () => void takeSnapshot() },
@@ -1113,7 +1133,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onPrevious={actions.previous}
                 onNext={actions.next}
                 onCut={startCut}
-                onNotebook={openNotebook}
+                onNotebook={() => openNotebook()}
                 onCaptions={() => (isYouTube || track ? toggleCaptions() : setMenu('captions'))}
                 onSettings={() => setMenu('more')}
                 onFullscreen={screen.toggle}
@@ -1182,7 +1202,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onToggleMute={toggleMute}
                 onCycleSpeed={() => pickSpeed(QUICK_SPEEDS[(QUICK_SPEEDS.indexOf(settings.playbackRate) + 1) % QUICK_SPEEDS.length])}
                 onToggleCaptions={toggleCaptions}
-                onNotebook={openNotebook}
+                onNotebook={() => openNotebook()}
                 onWrite={writeOnVideo}
                 onQuickNote={openNote}
                 onCut={startCut}
@@ -1228,6 +1248,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   videoTitle={video.title}
                   playlistName={playlist.name}
                   savedPages={video.whiteboardPages}
+                  startAt={firstPage}
                   pipOpen={pip.open}
                   onShowPip={() => setPip({ open: true, size: 'normal' })}
                   onBackToVideo={backToVideo}

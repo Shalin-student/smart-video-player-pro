@@ -14,8 +14,8 @@ const SCREENS = {
   computer: { viewport: { width: 1536, height: 864 } },
   'very wide': { viewport: { width: 2560, height: 1080 } },
 };
-const VIEWS = ['home', 'player', 'analytics', 'planning', 'docs', 'rank'];
-const RANK_TABS = ['rank', 'store', 'friends', 'cards'];
+const VIEWS = ['home', 'universe', 'player', 'analytics', 'planning', 'docs', 'rank'];
+const RANK_TABS = ['rank', 'records', 'store', 'friends', 'cards'];
 
 /** Everything that sticks out of the screen, except in areas that scroll by themselves. */
 const outside = (page: Page) =>

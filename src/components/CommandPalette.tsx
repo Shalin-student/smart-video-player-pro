@@ -44,6 +44,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
       ['Add lectures', 'import upload folder youtube', p.onOpenImport],
       ['Repeat flashcards', 'cards review', p.onOpenCards],
       ['My playlists', 'home library', () => p.onNavigate('home')],
+      ['Knowledge Universe', 'star map sky constellation library stars', () => p.onNavigate('universe')],
       ['My progress', 'analytics dashboard heatmap storage backup', () => p.onNavigate('analytics')],
       ['Rank and quests', 'rating elo level badges milestones boss medals store friends share card monk', () => p.onNavigate('rank')],
       ['Study plan', 'planner schedule calendar', () => p.onNavigate('planning')],

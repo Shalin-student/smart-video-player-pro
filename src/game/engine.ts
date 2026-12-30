@@ -71,9 +71,11 @@ function rate(state: Playing, by: number, now: Date): Playing {
   const rating = state.game.rating + by;
   const past = history[history.length - 1]?.[0] === day ? history.slice(0, -1) : history;
   const next = patch(state, { rating, best: Math.max(best, rating), history: [...past, [day, rating] as [string, number]].slice(-MOST_HISTORY) });
-  const rank = rankAt(rating);
-  if (rating <= best || rank.name === rankAt(best).name) return next;
-  return tell(next, now, { kind: 'rank', title: rank.name, text: `${rank.next - rating} points to ${rank.nextName}` });
+  if (rating <= best) return next;
+  const [rank, old] = [rankAt(rating), rankAt(best)];
+  if (rank.title !== old.title) return tell(next, now, { kind: 'rank', title: rank.title, text: rank.about });
+  if (rank.step === old.step) return next;
+  return tell(next, now, { kind: 'step', title: rank.full, text: `${rank.nextStep - rating} points to ${rank.nextStepName}` });
 }
 
 /** All XP so far, and what is left to spend. */
@@ -82,31 +84,56 @@ export const balanceOf = (state: Playing) => xpOf(state) - state.game.spent;
 
 /* ---------- The first day ---------- */
 
-/** Starts the game. Everything that was studied before counts, so nobody begins at zero. */
-export function startGame(state: PlayerAppState, now: Date, me = newId()): Playing {
-  const today = toLocalDateKey(now);
-  let rating = START_RATING;
-  let xp = 0;
-  let xpToday = 0;
-  const history: [string, number][] = [];
-  const days = Object.keys(state.dailyStats)
+interface Past {
+  rating: number;
+  history: [string, number][];
+  /** Of all days before today, and of today. */
+  xp: number;
+  xpToday: number;
+  bestDay?: PersonalRecord;
+}
+
+/** What the study days until today are worth, also those from versions without a game. */
+function pastOf({ dailyStats }: PlayerAppState, today: string): Past {
+  const past: Past = { rating: START_RATING, history: [], xp: 0, xpToday: 0 };
+  const days = Object.keys(dailyStats)
     .filter((key) => key <= today)
     .sort();
-  let bestDay: PersonalRecord | undefined;
   for (const key of days) {
-    const { seconds, videosCompleted } = state.dailyStats[key];
+    const { seconds, videosCompleted } = dailyStats[key];
     const minutes = Math.min(LONGEST_DAY_SEC, seconds) / 60;
     // Lectures that were only ticked off give nothing
     const lectures = Math.min(videosCompleted, Math.floor(minutes / 4));
-    let gain = lectures === 0 && minutes >= 20 ? gainFor(rating, minutes, 0.5) : 0;
-    for (let i = 0; i < lectures; i++) gain += gainFor(rating + gain, minutes / lectures);
-    rating += gain;
-    if (gain > 0) history.push([key, rating]);
+    let gain = lectures === 0 && minutes >= 20 ? gainFor(past.rating, minutes, 0.5) : 0;
+    for (let i = 0; i < lectures; i++) gain += gainFor(past.rating + gain, minutes / lectures);
+    past.rating += gain;
+    if (gain > 0) past.history.push([key, past.rating]);
     const points = minutes * XP_PER_MINUTE + lectures * xpForLecture(lectures > 0 ? minutes / lectures : 0);
-    if (key === today) xpToday = points;
-    else xp += points;
-    if (key < today && seconds >= 1800 && seconds > (bestDay?.value ?? 0)) bestDay = { value: Math.round(seconds), day: key };
+    if (key === today) past.xpToday = points;
+    else past.xp += points;
+    if (key < today && seconds >= 1800 && seconds > (past.bestDay?.value ?? 0)) past.bestDay = { value: Math.round(seconds), day: key };
   }
+  return past;
+}
+
+/** The ladder of the Indian ranks. The first one had other steps and gave fewer points. */
+const LADDER = 2;
+
+/** Brings a game from the first ladder to the new one. What was studied so far is counted again, and nobody loses points. */
+function onNewLadder(state: Playing, now: Date): Playing {
+  if (state.game.ladder === LADDER) return state;
+  const { rating, history } = pastOf(state, state.game.day);
+  const isMore = rating > state.game.rating;
+  const best = Math.max(state.game.best, rating);
+  const next = patch(state, { ladder: LADDER, ...(isMore ? { rating, history: history.slice(-MOST_HISTORY), best } : {}) });
+  const rank = rankAt(next.game.rating);
+  return tell(next, now, { kind: 'rank', title: rank.title, text: `The ranks are new. All your study so far counts, so you are ${rank.title} now.` });
+}
+
+/** Starts the game. Everything that was studied before counts, so nobody begins at zero. */
+export function startGame(state: PlayerAppState, now: Date, me = newId()): Playing {
+  const today = toLocalDateKey(now);
+  const { rating, history, xp, xpToday, bestDay } = pastOf(state, today);
   const streak = bestStreak(state.dailyStats);
 
   const library = {
@@ -128,6 +155,7 @@ export function startGame(state: PlayerAppState, now: Date, me = newId()): Playi
     spent: 0,
     rating,
     best: rating,
+    ladder: LADDER,
     history,
     shields: 1,
     frozen: [],
@@ -159,10 +187,10 @@ export function startGame(state: PlayerAppState, now: Date, me = newId()): Playi
     milestones: Object.fromEntries(milestonesOf(next).map((milestone) => [milestone.id, milestone.tier])),
     levels: levelsOf(next),
   });
-  if (days.length === 0) return next;
+  if (Object.keys(state.dailyStats).length === 0) return next;
   return tell(next, now, {
     kind: 'welcome',
-    title: `You start as ${rankAt(rating).name}`,
+    title: `You start as ${rankAt(rating).title}`,
     text: `Your study so far counts: rating ${rating} and ${Math.round(xp + xpToday).toLocaleString('en-IN')} XP.`,
   });
 }
@@ -173,11 +201,12 @@ export function startGame(state: PlayerAppState, now: Date, me = newId()): Playi
 export function openDay(state: PlayerAppState, now: Date): Playing {
   const today = toLocalDateKey(now);
   if (!state.game) return startGame(state, now);
-  const { game } = state;
+  const known = onNewLadder(state as Playing, now);
+  const { game } = known;
   // A clock that was set back changes nothing
-  if (today <= game.day) return state as Playing;
+  if (today <= game.day) return known;
 
-  let next = patch(closeRecords(state as Playing), { day: today, xp: Math.round(game.xp + (state.dailyStats[game.day]?.honest?.xp ?? 0)) });
+  let next = patch(closeRecords(known), { day: today, xp: Math.round(game.xp + (state.dailyStats[game.day]?.honest?.xp ?? 0)) });
   const saved = daysToFreeze(state.dailyStats, game.shields, game.frozen, today);
   const { current: streak } = calculateStreaks(state.dailyStats, STREAK_MIN_SECONDS, now, [...game.frozen, ...saved]);
   if (saved.length > 0 && streak >= 2) {

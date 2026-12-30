@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { bossArt, emblemOf, medalArt } from '../game/art';
+import { bossArt, medalArt } from '../game/art';
 import { shiftDay } from '../game/calendar';
 import { Playing, startGame } from '../game/engine';
 import { medalOf } from '../game/medals';
-import { RANKS } from '../game/ranks';
+import { START_RATING } from '../game/rating';
 import { archetypeOf, recapOf } from '../game/wrapped';
 import { emptyDay } from '../game/xp';
 import { createDefaultState } from '../lib/storage';
@@ -102,7 +102,7 @@ describe('the numbers of a card', () => {
     expect(year.minutes).toBe(395);
     // It begins with the first month of study
     expect(year.heat[0].day).toBe('2026-11-01');
-    expect(year.change).toBe(state.game.rating - 1000);
+    expect(year.change).toBe(state.game.rating - START_RATING);
   });
 
   it('are those of one playlist', () => {
@@ -140,9 +140,6 @@ describe('who learns like this', () => {
 describe('drawings', () => {
   it('never leave their frame and have no broken numbers', () => {
     const all = [
-      ...RANKS.map((rank) => emblemOf(rank.from)),
-      emblemOf(3250),
-      emblemOf(90_000),
       ...Array.from({ length: 60 }, (_, i) => bossArt(shiftDay('2026-12-28', 7 * i), (['fine', 'hurt', 'beaten'] as const)[i % 3])),
       ...Array.from({ length: 12 }, (_, i) => medalArt(medalOf(`2027-${String(i + 1).padStart(2, '0')}`, i % 6))),
     ];

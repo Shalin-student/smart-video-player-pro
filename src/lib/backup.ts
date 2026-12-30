@@ -80,6 +80,13 @@ type FieldPolicy = 'include' | 'exclude' | 'transform';
 // Compiler-enforced allow-list policies: adding any field to types/player.ts fails type-check until classified.
 const isYouTubeListId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{10,80}$/.test(value);
 
+/** What the playlist remembers of the universe: only a star that it has. */
+function lastLookOf(raw: { lastSeenStarId?: unknown; lastSeenDone?: unknown }, videos: readonly { id: string }[]) {
+  const { lastSeenStarId, lastSeenDone } = raw;
+  if (!videos.some((video) => video.id === lastSeenStarId) || !Number.isInteger(lastSeenDone) || Number(lastSeenDone) < 0) return {};
+  return { lastSeenStarId: lastSeenStarId as string, lastSeenDone: lastSeenDone as number };
+}
+
 export const PLAYLIST_FIELD_POLICY = {
   id: 'include',
   name: 'include',
@@ -90,6 +97,8 @@ export const PLAYLIST_FIELD_POLICY = {
   createdAt: 'include',
   lastWatchedAt: 'include',
   lastVideoId: 'include',
+  lastSeenStarId: 'include',
+  lastSeenDone: 'include',
   hasPersistentFolder: 'exclude',
   skipIntroSeconds: 'transform',
   skipOutroSeconds: 'transform',
@@ -700,6 +709,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
     if (typeof pl.lastVideoId === 'string' && pl.lastVideoId.length > 0) {
       outPl.lastVideoId = pl.lastVideoId;
     }
+    Object.assign(outPl, lastLookOf(pl, pl.videos));
     if (typeof pl.skipIntroSeconds === 'number' && Number.isFinite(pl.skipIntroSeconds) && pl.skipIntroSeconds >= 0) {
       outPl.skipIntroSeconds = pl.skipIntroSeconds;
     }
@@ -1503,6 +1513,7 @@ function validateAndRepairData(
       outPl.lastWatchedAt = plObj.lastWatchedAt;
     }
     if (lastVideoId) outPl.lastVideoId = lastVideoId;
+    Object.assign(outPl, lastLookOf(plObj, videos));
     if (typeof plObj.skipIntroSeconds === 'number' && Number.isFinite(plObj.skipIntroSeconds) && plObj.skipIntroSeconds >= 0) {
       outPl.skipIntroSeconds = plObj.skipIntroSeconds;
     }

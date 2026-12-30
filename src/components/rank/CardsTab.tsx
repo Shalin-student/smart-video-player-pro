@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download, EyeOff, Image as ImageIcon, Share2, User } from 'lucide-react';
 import type { Tone } from '../../app/toasts';
+import { loadBadge } from '../../game/badges';
 import type { Playing } from '../../game/engine';
 import { itemOf } from '../../game/items';
 import { drawPoster, loadLetters, POSTER_COLORS, POSTER_SIZE, PosterFormat, toPng } from '../../game/poster';
+import { rankAt } from '../../game/ranks';
 import { RecapKind, recapOf } from '../../game/wrapped';
 import { downloadUrl, fileNamePart } from '../../player/capture';
 import '../../styles/wrapped.css';
@@ -53,14 +55,23 @@ export const CardsTab: React.FC<{ state: Playing; onNotify: (text: string, tone?
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const [isReady, setReady] = useState(false);
   useEffect(() => void loadLetters().then(() => setReady(true)), []);
+  const [badge, setBadge] = useState<HTMLImageElement | null>(null);
+  const rankId = recap && rankAt(recap.rating).id;
+  useEffect(() => {
+    let isWanted = true;
+    if (rankId) void loadBadge(rankId).then((picture) => isWanted && setBadge(picture));
+    return () => {
+      isWanted = false;
+    };
+  }, [rankId]);
 
   const colors = itemOf(game.wears.palette)?.colors ?? POSTER_COLORS;
   const title = itemOf(game.wears.title)?.name;
   const name = profile.displayName;
   useEffect(() => {
     if (!isReady || !recap || !canvas.current) return;
-    drawPoster(canvas.current, recap, { format, name: showsName ? name : null, title, photo, colors, isPrivate });
-  }, [isReady, recap, format, showsName, name, title, photo, colors, isPrivate]);
+    drawPoster(canvas.current, recap, { badge, format, name: showsName ? name : null, title, photo, colors, isPrivate });
+  }, [isReady, recap, badge, format, showsName, name, title, photo, colors, isPrivate]);
 
   const fileName = `Study card ${fileNamePart(kind === 'playlist' && !isPrivate ? (chosen?.name ?? kind) : kind)} ${game.day}.png`;
   const makeFile = async () => {

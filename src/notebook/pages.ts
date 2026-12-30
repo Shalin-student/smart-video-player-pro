@@ -223,6 +223,9 @@ export function openDraft(videoId: string, savedPages: WhiteboardPage[] = []): D
   return draft;
 }
 
+/** The pages as they are now, also when they are not saved. Null when this notebook was not open yet. */
+export const writtenPages = (videoId: string): WhiteboardPage[] | null => drafts.get(videoId)?.store.get().pages ?? null;
+
 export function markSaved(videoId: string): void {
   const draft = drafts.get(videoId);
   if (draft) draft.saved = contentOf(draft.store.get().pages);

@@ -62,10 +62,20 @@ export const SHORTCUTS: { title: string; items: Shortcut[] }[] = [
     title: 'Everywhere',
     items: [
       { keys: ['Ctrl', 'K'], does: 'Search lectures, notes and commands' },
-      { keys: ['Alt', '1 … 6'], does: 'Player, Home, Progress, Planner, Guide, Rank' },
+      { keys: ['Alt', '1 … 7'], does: 'Player, Home, Progress, Planner, Guide, Rank, Universe' },
       { keys: ['?'], does: 'This page', press: ['?'] },
       { keys: ['Space'], does: 'Flashcards: show the answer' },
       { keys: ['1', '…', '4'], does: 'Flashcards: how well you knew it' },
+    ],
+  },
+  {
+    title: 'Universe',
+    items: [
+      { keys: ['← ↑ ↓ →'], does: 'Fly around' },
+      { keys: ['+', '−'], does: 'Nearer or farther. The mouse wheel does it too' },
+      { keys: ['F'], does: 'To the open playlist' },
+      { keys: ['0'], does: 'The whole sky' },
+      { keys: ['/'], does: 'Search a lecture or a playlist' },
     ],
   },
 ];

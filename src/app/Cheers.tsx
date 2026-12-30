@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CheckCircle2, Crown, Flame, Hand, Medal, ScrollText, Shield, Sparkles, Star, Swords, Timer, Trophy, X } from 'lucide-react';
+import { CheckCircle2, ChevronsUp, Crown, Flame, Hand, Medal, ScrollText, Shield, Sparkles, Star, Swords, Timer, Trophy, X } from 'lucide-react';
+import { Badge, Steps } from '../components/rank/Badge';
+import { ERAS, rankAt, RANKS } from '../game/ranks';
 import type { News, NewsKind } from '../game/types';
 import '../styles/cheers.css';
 import { useTopLayer } from './BreakMessage';
@@ -13,19 +15,23 @@ interface CheersProps {
   isQuiet: boolean;
   onRead: (until: number) => void;
   /** Without it there is no button: the page is open already. */
-  onOpenRank?: () => void;
+  onOpenRank?: (isNewRank: boolean) => void;
 }
 
 /** The most important one is the headline. */
-const ORDER: NewsKind[] = ['rank', 'medal', 'boss', 'record', 'monk', 'shield', 'welcome', 'gain', 'quest', 'milestone', 'level', 'loss'];
+const ORDER: NewsKind[] = ['rank', 'medal', 'boss', 'record', 'step', 'monk', 'shield', 'welcome', 'gain', 'quest', 'milestone', 'level', 'loss'];
 const BIG = new Set<NewsKind>(['rank', 'medal', 'boss', 'record']);
+/** Small news about the rank show its badge instead of a sign. */
+const WITH_BADGE = new Set<NewsKind>(['step', 'welcome']);
 const SHOWN_MS = 7000;
+const RANK_MS = 11_000;
 const WAIT_MS = 500;
 const READ_MS = 1500;
 const MOST_LINES = 4;
 
 const ICONS: Record<NewsKind, React.ReactNode> = {
   rank: <Crown size={26} />,
+  step: <ChevronsUp size={26} />,
   medal: <Medal size={26} />,
   boss: <Swords size={26} />,
   record: <Trophy size={26} />,
@@ -40,6 +46,7 @@ const ICONS: Record<NewsKind, React.ReactNode> = {
 };
 const HEADLINES: Partial<Record<NewsKind, string>> = {
   rank: 'New rank',
+  step: 'One step higher',
   record: 'New record',
   medal: 'New medal',
   gain: 'Lecture finished',
@@ -110,12 +117,19 @@ const Card: React.FC<CardProps> = ({ news, rating, isQuiet, isHidden, onClose, o
   }, [isQuiet, since]);
   useEffect(() => {
     if (isHeld || isHidden) return;
-    const timer = window.setTimeout(() => close.current(true), SHOWN_MS);
+    const timer = window.setTimeout(() => close.current(true), news.some(({ kind }) => kind === 'rank') ? RANK_MS : SHOWN_MS);
     return () => window.clearTimeout(timer);
-  }, [isHeld, isHidden]);
+  }, [isHeld, isHidden, news]);
 
-  const sorted = [...news].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  // Of two new ranks at once, the last one is the news
+  const latest = news.filter(({ kind }) => kind === 'rank' || kind === 'step').pop();
+  const sorted = news
+    .filter((item) => (item.kind !== 'rank' && item.kind !== 'step') || item === latest)
+    .sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
   const [head, ...rest] = sorted;
+  const rank = rankAt(rating);
+  const isNewRank = head.kind === 'rank' || head.kind === 'step';
+  const isNewEra = RANKS.find(({ era }) => era === rank.era)?.id === rank.id;
   const gained = news.reduce((sum, item) => sum + (item.rating ?? 0), 0);
   const xp = news.reduce((sum, item) => sum + (item.xp ?? 0), 0);
   const ratingNow = useNumber(Math.abs(gained));
@@ -129,12 +143,30 @@ const Card: React.FC<CardProps> = ({ news, rating, isQuiet, isHidden, onClose, o
       onPointerLeave={() => setHeld(false)}
     >
       {BIG.has(head.kind) && <Confetti burst={head.id} />}
-      <div className="cheers-head">
-        <span className={`cheers-icon is-${head.kind}`}>{ICONS[head.kind]}</span>
+      <div className={`cheers-head ${head.kind === 'rank' ? 'is-rank' : ''}`} style={{ '--rank': rank.color } as React.CSSProperties}>
+        {head.kind === 'rank' ? (
+          <span className="cheers-badge">
+            <Badge rank={rank} />
+          </span>
+        ) : (
+          <span className={`cheers-icon is-${head.kind}`}>{WITH_BADGE.has(head.kind) ? <Badge rank={rank} /> : ICONS[head.kind]}</span>
+        )}
         <div>
           {HEADLINES[head.kind] && <small>{HEADLINES[head.kind]}</small>}
-          <strong>{head.title}</strong>
+          <strong>
+            {head.title} {head.kind === 'step' && <Steps step={rank.step} />}
+          </strong>
+          {head.kind === 'rank' && (
+            <b className="cheers-hindi" lang="hi">
+              {rank.hindi}
+            </b>
+          )}
           {head.text && <p>{head.text}</p>}
+          {head.kind === 'rank' && isNewEra && (
+            <p className="cheers-era">
+              {ERAS[rank.era].sign} A new era begins: <b>{ERAS[rank.era].name}</b>. {ERAS[rank.era].motto}
+            </p>
+          )}
         </div>
         <button type="button" className="btn is-icon is-small" onClick={() => onClose(true)} aria-label="Close">
           <X size={17} />
@@ -175,10 +207,10 @@ const Card: React.FC<CardProps> = ({ news, rating, isQuiet, isHidden, onClose, o
           className="btn is-small is-ink"
           onClick={() => {
             onClose(true);
-            onOpenRank();
+            onOpenRank(isNewRank);
           }}
         >
-          <Trophy size={15} /> My rank
+          <Trophy size={15} /> {isNewRank ? 'See my place on the way' : 'My rank'}
         </button>
       )}
     </div>

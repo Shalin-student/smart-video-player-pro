@@ -66,6 +66,8 @@ interface NotebookProps {
   videoTitle: string;
   playlistName: string;
   savedPages?: WhiteboardPage[];
+  /** The page that shows first. Null: where the student was. */
+  startAt?: number | null;
   /** The small video over the pages. */
   pipOpen: boolean;
   onShowPip: () => void;
@@ -102,6 +104,7 @@ const Notebook: React.FC<NotebookProps> = ({
   videoTitle,
   playlistName,
   savedPages,
+  startAt = null,
   pipOpen,
   onShowPip,
   onBackToVideo,
@@ -111,7 +114,11 @@ const Notebook: React.FC<NotebookProps> = ({
   onSave,
   onNotify,
 }) => {
-  const [draft] = useState(() => openDraft(videoId, savedPages));
+  const [draft] = useState(() => {
+    const opened = openDraft(videoId, savedPages);
+    if (startAt !== null) opened.top = startAt;
+    return opened;
+  });
   const { store } = draft;
   /** Pictures that came from the video while the notebook was closed. */
   const [arrived] = useState(() => draft.fresh);

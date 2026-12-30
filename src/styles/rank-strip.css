@@ -15,14 +15,13 @@
   align-self: stretch;
   display: grid;
   place-items: center;
-  padding: 8px 14px;
+  padding: 5px 12px;
   border-right: var(--bw) solid var(--line);
   border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px);
   background: var(--rank);
 }
-.rank-strip-art svg {
-  width: 72px;
-  height: auto;
+.rank-strip-art .badge {
+  width: 74px;
 }
 .rank-strip-way {
   display: grid;
@@ -35,6 +34,13 @@
 }
 .rank-strip-way .num {
   font-weight: 800;
+}
+.rank-strip-way .rank-steps {
+  margin: 0 5px;
+}
+.rank-strip-way .rank-steps i {
+  width: 9px;
+  height: 9px;
 }
 .rank-strip-way .meter > span {
   background: var(--rank);
@@ -64,7 +70,7 @@
     padding: 8px;
     grid-row: 1 / span 2;
   }
-  .rank-strip-art svg {
+  .rank-strip-art .badge {
     width: 62px;
   }
   .rank-strip-chips {

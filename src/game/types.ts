@@ -68,7 +68,8 @@ export interface Friend {
   week: string;
 }
 
-export type NewsKind = 'welcome' | 'gain' | 'rank' | 'quest' | 'boss' | 'record' | 'medal' | 'monk' | 'shield' | 'milestone' | 'level' | 'loss';
+export type NewsKind =
+  'welcome' | 'gain' | 'rank' | 'step' | 'quest' | 'boss' | 'record' | 'medal' | 'monk' | 'shield' | 'milestone' | 'level' | 'loss';
 /** Something good that happened. It waits until no video plays. */
 export interface News {
   id: number;
@@ -87,6 +88,8 @@ export interface GameState {
   rating: number;
   /** The highest rating ever. A rank that was reached once is never lost. */
   best: number;
+  /** Which ladder the rating belongs to. Games from before the Indian ranks do not have it. */
+  ladder?: number;
   /** The rating at the end of each day on which it changed. */
   history: [day: string, rating: number][];
   /** Shields in the bag, and the days that a shield has saved. */

@@ -75,8 +75,28 @@
   color: #ffffff;
 }
 .rank-name h2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
   font: 800 clamp(27px, 4.4vw, 58px) / 0.98 var(--font-head);
   letter-spacing: -0.03em;
+}
+.rank-name h2 .rank-steps {
+  gap: 8px;
+}
+.rank-name h2 .rank-steps i {
+  width: 15px;
+  height: 15px;
+  border-width: 2.5px;
+}
+.rank-hindi {
+  font-size: 15px;
+  font-weight: 600;
+}
+.rank-hindi b {
+  margin-right: 5px;
+  font-size: 19px;
 }
 .rank-name p {
   font-size: 14px;
@@ -96,6 +116,23 @@
   background: #0a0a0a;
   transition: width 0.6s ease;
 }
+/* The three steps of a rank */
+.rank-main .meter.is-steps {
+  position: relative;
+}
+.meter.is-steps::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent calc(33.33% - 1px),
+    #8b8b8b 0 calc(33.33% + 1px),
+    transparent 0 calc(66.66% - 1px),
+    #8b8b8b 0 calc(66.66% + 1px),
+    transparent 0
+  );
+}
 .rank-rating {
   display: grid;
   justify-items: end;
@@ -109,6 +146,26 @@
 }
 .rank-rating small {
   font-weight: 700;
+}
+/* What comes next, still without colours */
+.rank-coming {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 9px;
+  text-align: left;
+}
+.rank-coming .badge {
+  width: 54px;
+}
+.rank-era {
+  padding: 9px clamp(14px, 2vw, 26px);
+  border-top: var(--bw) solid var(--line);
+  font-size: 13px;
+  font-weight: 600;
+}
+.rank-era b {
+  margin: 0 4px;
 }
 .rank-facts {
   display: grid;
@@ -139,7 +196,7 @@
     grid-template-columns: auto minmax(0, 1fr);
   }
   .rank-emblem {
-    width: 104px;
+    width: 128px;
   }
   .rank-name {
     display: contents;
@@ -154,7 +211,16 @@
     font-size: clamp(25px, 8vw, 40px);
   }
   .rank-emblem {
-    grid-row: 2 / span 2;
+    grid-row: 2 / span 3;
+  }
+  .rank-hindi {
+    order: 1;
+  }
+  .rank-hindi b {
+    display: block;
+  }
+  .rank-coming {
+    display: none;
   }
   .rank-rating {
     order: 2;
@@ -818,43 +884,6 @@
   stroke: var(--ink);
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
-}
-
-.ladder {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.ladder li {
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 36px;
-  padding: 2px 10px;
-  border: var(--bw-thin) solid transparent;
-  border-radius: var(--radius-sm);
-  color: var(--muted);
-  font-size: 13px;
-}
-.ladder svg {
-  width: 34px;
-  height: auto;
-  justify-self: center;
-}
-.ladder li:first-child svg {
-  width: 22px;
-}
-.ladder .is-reached {
-  color: var(--ink);
-}
-.ladder .is-now {
-  border-color: var(--line);
-  background: var(--rank, var(--yellow));
-  color: #0a0a0a;
-  box-shadow: var(--shadow-sm);
 }
 
 .records {

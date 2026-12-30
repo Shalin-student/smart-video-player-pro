@@ -1,5 +1,5 @@
 import React from 'react';
-import { BookOpen, Database, FolderOpen, Gauge, GraduationCap, Keyboard, MonitorSmartphone, Pencil, Smartphone, Trophy } from 'lucide-react';
+import { BookOpen, Database, FolderOpen, Gauge, GraduationCap, Keyboard, MonitorSmartphone, Orbit, Pencil, Smartphone, Trophy } from 'lucide-react';
 import { SHORTCUTS } from '../player/shortcutList';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
 import '../styles/guide.css';
@@ -78,12 +78,29 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
       <>
         Every lecture that you <b>really watch</b> raises your rating. From 80% on it counts. Jumping to the end or only ticking it off gives nothing.
       </>,
+      <>
+        21 ranks wait for you, from <b>Jigyasu</b> to <b>GOD</b>, and each one has three steps. They stand along one road through seven lands. A new
+        rank fills its place with colours.
+      </>,
       'Three quests every day, one boss every week. All quests open a surprise box, and a beaten boss gives a shield that saves your streak on a day off.',
       <>
         <b>Monk Mode:</b> no messages, no lists, only the lecture. A session without leaving gives double points.
       </>,
       'After 50 minutes in a row, all points count more: 1.5×, then 2×, then 3×.',
       'Spend your XP in the store. Send friends your code of the week, and compare. Your card of the week is a picture for your status.',
+    ],
+  },
+  {
+    title: 'Universe',
+    icon: <Orbit size={20} />,
+    points: [
+      <>
+        Press <b>Universe</b> on the home page. Every playlist is a constellation, and every lecture is a star with its number. Finished ones shine.
+      </>,
+      <>
+        <b>Taara</b> sits on the star where you go on. After you finish lectures, she runs over the new stars the next time you look.
+      </>,
+      'The small moons are your notes, pictures and notebook pages. Click a star to open the lecture, or a moon to jump to that moment.',
     ],
   },
   {

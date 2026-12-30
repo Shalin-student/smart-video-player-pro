@@ -36,6 +36,7 @@ const VideoStage = lazy(() => import('./player/VideoStage').then((m) => ({ defau
 const ProgressView = lazy(() => import('./components/progress/ProgressView').then((m) => ({ default: m.ProgressView })));
 const BackupRestorePanel = lazy(() => import('./components/BackupRestorePanel').then((m) => ({ default: m.BackupRestorePanel })));
 const RankView = lazy(() => import('./components/rank/RankView').then((m) => ({ default: m.RankView })));
+const UniverseView = lazy(() => import('./universe/UniverseView').then((m) => ({ default: m.UniverseView })));
 const PlanningView = lazy(() => import('./components/PlanningView').then((m) => ({ default: m.PlanningView })));
 const Guide = lazy(() => import('./components/Guide').then((m) => ({ default: m.Guide })));
 const ImportModal = lazy(() => import('./components/ImportModal').then((m) => ({ default: m.ImportModal })));
@@ -50,7 +51,25 @@ const ReconnectDialog = lazy(() => import('./components/ReconnectDialog').then((
 
 const NO_RANGE: LoopRange = { a: null, b: null };
 const LOOP_ORDER: LoopMode[] = ['off', 'single', 'playlist'];
-const VIEW_KEYS: Record<string, AppView> = { '1': 'player', '2': 'home', '3': 'analytics', '4': 'planning', '5': 'docs', '6': 'rank' };
+const VIEW_KEYS: Record<string, AppView> = {
+  '1': 'player',
+  '2': 'home',
+  '3': 'analytics',
+  '4': 'planning',
+  '5': 'docs',
+  '6': 'rank',
+  '7': 'universe',
+};
+/** What a lecture does when it is opened. */
+interface OpenHow {
+  /** The second where it starts. Without it, it goes on where the student stopped. */
+  at?: number | null;
+  play?: boolean;
+  /** Only change the lecture, for example in the mini player. */
+  stay?: boolean;
+  /** Open this page of its notebook. */
+  page?: number;
+}
 const isDemo = (playlist: { id: string }) => playlist.id.startsWith('pl-stress-');
 
 export function App() {
@@ -69,6 +88,10 @@ export function App() {
 
   const player = useRef<StageController | null>(null);
   const start = useRef<StartRequest | null>(null);
+  /** A page of a notebook that should open together with its lecture. */
+  const startPage = useRef<{ videoId: string; page: number } | null>(null);
+  /** The rank page opens at the student's place on the way: he just got a new rank. */
+  const atMyPlace = useRef(false);
   const [remote] = useState(() => ({
     play: () => player.current?.play(),
     pause: () => player.current?.pause(),
@@ -120,6 +143,7 @@ export function App() {
     (next: AppView) => {
       const { activePlaylistId, activeVideoId } = latest.current;
       setView(next);
+      if (next !== 'rank') atMyPlace.current = false;
       // A new entry in the history, so that Back on a phone goes to the last screen
       if (viewRef.current !== next) window.history.pushState(null, '', hashFor(next, activePlaylistId, activeVideoId));
     },
@@ -226,11 +250,12 @@ export function App() {
   /* ---------- Lectures ---------- */
 
   const open = useCallback(
-    (playlistId: string, videoId: string, { at = null, play = false, stay = false }: { at?: number | null; play?: boolean; stay?: boolean } = {}) => {
+    (playlistId: string, videoId: string, { at = null, play = false, stay = false, page }: OpenHow = {}) => {
       const { activePlaylistId, activeVideoId } = latest.current;
       const isOpen = activePlaylistId === playlistId && activeVideoId === videoId;
       if (isOpen && player.current) player.current.begin(at, play);
       else start.current = { videoId, at, play };
+      startPage.current = page === undefined ? null : { videoId, page };
       if (!isOpen) {
         setRange(NO_RANGE);
         remote.saveProgress();
@@ -579,6 +604,7 @@ export function App() {
               shortcutsOff={windowOpen}
               reconnecting={files.reconnecting}
               start={start}
+              startPage={startPage}
               controller={player}
               actions={actions}
             />
@@ -694,6 +720,7 @@ export function App() {
               state={state}
               update={update}
               monk={monk}
+              isAtMyPlace={atMyPlace.current}
               onStudy={(minutes) => {
                 if (minutes) monk.start(minutes);
                 if (playlist && video) open(playlist.id, video.id, { play: true });
@@ -702,6 +729,20 @@ export function App() {
               onOpenVideo={(playlistId, videoId) => open(playlistId, videoId, { play: true })}
               onNotify={notify}
               onGoHome={goHome}
+              onOpenQuickMenu={openMenu}
+            />
+          </main>
+        )}
+
+        {view === 'universe' && (
+          <main>
+            <UniverseView
+              state={state}
+              isCovered={windowOpen}
+              onOpen={open}
+              onNavigate={go}
+              onTravelled={(playlistId, look) => update((s) => patchPlaylist(s, playlistId, look))}
+              onOpenImport={() => setImportTarget('new')}
               onOpenQuickMenu={openMenu}
             />
           </main>
@@ -849,7 +890,14 @@ export function App() {
         rating={state.game?.rating ?? 0}
         isQuiet={playing || windowOpen || !isHydrated || (playerView && !resting)}
         onRead={(until) => update((s) => readNews(s, until))}
-        onOpenRank={view === 'rank' ? undefined : () => go('rank')}
+        onOpenRank={
+          view === 'rank'
+            ? undefined
+            : (isNewRank) => {
+                atMyPlace.current = isNewRank;
+                go('rank');
+              }
+        }
       />
       <ToastStack store={toasts}>
         {removal.item && <UndoBar item={removal.item} more={removal.more} onUndo={() => removal.undo(removal.item!)} onTimeOver={removal.timeOver} />}

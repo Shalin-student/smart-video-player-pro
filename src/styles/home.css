@@ -379,7 +379,7 @@
 }
 @media (max-width: 720px) {
   .home-head {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:
       'title me'
       'clock clock'
@@ -441,6 +441,9 @@
   }
   .home-tools .segment {
     flex: 1;
+  }
+  .home-tools .home-look {
+    flex: none;
   }
 }
 @media (max-width: 360px) {

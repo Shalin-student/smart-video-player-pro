@@ -15,7 +15,7 @@ export interface WhiteboardPage {
   updatedAt: string;
 }
 
-export type AppView = 'home' | 'player' | 'analytics' | 'planning' | 'rank' | 'docs';
+export type AppView = 'home' | 'universe' | 'player' | 'analytics' | 'planning' | 'rank' | 'docs';
 
 export type VideoSourceType = 'demo' | 'local' | 'url' | 'youtube';
 
@@ -118,6 +118,9 @@ export interface Playlist {
   createdAt: string;
   lastWatchedAt?: string;
   lastVideoId?: string;
+  /** Where Taara sat in the universe at the last look, and how many lectures were finished then. */
+  lastSeenStarId?: string;
+  lastSeenDone?: number;
   hasPersistentFolder?: boolean;
   skipIntroSeconds?: number;
   skipOutroSeconds?: number;

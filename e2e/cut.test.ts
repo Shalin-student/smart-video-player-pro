@@ -403,7 +403,9 @@ it('asks once for the picture of a YouTube lecture, or takes its title picture',
   await expect.poll(() => pills(page).count()).toBeGreaterThan(1);
   await page.getByTestId('tool-cut').click();
   await page.locator('.cut-frame').waitFor();
-  expect(await page.locator('.cut-frame').evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThan(1000);
+  // As sharp as the screen can show it: a small screen gives a smaller picture
+  const [wide, room] = await page.locator('.cut-frame').evaluate((canvas: HTMLCanvasElement) => [canvas.width, window.innerWidth * devicePixelRatio]);
+  expect(wide).toBeGreaterThan(room * 0.6);
   await pull(page, [0.02, 0.03, 0.6, 0.6]);
   await capture(page);
   await cut(page).waitFor({ state: 'detached' });

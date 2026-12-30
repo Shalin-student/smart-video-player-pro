@@ -52,12 +52,8 @@
   display: grid;
   min-width: 0;
 }
-.board svg {
-  width: 46px;
-  height: auto;
-}
-.board .btn svg {
-  width: 16px;
+.board .badge {
+  width: 50px;
 }
 .board .is-me {
   background: var(--hover);
@@ -93,8 +89,8 @@
     gap: 8px;
     padding: 8px;
   }
-  .board svg {
-    width: 34px;
+  .board .badge {
+    width: 36px;
   }
 }
 

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { ClipboardPaste, Copy, Share2, Swords, UserPlus, Users, X } from 'lucide-react';
 import type { Tone } from '../../app/toasts';
 import type { UpdateLibrary } from '../../app/useLibrary';
-import { emblemOf } from '../../game/art';
 import { mondayOf } from '../../game/calendar';
 import type { Playing } from '../../game/engine';
 import { CodeProblem, myself, readCode, withFriend, withoutFriend, writeCode } from '../../game/friends';
@@ -11,7 +10,7 @@ import type { Friend } from '../../game/types';
 import '../../styles/friends.css';
 import { formatDurationHuman } from '../../utils/format';
 import { count } from '../dates';
-import { Art } from './Art';
+import { Badge } from './Badge';
 import { useNow } from './useNow';
 
 const PROBLEMS: Record<CodeProblem, string> = {
@@ -35,7 +34,7 @@ export const FriendsTab: React.FC<{ state: Playing; update: UpdateLibrary; onNot
   const [rivalId, setRivalId] = useState<string | null>(null);
   const week = mondayOf(state.game.day);
   const code = writeCode(me);
-  const message = `This week I studied ${formatDurationHuman(me.minutes * 60)}. I am ${rankAt(me.rating).name} (${me.rating}). Beat me! Paste this code in Smart Video Player Pro, under Rank and quests, Friends:\n${code}`;
+  const message = `This week I studied ${formatDurationHuman(me.minutes * 60)}. I am ${rankAt(me.rating).title} (${me.rating}). Beat me! Paste this code in Smart Video Player Pro, under Rank and quests, Friends:\n${code}`;
 
   const add = (from: string) => {
     const read = readCode(from);
@@ -158,11 +157,11 @@ export const FriendsTab: React.FC<{ state: Playing; update: UpdateLibrary; onNot
             return (
               <li key={friend.id} className={`${isMe ? 'is-me' : ''} is-place-${i + 1}`} data-testid="board-row">
                 <span className="board-place num">{i + 1}</span>
-                <Art drawing={emblemOf(friend.rating)} />
+                <Badge rank={rankAt(friend.rating)} />
                 <div>
                   <b className="is-cut">{isMe ? `${friend.name} (you)` : friend.name}</b>
                   <small>
-                    {rankAt(friend.rating).name} <span className="num">{friend.rating}</span>
+                    {rankAt(friend.rating).title} <span className="num">{friend.rating}</span>
                   </small>
                 </div>
                 <span className="board-value">
