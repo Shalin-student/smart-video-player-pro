@@ -249,8 +249,10 @@ Or on GitHub: *Branches → v3 → bin symbol*.
 git fetch
 git switch v3
 npm install
-npm run dev
+npm run dev                    # then open http://localhost:5199
 ```
+
+On `localhost` the app has a library of its own, separate from the website. To take yours with you, download a backup on the website (*See my progress → Download Backup*) and open it in version 3 (*See my progress → Restore a backup*). It works the same way back.
 
 ---
 
