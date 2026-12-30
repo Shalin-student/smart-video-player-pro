@@ -102,6 +102,31 @@ describe('Space', () => {
     expect(await videoNow(page)).toMatchObject({ playing: true, rate: 1.5 });
   });
 
+  it('means play or pause also on a busy computer, where the clicked button keeps the focus for a while', async () => {
+    const page = await start();
+    await openLecture(page, 'Teacher');
+    await page.evaluate(() => {
+      const real = window.setTimeout.bind(window);
+      window.setTimeout = ((run: () => void, ms = 0) => real(run, ms < 20 ? 3000 : ms)) as typeof window.setTimeout;
+    });
+    await pickSpeed(page, 1);
+    await page.keyboard.press('Shift+Period');
+    await page.keyboard.press('Shift+Period');
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toBe('1×');
+    await page.keyboard.press(' ');
+    await wait(200);
+    expect(await videoNow(page)).toMatchObject({ playing: false, rate: 1.5 });
+    // A button that was reached with Tab keeps its own Space
+    const menu = page.getByRole('dialog', { name: 'Speed and settings' });
+    expect(await menu.isVisible()).toBe(true);
+    await page.getByTestId('speed-button').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press(' ');
+    await menu.waitFor({ state: 'detached' });
+    expect((await videoNow(page)).playing).toBe(false);
+  });
+
   it('plays at 2x while it is held and then goes back', async () => {
     const page = await start();
     await openLecture(page, 'Teacher');

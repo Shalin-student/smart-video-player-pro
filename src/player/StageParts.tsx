@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight,
   Bookmark as BookmarkIcon,
@@ -225,11 +225,8 @@ export const QuickNoteBox: React.FC<{
 }> = ({ draft, onSave, onCancel }) => {
   const [note, setNote] = useState('');
   const field = useRef<HTMLTextAreaElement | null>(null);
-  useEffect(() => {
-    // After the key is released, so the letter "b" never lands in the note
-    const soon = window.setTimeout(() => field.current?.focus(), 60);
-    return () => window.clearTimeout(soon);
-  }, []);
+  // At once: nothing that is typed right after B gets lost, and a phone opens its keyboard
+  useLayoutEffect(() => field.current?.focus(), []);
   return (
     <div className="note-back" data-own-scroll onClick={() => onSave(note)} role="dialog" aria-modal="true" aria-label="Quick note">
       <div className="note-card" onClick={(event) => event.stopPropagation()}>
@@ -251,6 +248,8 @@ export const QuickNoteBox: React.FC<{
             onChange={(event) => setNote(event.target.value)}
             onKeyDown={(event) => {
               event.stopPropagation();
+              // B is still held down
+              if (event.repeat && !note) event.preventDefault();
               if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey))) {
                 event.preventDefault();
                 onSave(note);

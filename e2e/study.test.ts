@@ -41,9 +41,8 @@ describe('notes and flashcards', () => {
     await openLecture(page, 'Teacher');
     await wait(2300);
     await page.keyboard.press('b');
+    await page.keyboard.type('Simple interest = P x R x T / 100'); // at once: no letter may get lost
     await page.getByRole('dialog', { name: 'Quick note' }).waitFor();
-    await wait(150);
-    await page.keyboard.type('Simple interest = P x R x T / 100');
     await page.keyboard.press('Control+Enter');
     await openSpeedMenu(page);
     await page.getByRole('button', { name: 'Notes' }).click();

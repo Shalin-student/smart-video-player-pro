@@ -72,8 +72,15 @@ describe('Pause Studio', () => {
     at = await pointOn(page, PICTURE, 1920);
     expect(await inkIn(page, PICTURE, at(290, 760), at(560, 830))).toBeGreaterThan(500);
 
+    const question = page.getByTestId('studio-save');
+    await page.getByRole('button', { name: 'Play', exact: true }).first().click();
+    await question.waitFor();
+    await wait(100);
+    await page.keyboard.press('Escape'); // the window has the focus, also after a click with the mouse
+    await question.waitFor({ state: 'detached' });
+    expect((await videoNow(page)).playing).toBe(false);
     await page.keyboard.press(' ');
-    await page.getByTestId('studio-save').waitFor();
+    await question.waitFor();
     await page.getByRole('button', { name: 'Save and play' }).click();
     await wait(900);
     expect((await videoNow(page)).playing).toBe(true);

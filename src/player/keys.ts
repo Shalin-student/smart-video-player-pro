@@ -11,29 +11,47 @@ export function isTyping(event: Event): boolean {
   return isTextField(event.target as Element | null) || isTextField(document.activeElement);
 }
 
-/** A button reached with the Tab key keeps its normal Space and Enter. */
+/**
+ * How the focus came to where it is. The browser alone does not tell: for `:focus-visible` a clicked button
+ * counts as reached with the keyboard as soon as any key is pressed.
+ */
+let clicked = false;
+if (typeof window !== 'undefined') {
+  let tab = false;
+  window.addEventListener('keydown', (event) => (tab = event.key === 'Tab'), true);
+  window.addEventListener('focusin', () => tab && (clicked = false), true);
+  window.addEventListener(
+    'pointerdown',
+    () => {
+      tab = false;
+      clicked = true;
+    },
+    true
+  );
+}
+
+/** A button reached with the Tab key keeps its normal Space and Enter. After a click, the keys belong to the player. */
 export function isKeyboardFocused(target: EventTarget | null): boolean {
   return (
+    !clicked &&
     target instanceof HTMLElement &&
     target.matches('button, a[href], summary, [role="button"], [role="tab"], [role="slider"], input') &&
     target.matches(':focus-visible')
   );
 }
 
+const CLICKABLE = 'button, a, summary, [role="button"], [role="tab"], [role="slider"], input[type="range"], input[type="checkbox"]';
+
 /**
- * After a click with the mouse or a finger, a button must not keep the focus: otherwise the next
- * Space presses that button again instead of Play / Pause.
+ * After a click with the mouse or a finger, a button does not keep the focus: no frame around it, and Enter does
+ * not press it again. A window that opened with the click keeps its focus, because it has keys of its own.
  */
 export function releaseClickedControls(root: HTMLElement | Document = document): () => void {
   const release = (event: Event) => {
-    if (event instanceof MouseEvent && event.detail === 0) return; // pressed with the keyboard
+    if (event.type === 'click' && (event as MouseEvent).detail === 0) return; // pressed with the keyboard
     window.setTimeout(() => {
       const el = document.activeElement;
-      if (
-        el instanceof HTMLElement &&
-        el.matches('button, a, summary, [role="button"], [role="tab"], [role="slider"], input[type="range"], input[type="checkbox"]')
-      )
-        el.blur();
+      if (el instanceof HTMLElement && el.matches(CLICKABLE) && !el.closest('[aria-modal="true"]')) el.blur();
     }, 0);
   };
   root.addEventListener('click', release, true);
