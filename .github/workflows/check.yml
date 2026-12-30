@@ -64,5 +64,5 @@ jobs:
         run: npm test
       - name: Tests in a real Chrome
         env:
-          SHOW_BROWSER: 1 # a hidden Chrome cannot go to fullscreen on Windows
+          SHOW_BROWSER: 1
         run: npm run test:browser

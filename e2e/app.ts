@@ -55,6 +55,8 @@ export async function openApp({ files = FILES, library, before, viewport = { wid
     }, JSON.stringify(library));
   }
   await page.goto(inject('url'), { waitUntil: 'load' });
+  // A new Chrome on Windows has a tab of its own in front, and only the tab in front may use fullscreen
+  await page.bringToFront();
   await page.evaluate(
     async ({ names, from }) => {
       const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths', { create: true });
