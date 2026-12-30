@@ -32,7 +32,7 @@ export async function openApp({ files = FILES, library, before, viewport = { wid
   const profile = mkdtempSync(join(tmpdir(), 'svpp-'));
   const context = await chromium.launchPersistentContext(profile, {
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
-    headless: true,
+    headless: !process.env.SHOW_BROWSER,
     viewport,
     ...device,
     acceptDownloads: true,

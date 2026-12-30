@@ -177,7 +177,7 @@ npm run preview        # look at the build
 
 On Windows, a double-click on `start.bat` does the first two steps and opens the app at `http://localhost:5300`.
 
-The browser tests use the Chrome of your computer. If it is not found, set `CHROME_PATH`.
+The browser tests use the Chrome of your computer. If it is not found, set `CHROME_PATH`. Set `SHOW_BROWSER=1` to watch them.
 
 For a website in a subfolder, such as GitHub Pages:
 

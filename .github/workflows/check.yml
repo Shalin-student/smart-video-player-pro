@@ -34,7 +34,7 @@ jobs:
   # The same on Windows, where the app is started with a double-click on start.bat
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -62,5 +62,7 @@ jobs:
         run: npm run build
       - name: Unit tests
         run: npm test
-      - name: Playing lectures in Chrome
-        run: npm run test:browser -- speed
+      - name: Tests in a real Chrome
+        env:
+          SHOW_BROWSER: 1 # a hidden Chrome cannot go to fullscreen on Windows
+        run: npm run test:browser
