@@ -38,14 +38,21 @@ const pull = async (page: Page, [left, top, right, bottom]: number[]) => {
   await page.mouse.move(x(right), y(bottom), { steps: 4 });
   await page.mouse.up();
 };
-const card = (page: Page) => page.getByTestId('cut-card');
-const cardPicture = (page: Page) =>
-  card(page)
-    .locator('img')
-    .evaluate(async (image: HTMLImageElement) => {
-      await image.decode();
-      return { width: image.naturalWidth, height: image.naturalHeight, src: image.src };
-    });
+const box = (page: Page) => page.getByTestId('cut-box');
+const capture = (page: Page) => page.getByRole('button', { name: 'Capture' }).click();
+/** The pictures of a page of the notebook, as they are in the library after saving. */
+const picturesOf = async (page: Page, title: string) => {
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-notebook').click()]);
+  expect(file.suggestedFilename()).toMatch(/\.pdf$/);
+  const pagesNow = async () => (await savedVideos(page)).find((video) => video.title.includes(title))?.whiteboardPages ?? [];
+  await expect.poll(async () => (await pagesNow()).length, { timeout: 6000 }).toBeGreaterThan(0);
+  return (await pagesNow()).flatMap(({ actions }) => actions.filter((a): a is ImageAction => a.kind === 'image'));
+};
+const toNotebook = async (page: Page) => {
+  await page.locator('.stage').hover();
+  await page.getByTestId('enter-notebook-mode-btn').click();
+  await page.getByTestId('notebook').waitFor();
+};
 /** How many dots of a picture have a colour: chalk, the blue shirt of the teacher, or the yellow of the pen and of the app. */
 const coloursOf = (page: Page, src: string) =>
   page.evaluate(async (url) => {
@@ -78,45 +85,71 @@ const placeOnPage = async (page: Page) => {
   return { x: (box.x - paper.x) * unit, y: (box.y - paper.y) * unit, w: box.width * unit, h: box.height * unit };
 };
 
-it('the part that is pulled goes straight into the notebook, and the video plays on', async () => {
+it('captures the box without a word, and the notebook has everything when it is opened', async () => {
   const page = await start();
   await goTo(page, 24);
   await page.locator('.stage').hover();
   await page.getByTestId('cut-button').click();
   await cut(page).waitFor();
   expect((await videoNow(page)).playing).toBe(false);
-  // A click without pulling takes nothing
-  await page.mouse.click(500, 300);
-  await wait(100);
-  expect(await cut(page).count()).toBe(1);
-  await pull(page, [0.05, 0.08, 0.45, 0.36]);
-  await card(page).getByText('In your notebook, page 1').waitFor();
-  expect((await videoNow(page)).playing).toBe(true);
-  const picture = await cardPicture(page);
-  // Exactly the part: 40% of the width and 28% of the height
-  expect(picture.width / picture.height).toBeCloseTo((0.4 * 16) / (0.28 * 9), 1);
-  const colours = await coloursOf(page, picture.src);
-  expect(colours.chalk).toBeGreaterThan(200);
-  expect(colours.shirt).toBe(0);
+  await pull(page, [0.05, 0.08, 0.35, 0.3]);
+  // Two buttons, nothing else
+  expect(await page.locator('.cut-bar button').count()).toBe(2);
+  // The box can be changed at its handles, and moved
+  const frame = (await page.locator('.cut-frame').boundingBox())!;
+  const boxNow = async () => {
+    const now = (await box(page).boundingBox())!;
+    return [now.x - frame.x, now.y - frame.y, now.width, now.height].map((n, i) => n / (i % 2 ? frame.height : frame.width));
+  };
+  const pullGrip = async (grip: string, dx: number, dy: number) => {
+    const at = (await page.locator(`[data-grip="${grip}"]`).boundingBox())!;
+    const from: [number, number] = [at.x + at.width / 2, at.y + at.height / 2];
+    await drag(page, [from, [from[0] + dx * frame.width, from[1] + dy * frame.height]]);
+  };
+  const near = (now: number[], wanted: number[]) => now.forEach((value, i) => expect(Math.abs(value - wanted[i])).toBeLessThan(0.006));
+  near(await boxNow(), [0.05, 0.08, 0.3, 0.22]);
+  await pullGrip('se', 0.1, 0.06);
+  await pullGrip('n', 0.2, 0.02);
+  near(await boxNow(), [0.05, 0.1, 0.4, 0.26]);
+  await drag(page, [
+    [frame.x + 0.2 * frame.width, frame.y + 0.2 * frame.height],
+    [frame.x + 0.21 * frame.width, frame.y + 0.18 * frame.height],
+  ]);
+  near(await boxNow(), [0.06, 0.08, 0.4, 0.26]);
+  await capture(page);
+  await cut(page).waitFor({ state: 'detached' });
+  await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
 
-  // With the keyboard, a few seconds later
+  // With the keyboard, a few seconds later. Nothing is said about it, and no file is saved
+  let files = 0;
+  page.on('download', () => (files += 1));
   await goTo(page, 30);
   await page.keyboard.press('s');
   await pull(page, [0.45, 0.36, 0.05, 0.08]);
-  await expect.poll(() => card(page).innerText()).toContain('0:30');
-  await card(page).getByRole('button', { name: 'Open', exact: true }).click();
-  await page.getByTestId('notebook').waitFor();
+  await page.keyboard.press('Enter');
+  await wait(600);
+  expect(await page.locator('.osd, .toast-item').count()).toBe(0);
+  expect(files).toBe(0);
+
+  await toNotebook(page);
   await expect.poll(() => pills(page).count()).toBe(2);
   const at = await pointOn(page, PAGE, 1480);
   expect(await inkIn(page, PAGE, at(760, 80), at(1000, 200))).toBeGreaterThan(10000);
   expect(await inkIn(page, PAGE, at(100, 80), at(600, 800))).toBe(0);
-
   await goTo(page, 3);
   await pills(page).first().click();
   await expect.poll(async () => Math.floor((await videoNow(page)).time)).toBe(24);
   expect((await videoNow(page)).playing).toBe(true);
   await pills(page).nth(1).click();
   await expect.poll(async () => Math.floor((await videoNow(page)).time)).toBe(30);
+
+  // Exactly the parts, with chalk and without the teacher
+  const pictures = await picturesOf(page, 'Sir');
+  expect(pictures.map((picture) => Math.floor(picture.moment!.time))).toEqual([24, 30]);
+  expect(pictures[0].w / pictures[0].h).toBeCloseTo((0.4 * 16) / (0.26 * 9), 1);
+  const colours = await coloursOf(page, pictures[0].dataUrl);
+  expect(colours.chalk).toBeGreaterThan(200);
+  expect(colours.shirt).toBe(0);
 });
 
 it('is a picture like any other in the notebook: move it, make it larger, write next to it, save it', async () => {
@@ -124,7 +157,8 @@ it('is a picture like any other in the notebook: move it, make it larger, write 
   await goTo(page, 24);
   await page.keyboard.press('s');
   await pull(page, [0.05, 0.08, 0.45, 0.36]);
-  await card(page).getByRole('button', { name: 'Open', exact: true }).click();
+  await capture(page);
+  await toNotebook(page);
   // It is selected already, with all its handles
   await selection(page).waitFor();
   expect(await page.locator('.pick-handle').count()).toBe(8);
@@ -167,49 +201,45 @@ it('is a picture like any other in the notebook: move it, make it larger, write 
   expect((await page.locator('.cut-frame').boundingBox())!.width).toBeGreaterThan(900);
   await page.keyboard.type('not a word of it');
   await pull(page, [0.05, 0.08, 0.3, 0.2]);
+  await capture(page);
   await cut(page).waitFor({ state: 'detached' });
   await selection(page).waitFor();
   expect(await pills(page).count()).toBe(2);
-  const [file] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-notebook').click()]);
-  expect(file.suggestedFilename()).toMatch(/\.pdf$/);
-  const pagesNow = async () => (await savedVideos(page)).find((video) => video.title.includes('Sir'))?.whiteboardPages ?? [];
-  await expect.poll(async () => (await pagesNow()).length, { timeout: 5000 }).toBe(1);
-  const [{ actions }] = await pagesNow();
-  expect(actions.filter((a): a is ImageAction => a.kind === 'image').map((a) => Math.floor(a.moment!.time))).toEqual([24, 34]);
+  const pictures = await picturesOf(page, 'Sir');
+  expect(pictures.map((picture) => Math.floor(picture.moment!.time))).toEqual([24, 34]);
+  const { actions } = (await savedVideos(page)).find((video) => video.title.includes('Sir'))!.whiteboardPages![0];
   expect(actions.flatMap((a) => (a.kind === 'text' ? [a.text] : []))).toEqual(['Ratio', 'below']);
 });
 
-it('cancels with Escape, takes the whole board with S again, saves a file, and takes it away again', async () => {
+it('goes away with Delete and Escape, and puts a box around the whole board with S again', async () => {
   const page = await start();
   await goTo(page, 24);
+  await page.keyboard.press('s');
+  await pull(page, [0.1, 0.1, 0.4, 0.4]);
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await cut(page).waitFor({ state: 'detached' });
+  await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
   await page.keyboard.press('s');
   await cut(page).waitFor();
   await page.keyboard.press('Escape');
   await cut(page).waitFor({ state: 'detached' });
-  await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
-  expect(await card(page).count()).toBe(0);
 
   // A paused video stays paused
   await page.keyboard.press('k');
   await page.keyboard.press('s');
-  await page.locator('.cut-hint').waitFor();
+  await page.locator('.cut-frame').waitFor();
   await page.keyboard.press('s');
-  await card(page).waitFor();
+  await box(page).waitFor();
+  await page.keyboard.press('s');
+  await cut(page).waitFor({ state: 'detached' });
   expect((await videoNow(page)).playing).toBe(false);
+  await toNotebook(page);
+  const pictures = await picturesOf(page, 'Sir');
+  expect(pictures).toHaveLength(1);
   // The board without the teacher
-  const colours = await coloursOf(page, (await cardPicture(page)).src);
+  const colours = await coloursOf(page, pictures[0].dataUrl);
   expect(colours.chalk).toBeGreaterThan(200);
   expect(colours.shirt).toBeLessThan(100);
-  await card(page).hover();
-  const [file] = await Promise.all([page.waitForEvent('download'), card(page).getByRole('button', { name: 'Save as a file' }).click()]);
-  expect(file.suggestedFilename()).toMatch(/Sir_writes_0-24\.jpg$/);
-  await card(page).getByRole('button', { name: 'Undo' }).click();
-  await card(page).waitFor({ state: 'detached' });
-  await page.locator('.stage').hover();
-  await page.getByTestId('enter-notebook-mode-btn').click();
-  await page.getByTestId('notebook').waitFor();
-  await wait(300);
-  expect(await pills(page).count()).toBe(0);
   // Shift + S is still only a file
   await page.getByRole('button', { name: 'Back to the video' }).click();
   const [png] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Shift+s')]);
@@ -226,8 +256,7 @@ it('takes along what is drawn on the paused video', async () => {
   await page.getByTestId('tool-pen').click();
   await wait(250);
   const at = await pointOn(page, '.studio-frame .sheet', 1920);
-  const line = [at(1200, 950), at(1300, 1000), at(1400, 950)];
-  await drag(page, line);
+  await drag(page, [at(1200, 950), at(1300, 1000), at(1400, 950)]);
   const sheet = (await page.locator('.studio-frame .sheet').boundingBox())!;
   await page.getByTestId('tool-cut').click();
   await page.locator('.cut-frame').waitFor();
@@ -235,52 +264,56 @@ it('takes along what is drawn on the paused video', async () => {
   const frame = (await page.locator('.cut-frame').boundingBox())!;
   expect(Math.abs(frame.x - sheet.x) + Math.abs(frame.y - sheet.y) + Math.abs(frame.width - sheet.width)).toBeLessThan(3);
   await pull(page, [0.6, 0.8, 0.75, 0.98]);
-  await card(page).getByText('In your notebook, page 1').waitFor();
-  expect((await coloursOf(page, (await cardPicture(page)).src)).yellow).toBeGreaterThan(60);
+  await capture(page);
+  await cut(page).waitFor({ state: 'detached' });
   // The studio is still open, with the drawing
   expect(await page.getByRole('toolbar', { name: 'Drawing tools' }).count()).toBeGreaterThan(0);
   expect((await videoNow(page)).playing).toBe(false);
+  await page.keyboard.press('Escape'); // the pen
+  await page.keyboard.press('Escape'); // fullscreen
+  await toNotebook(page);
+  const [picture] = await picturesOf(page, 'Sir');
+  expect((await coloursOf(page, picture.dataUrl)).yellow).toBeGreaterThan(60);
 });
 
 it('works with a finger on a phone', async () => {
   const page = await start({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await goTo(page, 24);
-  if ((await page.locator('.phone.is-hidden').count()) > 0) await page.touchscreen.tap(60, 200);
+  const showButtons = async () => {
+    if ((await page.locator('.phone.is-hidden').count()) > 0) await page.touchscreen.tap(60, 200);
+  };
+  await showButtons();
   await page.getByTestId('cut-button').tap();
   await page.locator('.cut-frame').waitFor();
   const fingers = new Fingers(await app.context.newCDPSession(page));
   const frame = (await page.locator('.cut-frame').boundingBox())!;
-  await fingers.move([
-    [
-      [frame.x + 20, frame.y + 20],
-      [frame.x + 180, frame.y + 80],
-    ],
-  ]);
-  await card(page).getByText('In your notebook, page 1').waitFor();
-  await card(page).getByRole('button', { name: 'Open', exact: true }).tap();
+  const move = (from: [number, number], to: [number, number]) => fingers.move([[from, to]]);
+  await move([frame.x + 20, frame.y + 20], [frame.x + 120, frame.y + 60]);
+  await box(page).waitFor();
+  // A corner, although the finger is a bit next to it
+  const small = (await box(page).boundingBox())!;
+  await move([small.x + small.width + 8, small.y + small.height + 8], [small.x + small.width + 68, small.y + small.height + 28]);
+  const large = (await box(page).boundingBox())!;
+  expect(large.width - small.width).toBeGreaterThan(50);
+  expect(large.x).toBeCloseTo(small.x, 0);
+  await wait(350);
+  await page.getByRole('button', { name: 'Capture' }).tap();
+  await cut(page).waitFor({ state: 'detached' });
+  await showButtons();
+  await page.getByTestId('enter-notebook-mode-btn').tap();
   await page.getByTestId('notebook').waitFor();
   await wait(700);
   // The page is larger than the screen. It opens where the picture is
-  const box = (await pills(page).first().boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThan(390);
+  const pill = (await pills(page).first().boundingBox())!;
+  expect(pill.x).toBeGreaterThanOrEqual(0);
+  expect(pill.x + pill.width).toBeLessThan(390);
   // A finger on the selected picture moves it, a finger on the paper moves the page
   const before = (await selection(page).boundingBox())!;
   const x = before.x + before.width / 2;
-  await fingers.move([
-    [
-      [x, before.y + 40],
-      [x, before.y + 140],
-    ],
-  ]);
+  await move([x, before.y + 40], [x, before.y + 140]);
   const after = (await selection(page).boundingBox())!;
   expect(after.y - before.y).toBeGreaterThan(80);
-  await fingers.move([
-    [
-      [120, 700],
-      [200, 700],
-    ],
-  ]);
+  await move([120, 700], [200, 700]);
   await expect.poll(async () => (await selection(page).boundingBox())!.x).toBeGreaterThan(after.x + 50);
   await goTo(page, 2);
   await pills(page).first().tap();
@@ -323,11 +356,12 @@ it('asks once for the picture of a YouTube lecture, or takes its title picture',
   await page.keyboard.press('s');
   await page.getByText('hides its picture from other apps').waitFor();
   await page.getByRole('button', { name: 'Only its title picture' }).click();
-  await card(page).getByText('this is its title picture').waitFor();
-  const { width, height } = await cardPicture(page);
-  expect(width / height).toBeCloseTo(16 / 9, 1);
+  await cut(page).waitFor({ state: 'detached' });
   await expect.poll(() => tube((player) => player.getPlayerState())).toBe(1);
-  await card(page).getByRole('button', { name: 'Open', exact: true }).click();
+  await toNotebook(page);
+  await selection(page).waitFor();
+  const { w, h } = await placeOnPage(page);
+  expect(w / h).toBeCloseTo(16 / 9, 1);
   await tube((player) => player.seekTo(10));
   await pills(page).first().click();
   await expect.poll(() => tube((player) => Math.floor(player.getCurrentTime()))).toBe(300);
@@ -348,10 +382,8 @@ it('asks once for the picture of a YouTube lecture, or takes its title picture',
   await page.keyboard.press('s');
   await page.getByRole('button', { name: 'Show the picture' }).click();
   await pull(page, [0.02, 0.03, 0.6, 0.6]);
-  await expect.poll(() => card(page).innerText()).toContain('1:40');
-  const part = await coloursOf(page, (await cardPicture(page)).src);
-  expect(part.chalk).toBeGreaterThan(1000);
-  expect(part.shirt + part.yellow).toBe(0);
+  await capture(page);
+  await cut(page).waitFor({ state: 'detached' });
 
   // From now on without a question, also for a paused video. The buttons of the player are not on the picture
   await expect.poll(() => tube((player) => player.getPlayerState())).toBe(1);
@@ -362,20 +394,28 @@ it('asks once for the picture of a YouTube lecture, or takes its title picture',
   await page.locator('.stage').hover();
   await page.getByTestId('cut-button').click();
   await pull(page, [0.01, 0.01, 0.99, 0.99]);
-  await expect.poll(() => card(page).innerText()).toContain('3:20');
-  const whole = await coloursOf(page, (await cardPicture(page)).src);
-  expect(whole.shirt).toBeGreaterThan(1000);
-  expect(whole.yellow).toBe(0);
+  await capture(page);
+  await cut(page).waitFor({ state: 'detached' });
   expect(await tube((player) => player.getPlayerState())).toBe(2);
 
   // In the notebook, the small video becomes large for a moment
-  await card(page).getByRole('button', { name: 'Open', exact: true }).click();
-  await selection(page).waitFor();
+  await toNotebook(page);
+  await expect.poll(() => pills(page).count()).toBeGreaterThan(1);
   await page.getByTestId('tool-cut').click();
   await page.locator('.cut-frame').waitFor();
   expect(await page.locator('.cut-frame').evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBeGreaterThan(1000);
   await pull(page, [0.02, 0.03, 0.6, 0.6]);
+  await capture(page);
   await cut(page).waitFor({ state: 'detached' });
-  await expect.poll(() => pills(page).count()).toBeGreaterThan(1);
   expect(await page.locator('.picture.is-pip').count()).toBe(1);
+  const [, part, whole, large] = await picturesOf(page, 'dQw4w9WgXcQ');
+  expect([part, whole].map((picture) => Math.floor(picture.moment!.time))).toEqual([100, 200]);
+  for (const picture of [part, large]) {
+    const colours = await coloursOf(page, picture.dataUrl);
+    expect(colours.chalk).toBeGreaterThan(1000);
+    expect(colours.shirt + colours.yellow).toBe(0);
+  }
+  const colours = await coloursOf(page, whole.dataUrl);
+  expect(colours.shirt).toBeGreaterThan(1000);
+  expect(colours.yellow).toBe(0);
 });

@@ -2,40 +2,18 @@ import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { PaintAction } from '../../lib/pauseCanvas';
 import type { Picture, Placed } from '../../notebook/pictures';
 import type { VideoFilters, VideoItem } from '../../types/player';
-import { formatTime } from '../../utils/format';
-import { downloadUrl, fileNamePart } from '../capture';
 import type { Part } from './findBoard';
 import { grabFrame, isMoved, isReadable, smallCopy } from './frame';
 import { canShareScreen, grabScreen, isScreenShared, shareScreen } from './screen';
-import type { InNotebook } from './toNotebook';
 
 const load = () => import('./toNotebook');
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** A place on the screen, in pixels of the player. */
-export interface Place {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-}
-
 export type CutStep =
-  /** YouTube hides its picture from apps. The browser can show it, when the student allows that once. */
-  | { kind: 'ask' }
+  /** YouTube hides its picture from apps. Most browsers can show it, when the student allows that once. */
+  | { kind: 'ask'; canShow: boolean }
   /** The picture stands still, and the student pulls a box over the part that he wants. */
   | { kind: 'pull'; frame: HTMLCanvasElement };
-
-export interface CutCardData {
-  key: number;
-  picture: Picture;
-  time: number;
-  page: number;
-  /** The real picture could not be read. */
-  isStandIn: boolean;
-  /** Where the part was on the screen. */
-  from: Place | null;
-}
 
 /** What is being cut right now. */
 interface Job {
@@ -64,17 +42,17 @@ interface Options {
   onMessage: (text: string) => void;
 }
 
-/** Cuts a part out of the video. It goes into the notebook at once, with a time that leads back to it. */
+/**
+ * Cuts a part out of the video. It goes into the notebook without a word, with a time that leads back to it. The
+ * student finds it there when he opens the notebook.
+ */
 export function useCut(options: Options) {
   const latest = useRef(options);
   latest.current = options;
   const [step, setStep] = useState<CutStep | null>(null);
-  const [card, setCard] = useState<CutCardData | null>(null);
   /** The small video of the notebook comes to the front for a moment, so that its picture is large enough. */
   const [inFront, setInFront] = useState(false);
   const job = useRef<Job | null>(null);
-  const last = useRef<InNotebook | null>(null);
-  const count = useRef(0);
 
   const end = useCallback((placed: Placed | null, playOn = true) => {
     const { current } = job;
@@ -88,18 +66,11 @@ export function useCut(options: Options) {
   const cancel = useCallback(() => end(null), [end]);
 
   const put = useCallback(
-    async (now: Job, picture: Picture, isStandIn: boolean, from: Place | null) => {
+    async (now: Job, picture: Picture) => {
       const { video, notebookOpen, onMessage } = latest.current;
-      const into = video && (await load()).toNotebook(video, picture, now.time, notebookOpen);
-      if (!into) {
-        onMessage('The notebook has 100 pages. More do not fit.');
-        end(null);
-        return;
-      }
-      last.current = into;
-      count.current += 1;
-      if (!notebookOpen) setCard({ key: count.current, picture, time: now.time, page: into.placed.index + 1, isStandIn, from });
-      end(into.placed);
+      const placed = video && (await load()).toNotebook(video, picture, now.time, notebookOpen);
+      if (!placed) onMessage('The notebook has 100 pages. More do not fit.');
+      end(placed);
     },
     [end]
   );
@@ -131,7 +102,7 @@ export function useCut(options: Options) {
     () =>
       run(async (now) => {
         const { video } = latest.current;
-        if (video) await put(now, await (await load()).standIn(video), true, null);
+        if (video) await put(now, await (await load()).standIn(video));
       }),
     [run, put]
   );
@@ -170,7 +141,6 @@ export function useCut(options: Options) {
         onMessage('Play the video first');
         return Promise.resolve(null);
       }
-      setCard(null);
       return new Promise((resolve) => {
         const now: Job = {
           time: getTime(),
@@ -191,13 +161,13 @@ export function useCut(options: Options) {
           });
           void load().catch(() => {}); // it is there when the box is pulled
         } else if (isScreenShared()) void takeFromScreen();
-        else if (canShareScreen()) {
+        else {
           stop();
-          setStep({ kind: 'ask' });
-        } else void takeStandIn();
+          setStep({ kind: 'ask', canShow: canShareScreen() });
+        }
       });
     },
-    [run, hold, takeFromScreen, takeStandIn]
+    [run, hold, takeFromScreen]
   );
 
   /** Asks the browser for the picture of a video that hides it. */
@@ -213,37 +183,23 @@ export function useCut(options: Options) {
     await takeFromScreen();
   }, [takeFromScreen]);
 
-  /** Without a part: the whole board. `place` is where the picture stands on the screen. */
   const take = useCallback(
-    (part: Part | null, place: Place) =>
+    (part: Part) =>
       run(async (now) => {
-        const { video } = latest.current;
-        const { frame, small, drawing, aspect } = now;
-        if (!frame || !video) return;
-        const notebook = await load();
-        const { x, y, w, h } = part ?? (await notebook.wholeBoard({ video, frame, small, drawing, aspect }));
-        await put(now, notebook.toPicture(frame, { x, y, w, h }), false, {
-          left: place.left + x * place.width,
-          top: place.top + y * place.height,
-          width: w * place.width,
-          height: h * place.height,
-        });
+        if (now.frame) await put(now, (await load()).toPicture(now.frame, part));
       }),
     [run, put]
   );
-
-  const closeCard = useCallback(() => setCard(null), []);
-  const undo = useCallback(async () => {
-    const { current } = last;
-    setCard(null);
-    last.current = null;
-    if (current) (await load()).removePicture(current.store, current.placed);
+  const findBoard = useCallback(async (): Promise<Part | null> => {
+    const { current: now } = job;
+    const { video } = latest.current;
+    if (!now?.frame || !video) return null;
+    try {
+      return await (await load()).wholeBoard({ ...now, video, frame: now.frame });
+    } catch {
+      return null;
+    }
   }, []);
-  const save = useCallback(() => {
-    if (!card) return;
-    const title = latest.current.video?.title ?? '';
-    downloadUrl(card.picture.dataUrl, `${fileNamePart(title)}_${formatTime(card.time).replace(/:/g, '-')}.jpg`);
-  }, [card]);
 
   // Another lecture was opened, or the student left fullscreen: nothing is cut any more
   const videoId = options.video?.id;
@@ -256,5 +212,5 @@ export function useCut(options: Options) {
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, [isCutting, cancel]);
 
-  return { step, inFront, begin, take, allow, takeStandIn, cancel, card, closeCard, undo, save };
+  return { step, inFront, begin, take, findBoard, allow, takeStandIn, cancel };
 }

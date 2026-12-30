@@ -1,7 +1,6 @@
-import type { DrawStore } from '../../draw/DrawStore';
 import { getGroupBounds, PaintAction } from '../../lib/pauseCanvas';
 import { measuring } from '../../draw/text';
-import { lastUsedPage, Picture, Placed, placePicture, removePicture } from '../../notebook/pictures';
+import { lastUsedPage, Picture, Placed, placePicture } from '../../notebook/pictures';
 import { openDraft, pageOnScreen } from '../../notebook/pages';
 import type { VideoItem } from '../../types/player';
 import { FRAME_W, loadPoster } from '../studio/shot';
@@ -9,11 +8,6 @@ import { boardIn, nameBoard, toPicture } from './cutOut';
 import { Part, WHOLE_PICTURE } from './findBoard';
 import { smallCopy } from './frame';
 import { looksAround } from './still';
-
-export interface InNotebook {
-  store: DrawStore;
-  placed: Placed;
-}
 
 /** What a board is looked for in. */
 export interface BoardPicture {
@@ -61,17 +55,16 @@ export async function standIn({ title, youtubeId }: VideoItem): Promise<Picture>
 }
 
 /** Puts a picture into the notebook of its lecture, together with its second. Null when the notebook is full. */
-export function toNotebook(video: VideoItem, picture: Picture, time: number, notebookOpen: boolean): InNotebook | null {
+export function toNotebook(video: VideoItem, picture: Picture, time: number, notebookOpen: boolean): Placed | null {
   const draft = openDraft(video.id, video.whiteboardPages);
   const { store } = draft;
   const placed = placePicture(store, picture, { videoId: video.id, time }, notebookOpen ? pageOnScreen(draft) : lastUsedPage(store.get().pages));
-  if (!placed) return null;
-  // The notebook opens there
-  if (!notebookOpen) {
-    draft.top = placed.index;
-    draft.fresh = placed.id;
+  if (placed && !notebookOpen) {
+    // The notebook opens at the first picture that the student has not seen there yet
+    if (draft.fresh.length === 0) draft.top = placed.index;
+    draft.fresh.push(placed.id);
   }
-  return { store, placed };
+  return placed;
 }
 
-export { removePicture, toPicture };
+export { toPicture };

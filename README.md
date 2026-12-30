@@ -89,8 +89,8 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 
 ![Notebook with the video in a small window](docs/notebook.webp)
 
-- **Cut a part out of the video.** Press `S` or the crop button and pull a box over what you want. Exactly this part is in your notebook at once, and the video plays on. It works in every view, in the Pause Studio and in the notebook itself. Press `S` twice for the whole board without the teacher and the title bar.
-- **It is a picture like any other.** It is selected already: move it, resize it, copy it, delete it, draw on it. New parts stand on the right, your notes have the left side.
+- **Cut a part out of the video,** like with the snipping tool of a computer. Press `S` or the crop button, pull a box, and change it at its handles until it fits. *Capture* (or `Enter`) puts it into your notebook, and the video plays on. Nothing pops up: open the notebook whenever you like, and everything is there. It works in every view, in the Pause Studio and in the notebook itself.
+- **It is a picture like any other:** move it, resize it, copy it, delete it, draw on it. New parts stand on the right, your notes have the left side. Press `S` twice for a box around the whole board, without the teacher and the title bar.
 - **Every part knows its second.** Click its yellow time, and the video plays from exactly there. The time is in the PDF too.
 - **Like paper.** Click anywhere and type: the cursor stands on the line. `Enter` goes to the next row. Lined, plain or squared paper, up to 100 pages for each lecture.
 - **It grows.** Scroll on at the end, or type past it, and a new page is there.
@@ -154,7 +154,7 @@ These keys do nothing while you type or draw.
 | `M` `C` | Sound off, captions |
 | `F` `T` `I` | Fullscreen, wide view, small window |
 | `B` | Write a note at this second |
-| `S` | Cut a part out of the picture for the notebook. Twice: the whole board |
+| `S` | Cut a part out of the picture for the notebook. `Enter`: capture it |
 | `Shift + S` | Save the picture as a file |
 | `D` | Technical details of the video |
 | `Ctrl + K` | Search lectures, notes and commands |
@@ -232,7 +232,7 @@ The other `.md` files in this folder describe version 2.
 
 - Playback speed, Next and Auto-play were rebuilt and are covered by tests in a real browser.
 - Smart Adaptive looks and listens ahead in the file: slower while the teacher writes, faster when he looks at the class.
-- Pull a box over a part of the video, and it is in the notebook, with a time that leads back to that second.
+- Capture any part of the video for the notebook, with a time that leads back to that second.
 - Whole YouTube playlists can be added at once.
 - Phones have a player of their own, with large buttons on the picture.
 - Phones and tablets are supported. Version 2 only showed a notice there.

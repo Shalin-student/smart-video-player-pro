@@ -9,9 +9,10 @@ import {
   WHITEBOARD_LOGICAL_W as PAGE_W,
 } from '../lib/whiteboardExport';
 import { firstPlace, openDraft, textRoom, textWidth } from '../notebook/pages';
-import { lastUsedPage, Picture, placePicture, removePicture } from '../notebook/pictures';
+import { lastUsedPage, Picture, placePicture } from '../notebook/pictures';
 import { findBoard, Part, WHOLE_PICTURE } from '../player/cut/findBoard';
 import { LOOK_H, LOOK_W } from '../player/cut/frame';
+import { boxBetween, GRIPS, moveBox, sizeBox } from '../player/cut/box';
 import { stillBlocks } from '../player/cut/still';
 import { stubCanvas } from './fixtures/canvas';
 
@@ -194,7 +195,7 @@ describe('pictures from the video in the notebook', () => {
     const store = notebook();
     const placed = [10, 20, 30].map((time) => placePicture(store, picture, at(time))!);
     expect(placed.map((p) => p.index)).toEqual([0, 0, 1]);
-    expect(placed[2].onNewPage).toBe(true);
+    expect(store.get().pages).toHaveLength(2);
     const [first, second] = images(store);
     expect(first.moment).toEqual({ videoId: 'a', time: 10 });
     for (const image of [first, second]) {
@@ -230,20 +231,6 @@ describe('pictures from the video in the notebook', () => {
     expect(lastUsedPage(store.get().pages)).toBe(1);
     expect(placePicture(store, picture, at(2), 1)!.index).toBe(1);
     expect(placePicture(store, picture, at(3), 1)!.index).toBe(2);
-  });
-
-  it('takes a picture away again, with the page that was made for it, but not with notes on it', () => {
-    const store = notebook();
-    placePicture(store, picture, at(1));
-    placePicture(store, picture, at(2));
-    const third = placePicture(store, picture, at(3))!;
-    removePicture(store, third);
-    expect(store.get().pages).toHaveLength(1);
-    const again = placePicture(store, picture, at(3))!;
-    store.add(again.pageId, [text(98, 100, 'important')]);
-    removePicture(store, again);
-    expect(store.get().pages).toHaveLength(2);
-    expect(images(store, 1)).toHaveLength(0);
   });
 
   it('stops when the notebook is full', () => {
@@ -304,5 +291,33 @@ describe('pictures from the video in the notebook', () => {
     // Far below it, and right of its left edge, everything is as before
     expect(textRoom(page(), { x: start.x, y: board.y + board.h + 5 })).toBe(textWidth(start.x));
     expect(textRoom(page(), { x: board.x + 20, y: board.y + 40 })).toBe(textWidth(board.x + 20));
+  });
+});
+
+describe('the box over the video', () => {
+  const box = { x: 0.2, y: 0.3, w: 0.4, h: 0.2 };
+  const close = (a: Part, b: Part) => (Object.keys(b) as (keyof Part)[]).forEach((key) => expect(a[key], key).toBeCloseTo(b[key], 6));
+
+  it('can be pulled in every direction, and ends at the edges of the picture', () => {
+    close(boxBetween({ x: 0.6, y: 0.5 }, { x: 0.2, y: 0.3 }), box);
+    close(boxBetween({ x: 0.5, y: 0.5 }, { x: 1.4, y: -0.2 }), { x: 0.5, y: 0, w: 0.5, h: 0.5 });
+  });
+
+  it('moves as a whole and keeps its size', () => {
+    close(moveBox(box, 0.1, -0.1), { ...box, x: 0.3, y: 0.2 });
+    close(moveBox(box, 5, 5), { ...box, x: 0.6, y: 0.8 });
+    close(moveBox(box, -5, -5), { ...box, x: 0, y: 0 });
+  });
+
+  it('changes at each handle only the sides that belong to it', () => {
+    for (const grip of GRIPS) {
+      const next = sizeBox(box, grip, 0.05, 0.05);
+      expect(next.x, grip).toBeCloseTo(grip.includes('w') ? 0.25 : 0.2, 6);
+      expect(next.y, grip).toBeCloseTo(grip.startsWith('n') ? 0.35 : 0.3, 6);
+      expect(next.x + next.w, grip).toBeCloseTo(grip.includes('e') ? 0.65 : 0.6, 6);
+      expect(next.y + next.h, grip).toBeCloseTo(grip.startsWith('s') ? 0.55 : 0.5, 6);
+    }
+    // Over the other side it turns around
+    close(sizeBox(box, 'e', -0.5, 0), { x: 0.1, y: 0.3, w: 0.1, h: 0.2 });
   });
 });

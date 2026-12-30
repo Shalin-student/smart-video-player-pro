@@ -27,8 +27,6 @@ export interface Placed {
   /** Number of the page, from 0 on. */
   index: number;
   id: string;
-  /** The page was made for this picture. */
-  onNewPage: boolean;
 }
 
 /** Pictures from the video stand on the right half of a page, below each other. The left half stays free for the student's own notes. */
@@ -71,9 +69,8 @@ export function placePicture(store: DrawStore, picture: Picture, moment: Moment,
   const { w, h } = sizeOf(picture);
   const { pages } = store.get();
   let index = pages.findIndex((page, i) => i >= from && freePlace(page, w, h) !== null);
-  const onNewPage = index < 0;
   let next = pages;
-  if (onNewPage) {
+  if (index < 0) {
     if (pages.length >= MAX_WHITEBOARD_PAGES) return null;
     index = pages.length;
     next = [...pages, createBlankWhiteboardPage(pages[index - 1].paperStyle)];
@@ -97,15 +94,7 @@ export function placePicture(store: DrawStore, picture: Picture, moment: Moment,
     next.map((page, i) => (i === index ? { ...page, actions: [...page.actions, action], updatedAt } : page)),
     { tool: 'none', pageId, selected: [action.id] }
   );
-  return { pageId, index, id: action.id, onNewPage };
-}
-
-/** Takes a picture away again, together with the page that was made for it. */
-export function removePicture(store: DrawStore, placed: Placed): void {
-  const { pages, pageId } = store.get();
-  const without = pages.map((page) => (page.id === placed.pageId ? { ...page, actions: page.actions.filter((a) => a.id !== placed.id) } : page));
-  const rest = placed.onNewPage ? without.filter((page) => page.id !== placed.pageId || isWhiteboardPageNonEmpty(page)) : without;
-  store.commit(rest, { selected: [], pageId: rest.some((page) => page.id === pageId) ? pageId : rest[rest.length - 1].id });
+  return { pageId, index, id: action.id };
 }
 
 /** The page where the next picture belongs: after everything that is there already. */

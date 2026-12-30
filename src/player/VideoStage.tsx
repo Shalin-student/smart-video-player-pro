@@ -63,7 +63,6 @@ import {
 import type { StudyTab } from './StudySidebar';
 import type { StudioHandle } from './studio/PauseStudio';
 import { Timeline } from './Timeline';
-import { CutCard } from './cut/CutCard';
 import { useCut } from './cut/useCut';
 import { useAmbientGlow } from './useAmbientGlow';
 import { useAudioFx } from './useAudioFx';
@@ -570,8 +569,6 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const cutting = cut.step !== null;
   const startCut = () => {
     setMenu(null);
-    // On a phone, the card takes the place of the buttons
-    if (phone) setVisible(false);
     void cut.begin();
   };
   /** From a time in the notebook back to that second of the video. */
@@ -589,7 +586,6 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   useEffect(() => setSticky(inNotebook), [inNotebook, setSticky]);
   const openNotebook = () => {
     setMenu(null);
-    cut.closeCard();
     chooseSidebar(null);
     setInNotebook(true);
     setPip((p) => ({ open: true, size: smallScreen ? 'minimized' : p.size === 'minimized' ? 'normal' : p.size }));
@@ -1176,24 +1172,13 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
             )}
             {mini && video && <MiniScrubBar clock={clock} onSeek={seek} />}
 
-            {cut.card && !mini && !inNotebook && (
-              <CutCard
-                key={cut.card.key}
-                card={cut.card}
-                phone={phone}
-                onOpen={openNotebook}
-                onSave={cut.save}
-                onUndo={() => void cut.undo()}
-                onClose={cut.closeCard}
-              />
-            )}
             {cut.step && !mini && (
               <Suspense fallback={null}>
                 <CutBox
                   step={cut.step}
-                  phone={smallScreen}
                   picture={inNotebook ? null : picture.current}
-                  onTake={(part, place) => void cut.take(part, place)}
+                  onTake={(part) => void cut.take(part)}
+                  onFindBoard={cut.findBoard}
                   onAllow={() => void cut.allow()}
                   onStandIn={() => void cut.takeStandIn()}
                   onCancel={cut.cancel}

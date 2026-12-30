@@ -172,8 +172,8 @@ export interface Draft {
   /** Where the student was. */
   top: number;
   zoom: number;
-  /** A picture that came from the video. It is shown when the notebook opens the next time. */
-  fresh?: string;
+  /** Pictures that came from the video while the notebook was closed. */
+  fresh: string[];
 }
 
 /**
@@ -217,7 +217,7 @@ export function openDraft(videoId: string, savedPages: WhiteboardPage[] = []): D
   const pages = savedPages.length > 0 ? savedPages.map(withNormalText) : [createBlankWhiteboardPage('lined')];
   const store = new DrawStore(pages, { color: '#0f172a' });
   store.flow = (written) => flowOver(store, written);
-  const draft: Draft = { store, saved, top: 0, zoom: 0 };
+  const draft: Draft = { store, saved, top: 0, zoom: 0, fresh: [] };
   drafts.set(videoId, draft);
   guardDrafts();
   return draft;

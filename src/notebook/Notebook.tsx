@@ -113,7 +113,7 @@ const Notebook: React.FC<NotebookProps> = ({
 }) => {
   const [draft] = useState(() => openDraft(videoId, savedPages));
   const { store } = draft;
-  /** A picture that came from the video while the notebook was closed. */
+  /** Pictures that came from the video while the notebook was closed. */
   const [arrived] = useState(() => draft.fresh);
   store.say = (text) => onNotify(text, 'info');
   const pages = useDraw(store, (s) => s.pages);
@@ -215,8 +215,9 @@ const Notebook: React.FC<NotebookProps> = ({
       if (typing) store.focusTyping();
       else if (selected.length === 0) showCursor(page, nextPlace(page, text));
     }, 0);
-    const page = store.get().pages.find(({ actions }) => actions.some((action) => action.id === arrived));
-    if (page && arrived) store.choose(page.id, [arrived]);
+    // A single one is selected, like a picture that the student has just added himself
+    const page = arrived.length === 1 && store.get().pages.find(({ actions }) => actions.some((action) => action.id === arrived[0]));
+    if (page) store.choose(page.id, arrived);
     else store.set({ tool: 'none', selected: [] });
     return () => {
       window.clearTimeout(later);
@@ -384,22 +385,23 @@ const Notebook: React.FC<NotebookProps> = ({
       place = { x: action.x + 40, y: action.y + 40 };
     }
   };
-  /** The picture that just arrived is shown for a moment. */
-  const [fresh, setFresh] = useFlash<string>(1600);
+  /** Pictures that just arrived are shown for a moment. */
+  const [fresh, setFresh] = useFlash<string[]>(2400);
   const showFresh = useCallback(
-    (id: string, behavior: ScrollBehavior) => {
-      setFresh(id);
-      window.setTimeout(() => desk.current?.querySelector('.page-fresh')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior }), 30);
+    (ids: string[], behavior: ScrollBehavior) => {
+      setFresh(ids);
+      const block = ids.length > 1 ? 'nearest' : 'center'; // one alone comes to the middle, away from the small video
+      window.setTimeout(() => desk.current?.querySelector('.page-fresh')?.scrollIntoView({ block, inline: 'nearest', behavior }), 30);
     },
     [setFresh]
   );
   useEffect(() => {
-    if (arrived) showFresh(arrived, 'auto');
-    draft.fresh = undefined;
+    if (arrived.length > 0) showFresh(arrived, 'auto');
+    draft.fresh = [];
   }, [draft, arrived, showFresh]);
   const cut = async () => {
     const placed = await onCut();
-    if (placed) showFresh(placed.id, 'smooth');
+    if (placed) showFresh([placed.id], 'smooth');
   };
   useDrawClipboard(store, true, (data) => {
     const images = imagesIn(data);
@@ -578,7 +580,7 @@ const Notebook: React.FC<NotebookProps> = ({
               index={index}
               count={pages.length}
               live={index >= near.first && index <= near.last}
-              fresh={fresh !== null && page.actions.some((action) => action.id === fresh) ? fresh : null}
+              fresh={fresh && page.actions.some((action) => fresh.includes(action.id)) ? fresh : null}
               act={act}
             />
           ))}
@@ -708,8 +710,8 @@ interface NotebookPageProps {
   index: number;
   count: number;
   live: boolean;
-  /** A picture that just arrived. */
-  fresh: string | null;
+  /** Pictures that just arrived. */
+  fresh: string[] | null;
   act: MutableRefObject<Desk>;
 }
 
@@ -717,7 +719,7 @@ const NotebookPage: React.FC<NotebookPageProps> = memo(({ store, page, index, co
   const { id } = page;
   // With a pen in the hand, everything on the page is there to draw on
   const pills = useDraw(store, (s) => (s.tool === 'none' || s.tool === 'select') && !s.copying);
-  const arrived = page.actions.find((action) => action.id === fresh);
+  const arrived = fresh ? page.actions.filter((action) => action.kind === 'image' && fresh.includes(action.id)) : [];
   const hooks = useMemo<SheetHooks>(
     () => ({
       onTap: (point, hit) => act.current.tap(id, point, hit),
@@ -750,16 +752,21 @@ const NotebookPage: React.FC<NotebookPageProps> = memo(({ store, page, index, co
         {live && <Paper kind={page.paperStyle ?? 'lined'} />}
       </Sheet>
       {live && pills && <TimePills page={page} onJump={(moment) => act.current.jump(moment)} />}
-      {arrived?.kind === 'image' && (
-        <div
-          className="page-fresh"
-          style={{
-            left: `${(arrived.x / PAGE_W) * 100}%`,
-            top: `${(arrived.y / PAGE_H) * 100}%`,
-            width: `${(arrived.w / PAGE_W) * 100}%`,
-            height: `${(arrived.h / PAGE_H) * 100}%`,
-          }}
-        />
+      {arrived.map(
+        (picture, i) =>
+          picture.kind === 'image' && (
+            <div
+              key={picture.id}
+              className="page-fresh"
+              style={{
+                left: `${(picture.x / PAGE_W) * 100}%`,
+                top: `${(picture.y / PAGE_H) * 100}%`,
+                width: `${(picture.w / PAGE_W) * 100}%`,
+                height: `${(picture.h / PAGE_H) * 100}%`,
+                animationDelay: `${i * 160}ms`,
+              }}
+            />
+          )
       )}
       <div className="page-tools">
         <button
