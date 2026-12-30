@@ -5,7 +5,7 @@ import { chromium, type BrowserContext, type BrowserContextOptions, type Page } 
 import { inject } from 'vitest';
 import type { PlayerAppState, VideoItem } from '../src/types/player';
 import { CHROME } from './chrome';
-import { replaceYouTube } from './youtube';
+import { replaceYouTube, type YouTubeLists } from './youtube';
 
 declare global {
   interface Window {
@@ -30,13 +30,22 @@ interface AppOptions extends Pick<BrowserContextOptions, 'viewport' | 'hasTouch'
   library?: PlayerAppState;
   /** Runs in the page before the app. */
   before?: () => void;
+  /** Playlists that YouTube has. */
+  youTube?: YouTubeLists;
 }
 
 /**
  * Opens the app in a real Chrome with an empty profile.
  * Only the folder window of the system is replaced: it gives back a real folder of the browser's private file system.
  */
-export async function openApp({ files = FILES, library, before, viewport = { width: 1440, height: 900 }, ...device }: AppOptions = {}): Promise<App> {
+export async function openApp({
+  files = FILES,
+  library,
+  before,
+  youTube,
+  viewport = { width: 1440, height: 900 },
+  ...device
+}: AppOptions = {}): Promise<App> {
   const profile = mkdtempSync(join(tmpdir(), 'svpp-'));
   const context = await chromium.launchPersistentContext(profile, {
     ...CHROME,
@@ -44,7 +53,7 @@ export async function openApp({ files = FILES, library, before, viewport = { wid
     ...device,
     acceptDownloads: true,
   });
-  await replaceYouTube(context);
+  await replaceYouTube(context, youTube);
   const page = context.pages()[0] ?? (await context.newPage());
   const errors: string[] = [];
   page.on('console', (message) => {

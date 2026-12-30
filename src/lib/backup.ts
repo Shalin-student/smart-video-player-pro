@@ -76,6 +76,8 @@ export const BACKUP_ERROR_MESSAGES: Record<BackupErrorCode, string> = {
 type FieldPolicy = 'include' | 'exclude' | 'transform';
 
 // Compiler-enforced allow-list policies: adding any field to types/player.ts fails type-check until classified.
+const isYouTubeListId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{10,80}$/.test(value);
+
 export const PLAYLIST_FIELD_POLICY = {
   id: 'include',
   name: 'include',
@@ -89,6 +91,7 @@ export const PLAYLIST_FIELD_POLICY = {
   hasPersistentFolder: 'exclude',
   skipIntroSeconds: 'transform',
   skipOutroSeconds: 'transform',
+  youtubeList: 'include',
 } as const satisfies Record<keyof Playlist, FieldPolicy>;
 
 export const VIDEO_FIELD_POLICY = {
@@ -693,6 +696,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
     if (typeof pl.skipOutroSeconds === 'number' && Number.isFinite(pl.skipOutroSeconds) && pl.skipOutroSeconds >= 0) {
       outPl.skipOutroSeconds = pl.skipOutroSeconds;
     }
+    if (isYouTubeListId(pl.youtubeList)) outPl.youtubeList = pl.youtubeList;
 
     playlists.push(outPl);
   }
@@ -1480,6 +1484,7 @@ function validateAndRepairData(
     if (typeof plObj.skipOutroSeconds === 'number' && Number.isFinite(plObj.skipOutroSeconds) && plObj.skipOutroSeconds >= 0) {
       outPl.skipOutroSeconds = plObj.skipOutroSeconds;
     }
+    if (isYouTubeListId(plObj.youtubeList)) outPl.youtubeList = plObj.youtubeList;
 
     playlists.push(outPl);
   }

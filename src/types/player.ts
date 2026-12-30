@@ -116,6 +116,8 @@ export interface Playlist {
   hasPersistentFolder?: boolean;
   skipIntroSeconds?: number;
   skipOutroSeconds?: number;
+  /** The YouTube playlist that these videos come from, to look for new ones later. */
+  youtubeList?: string;
 }
 
 export interface PlaylistDayStats {

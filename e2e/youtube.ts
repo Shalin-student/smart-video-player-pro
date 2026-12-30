@@ -2,7 +2,7 @@ import type { BrowserContext } from 'playwright-core';
 
 interface Options {
   videoId?: string;
-  playerVars?: { start?: number };
+  playerVars?: { start?: number; list?: string };
   events?: Partial<Record<'onReady' | 'onStateChange' | 'onPlaybackRateChange' | 'onError', (event: { data?: number; target: unknown }) => void>>;
 }
 
@@ -30,7 +30,11 @@ function youTube() {
         if (this.state === State.PLAYING) this.time += 0.05 * this.rate;
       }, 50);
       Object.assign(window, { youTubePlayer: this });
-      later(() => !this.gone && options.events?.onReady?.({ target: this }), 200);
+      later(() => {
+        if (this.gone) return;
+        options.events?.onReady?.({ target: this });
+        if (options.playerVars?.list && !this.getPlaylist()) options.events?.onError?.({ data: 150, target: this });
+      }, 200);
     }
     private set(state: number) {
       this.state = state;
@@ -57,6 +61,8 @@ function youTube() {
     getDuration = () => 600;
     getPlayerState = () => this.state;
     getVideoLoadedFraction = () => 0.5;
+    getPlaylist = () =>
+      ((window as unknown as { youTubeLists?: Record<string, string[]> }).youTubeLists ?? {})[this.options.playerVars?.list ?? ''] ?? null;
     getVideoData = () => ({ video_id: this.options.videoId, title: `Lecture ${this.options.videoId}` });
     setVolume() {}
     mute() {}
@@ -72,10 +78,23 @@ function youTube() {
   page.onYouTubeIframeAPIReady?.();
 }
 
-export async function replaceYouTube(context: BrowserContext): Promise<void> {
-  await context.route(/youtube\.com|youtube-nocookie\.com|ytimg\.com/, (route) =>
-    route.request().url() === 'https://www.youtube.com/iframe_api'
-      ? route.fulfill({ contentType: 'text/javascript', body: `(${youTube})()` })
-      : route.abort()
-  );
+/** Playlists of the pretended YouTube: names, and the titles of the videos by ID. A video without a title was deleted. */
+export type YouTubeLists = Record<string, { name: string; videos: Record<string, string | null> }>;
+
+export async function replaceYouTube(context: BrowserContext, lists: YouTubeLists = {}): Promise<void> {
+  const titles = () => Object.assign({}, ...Object.values(lists).map((list) => list.videos)) as Record<string, string | null>;
+  await context.route(/youtube\.com|youtube-nocookie\.com|ytimg\.com/, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/iframe_api') {
+      const ids = Object.fromEntries(Object.entries(lists).map(([id, list]) => [id, Object.keys(list.videos)]));
+      return route.fulfill({ contentType: 'text/javascript', body: `window.youTubeLists = ${JSON.stringify(ids)}; (${youTube})()` });
+    }
+    if (url.pathname === '/oembed') {
+      const link = new URL(url.searchParams.get('url')!);
+      const title = link.pathname === '/playlist' ? lists[link.searchParams.get('list')!]?.name : titles()[link.searchParams.get('v')!];
+      const headers = { 'access-control-allow-origin': '*' };
+      return title ? route.fulfill({ headers, json: { title } }) : route.fulfill({ headers, status: 404, body: 'Not Found' });
+    }
+    return route.abort();
+  });
 }

@@ -15,6 +15,8 @@ export interface YTPlayerInstance {
   getDuration: () => number;
   getPlayerState: () => number;
   getVideoLoadedFraction?: () => number;
+  /** The videos of a playlist, 200 at most. */
+  getPlaylist?: () => string[] | null;
   getVideoData?: () => { video_id?: string; title?: string; author?: string };
   getIframe?: () => HTMLIFrameElement;
   loadModule?: (moduleName: string) => void;
@@ -29,7 +31,7 @@ interface YTGlobal {
     opts: {
       width?: string | number;
       height?: string | number;
-      videoId: string;
+      videoId?: string;
       playerVars?: Record<string, string | number>;
       events?: {
         onReady?: (e: { target: YTPlayerInstance }) => void;

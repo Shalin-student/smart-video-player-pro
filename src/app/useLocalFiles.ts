@@ -1,4 +1,5 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import type { WebVideo } from '../components/import/LinkImport';
 import type { ReconnectResult } from '../components/ReconnectDialog';
 import { addDirectoryHandle, chooseFolder, FolderRead, getDirectoryHandles, readFolders, supportsFileSystemAccess } from '../lib/fsHandles';
 import {
@@ -40,13 +41,6 @@ interface LocalFilesOptions {
   /** Shows the player, for example after an import. */
   showPlayer: () => void;
   openImport: (target: string) => void;
-}
-
-export interface WebVideo {
-  url: string;
-  title: string;
-  youtubeId?: string;
-  thumbnailUrl?: string;
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -469,7 +463,7 @@ export function useLocalFiles({ latest, update, isHydrated, isLocked, openVideo,
   );
 
   const importLinks = useCallback(
-    (items: WebVideo[], target: string, name?: string) => {
+    (items: WebVideo[], target: string, name?: string, youtubeList?: string) => {
       if (items.length === 0) return;
       const videos = items.map((item) =>
         newLecture({
@@ -491,8 +485,9 @@ export function useLocalFiles({ latest, update, isHydrated, isLocked, openVideo,
             accentColor: fromYouTube ? '#e11d48' : '#8b68cc',
             coverThumbnail: cover,
             videos,
+            ...(youtubeList ? { youtubeList } : {}),
           }),
-        (pl) => ({ coverThumbnail: pl.coverThumbnail || cover })
+        (pl) => ({ coverThumbnail: pl.coverThumbnail || cover, ...(youtubeList ? { youtubeList } : {}) })
       );
       notify(videos.length === 1 ? `Added "${videos[0].title}"` : `Added ${videos.length} videos`, 'success');
       showPlayer();

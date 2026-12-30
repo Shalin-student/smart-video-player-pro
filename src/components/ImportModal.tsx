@@ -3,9 +3,11 @@ import { Captions, FolderOpen, Link2, ShieldCheck, Upload } from 'lucide-react';
 import { addDirectoryHandle, pickPersistentLocalFolder, supportsFileSystemAccess } from '../lib/fsHandles';
 import { pickPersistentLocalFiles, supportsFilePicker } from '../lib/mediaVault';
 import { pickSubtitleFolderEntries, SubtitleFileEntry } from '../lib/subtitleMatcher';
+import { playlistLink } from '../lib/youtubePlaylist';
 import '../styles/windows.css';
 import { Playlist, VideoItem } from '../types/player';
-import { isSubtitleFile, normalizeExternalMediaUrl } from '../utils/format';
+import { isSubtitleFile } from '../utils/format';
+import { LinkImport, WebVideo } from './import/LinkImport';
 import { Select } from './Select';
 import { Window } from './Window';
 
@@ -22,7 +24,8 @@ interface ImportModalProps {
     name: string | undefined,
     onReady: (playlistId: string) => void
   ) => void;
-  onImportUrls: (items: { url: string; title: string; youtubeId?: string; thumbnailUrl?: string }[], target: string, name?: string) => void;
+  /** `youtubeList` is the YouTube playlist that all of these videos come from. */
+  onImportUrls: (items: WebVideo[], target: string, name?: string, youtubeList?: string) => void;
   onBulkImportSubtitles: (entries: SubtitleFileEntry[] | File[], target: string) => Promise<void>;
 }
 
@@ -60,11 +63,12 @@ async function readDropped(data: DataTransfer): Promise<{ files: File[]; folder?
 
 export const ImportModal: React.FC<ImportModalProps> = (p) => {
   const { playlists, onClose } = p;
-  const [tab, setTab] = useState<Tab>('videos');
   const [target, setTarget] = useState(() => (playlists.some((pl) => pl.id === p.initialTarget) ? p.initialTarget : 'new'));
+  const chosen = playlists.find((pl) => pl.id === target);
+  // In a playlist from YouTube, the window looks for new videos right away
+  const [youtubeList] = useState(() => chosen?.youtubeList);
+  const [tab, setTab] = useState<Tab>(youtubeList ? 'links' : 'videos');
   const [name, setName] = useState('');
-  const [links, setLinks] = useState('');
-  const [title, setTitle] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -74,15 +78,7 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
   const captions = tab === 'captions';
   const captionTarget = target === 'new' ? playlists[0]?.id : target;
   const newName = name.trim() || undefined;
-  const found = useMemo(
-    () =>
-      links
-        .split(/\s*\n\s*/)
-        .filter(Boolean)
-        .map((line) => normalizeExternalMediaUrl(line, 'video'))
-        .filter((link) => link !== null),
-    [links]
-  );
+  const there = useMemo(() => new Set((chosen?.videos ?? []).map((video) => video.youtubeId).filter((id) => id !== undefined)), [chosen]);
 
   /** Runs one step at a time. It returns a problem to show, or nothing when the window can close. */
   const run = async (step: () => Promise<string | null | void>) => {
@@ -150,25 +146,6 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
     });
   };
 
-  const addLinks = () => {
-    if (found.length === 0) {
-      setError('Paste a YouTube link, or a direct link to a video (.mp4, .webm, Google Drive, Dropbox).');
-      return;
-    }
-    const own = title.trim();
-    p.onImportUrls(
-      found.map((link, i) => ({
-        url: link.url,
-        youtubeId: link.youtubeId,
-        thumbnailUrl: link.thumbnailUrl,
-        title: own ? (found.length > 1 ? `${own} ${i + 1}` : own) : link.suggestedTitle,
-      })),
-      target,
-      newName
-    );
-    onClose();
-  };
-
   const onInput = (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
     event.target.value = '';
@@ -219,35 +196,14 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
         </div>
 
         {tab === 'links' ? (
-          <form
-            className="import"
-            onSubmit={(event) => {
-              event.preventDefault();
-              addLinks();
+          <LinkImport
+            initialLinks={youtubeList ? playlistLink(youtubeList) : ''}
+            there={there}
+            onAdd={(videos, { listId, listName }) => {
+              p.onImportUrls(videos, target, newName ?? listName, listId);
+              onClose();
             }}
-          >
-            <label className="field-label">
-              Links, one in each line
-              <textarea
-                className="field"
-                rows={3}
-                data-autofocus
-                placeholder="https://www.youtube.com/watch?v=…"
-                value={links}
-                onChange={(event) => {
-                  setLinks(event.target.value);
-                  setError(null);
-                }}
-              />
-            </label>
-            <label className="field-label">
-              Title (optional)
-              <input className="field" value={title} onChange={(event) => setTitle(event.target.value)} />
-            </label>
-            <button type="submit" className="btn is-yellow" disabled={found.length === 0}>
-              {found.length > 1 ? `Add ${found.length} videos` : 'Add video'}
-            </button>
-          </form>
+          />
         ) : (
           <div
             className={`import-drop ${dropping ? 'is-target' : ''}`}
