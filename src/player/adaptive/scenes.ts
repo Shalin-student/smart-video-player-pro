@@ -1,7 +1,10 @@
 import { BoardReader } from './board';
 import { ADAPTIVE_MAX, type SpeedSpan, tidySpans } from './speedMap';
 
-/** What the teacher does: writes on the board, looks at the class, or something else. In a lecture without a teacher in the picture, it is only writing or something else. */
+/**
+ * What the teacher does: writes on the board, looks at the class, or something else. In a lecture without a teacher in
+ * the picture, it is only writing or something else.
+ */
 export type Scene = 'writing' | 'facing' | 'other';
 
 export interface SceneSpan {
@@ -14,6 +17,10 @@ export interface SceneSpan {
 const WRITING = 8;
 /** A break in the writing that is not longer than this belongs to it: the teacher only lifts the pen. */
 const LIFT_SEC = 6;
+/** So long before and after writing, a teacher who is turned to the board is busy with it. */
+const AT_BOARD_SEC = 8;
+/** So long ago somebody looked at us, if there is a teacher in the picture at all. */
+const TEACHER_SEC = 180;
 
 interface Look {
   time: number;
@@ -26,10 +33,14 @@ interface Look {
 export class SceneReader {
   private readonly board = new BoardReader();
   private readonly looks: Look[] = [];
+  /** The last time somebody looked at us. */
+  private seenAt = -Infinity;
+  /** The last time somebody wrote with his back to us. */
+  private wroteAt = -Infinity;
 
   constructor(private readonly looksAtUs: (grey: Uint8Array) => boolean) {}
 
-  /** Adds the next picture. Returns what is certain now: the time until two looks ago. */
+  /** Adds the next picture. Returns what is certain now: the time until three looks ago. */
   add(time: number, grey: Uint8Array): SceneSpan[] {
     const { looks } = this;
     const written = this.board.look(grey);
@@ -37,13 +48,14 @@ export class SceneReader {
     const before = looks[looks.length - 2];
     if (last && before) last.ink = written / Math.max(0.5, last.time - before.time);
     looks.push({ time, face: this.looksAtUs(grey), ink: 0 });
-    if (looks.length > 6) looks.shift();
-    return this.between(looks.length - 3);
+    if (looks.length > 7) looks.shift();
+    return this.between(looks.length - 4);
   }
 
   /** The end of the lecture: what is still open is decided without another look. */
   finish(): SceneSpan[] {
-    return [...this.between(this.looks.length - 2), ...this.between(this.looks.length - 1)];
+    const { length } = this.looks;
+    return [...this.between(length - 3), ...this.between(length - 2), ...this.between(length - 1)];
   }
 
   /** The scene between look `i - 1` and look `i`. */
@@ -52,14 +64,32 @@ export class SceneReader {
     const from = looks[i - 1];
     const to = looks[i];
     if (!from || !to) return [];
-    const writes = (look: Look | undefined) => look !== undefined && look.ink >= WRITING;
-    const lifted = to.time - from.time <= LIFT_SEC && writes(looks[i - 1]) && writes(looks[i + 1]);
-    if (writes(to) || lifted) return [{ start: from.time, end: to.time, scene: 'writing' }];
+    if (from.face) this.seenAt = from.time;
+    if (to.face) this.seenAt = to.time;
+    const writes = (k: number) => (looks[k]?.ink ?? 0) >= WRITING;
     const middle = (from.time + to.time) / 2;
-    return [
-      { start: from.time, end: middle, scene: from.face ? 'facing' : 'other' },
-      { start: middle, end: to.time, scene: to.face ? 'facing' : 'other' },
+    const halves = (first: Scene, second: Scene): SceneSpan[] => [
+      { start: from.time, end: middle, scene: first },
+      { start: middle, end: to.time, scene: second },
     ];
+
+    if (from.face && to.face) {
+      // Right after writing, somebody who turns to us only uncovers what he has written. Otherwise he writes and looks
+      // at us at the same time, for example on a tablet
+      const isWriting = writes(i) && from.time - this.wroteAt > AT_BOARD_SEC;
+      return halves(isWriting ? 'writing' : 'facing', isWriting ? 'writing' : 'facing');
+    }
+
+    const hasTeacher = to.time - this.seenAt <= TEACHER_SEC;
+    const isTurned = (k: number) => looks[k - 1] !== undefined && looks[k] !== undefined && !(looks[k - 1].face && looks[k].face);
+    const isNear = (k: number) => Math.abs((looks[k]?.time ?? Infinity) - to.time) <= AT_BOARD_SEC;
+    const lifted = to.time - from.time <= LIFT_SEC && writes(i - 1) && writes(i + 1);
+    const busy = hasTeacher && [i - 2, i - 1, i + 1, i + 2].some((k) => writes(k) && isTurned(k) && isNear(k));
+    if (writes(i) || lifted || busy) {
+      if (writes(i)) this.wroteAt = to.time;
+      return halves(from.face && !writes(i) ? 'facing' : 'writing', to.face ? 'facing' : 'writing');
+    }
+    return halves(from.face ? 'facing' : 'other', to.face ? 'facing' : 'other');
   }
 }
 
@@ -91,7 +121,7 @@ export function firstUnseen(known: SceneSpan[], time: number): number {
 }
 
 /** Somebody writes and nobody talks: quicker than talking, but there is time to copy. */
-const WRITING_QUIET = 1.25;
+const WRITING_QUIET = 1.15;
 /** He looks at the class: even a teacher who talks fast plays at this speed, one who talks slowly still faster. */
 const FACING_MIN = 1.25;
 const FACING_MAX = 1.75;

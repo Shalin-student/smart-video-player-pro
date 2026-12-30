@@ -103,6 +103,25 @@ describe('what the teacher does', () => {
     expect(during(scenes('fff......f'), 8, 24)).toEqual(['other']);
   });
 
+  it('turning to the class after writing is no writing, although his arm uncovers the last words', () => {
+    // W: he looks at us, and something new can be seen
+    const list = scenes('fff' + 'wwww' + 'WWff' + 'ff');
+    expect(during(list, 10, 19)).toEqual(['writing']);
+    expect(during(list, 21.5, 36)).toEqual(['facing']);
+  });
+
+  it('a teacher who always looks at us while he writes on a tablet is writing', () => {
+    const list = scenes('ffff' + 'WWWWWW' + 'ffff');
+    expect(during(list, 10, 26)).toEqual(['writing']);
+    expect(during(list, 28, 38)).toEqual(['facing']);
+  });
+
+  it('stays at the board for a moment before and after writing, but not for long', () => {
+    const list = scenes('fff' + '.www' + '.........' + 'ff');
+    expect(during(list, 9.5, 24)).toEqual(['writing']);
+    expect(during(list, 30, 42)).toEqual(['other']);
+  });
+
   it('sees writing also when no teacher is in the picture', () => {
     const list = scenes('...' + 'wwww' + '......');
     expect(during(list, 7, 18)).toEqual(['writing']);
@@ -135,7 +154,7 @@ describe('speed while the teacher writes or looks at the class', () => {
     }
     // Nobody talks: quick, but not while the student has to copy
     expect(speedDuring('facing', 1.8)).toBe(1.8);
-    expect(speedDuring('writing', 1.8)).toBe(1.25);
+    expect(speedDuring('writing', 1.8)).toBe(1.15);
   });
 
   it('is mixed into the plan of the sound at the right moments', () => {
@@ -149,7 +168,7 @@ describe('speed while the teacher writes or looks at the class', () => {
       { start: 22, end: 40, scene: 'facing' },
     ]);
     const at = (time: number) => plan.find((span) => time >= span.start && time < span.end)?.rate;
-    expect([2, 10, 21, 23, 30, 50].map(at)).toEqual([1.3, 1.09, 1.25, 1.8, 1.49, 1.3]);
+    expect([2, 10, 21, 23, 30, 50].map(at)).toEqual([1.3, 1.09, 1.15, 1.8, 1.49, 1.3]);
     expect(plan[0].start).toBe(0);
     expect(plan[plan.length - 1].end).toBe(60);
     plan.slice(1).forEach((span, i) => expect(span.start).toBeCloseTo(plan[i].end, 5));

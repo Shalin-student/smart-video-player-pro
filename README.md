@@ -57,7 +57,7 @@ Switch it on in the settings of the player, and the lecture sets its own pace:
 
 | What happens in the lecture | Speed |
 | --- | --- |
-| The teacher writes on the board | 1.0× to 1.25× |
+| The teacher writes on the board | 1.0× to 1.2× |
 | He looks at the class and explains | 1.25× to 1.75× |
 | Nobody in the picture, slides: fast talk | 1.0× |
 | Nobody in the picture, slides: slow talk, silence | up to 1.8× |
