@@ -1,0 +1,152 @@
+import React from 'react';
+import { BookOpen, Database, FolderOpen, Gauge, GraduationCap, Keyboard, MonitorSmartphone, Pencil, Smartphone } from 'lucide-react';
+import { SHORTCUTS } from '../player/shortcutList';
+import { supportsFileSystemAccess } from '../lib/fsHandles';
+import '../styles/guide.css';
+import { PageHead } from './PageHead';
+
+interface GuideProps {
+  onGoHome: () => void;
+  onOpenQuickMenu: () => void;
+}
+
+const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] }[] = [
+  {
+    title: 'Add your lectures',
+    icon: <FolderOpen size={20} />,
+    points: [
+      <>
+        Press <b>Add playlist</b> and pick a whole folder. The app only remembers where the videos are. It never copies or uploads them.
+      </>,
+      'Captions (.srt, .vtt) with the same name as the video are found by themselves.',
+      'Did you move the folder or unplug the disk? Connect it again. Your progress and notes are still there.',
+      'YouTube links and links to video files work too.',
+    ],
+  },
+  {
+    title: 'Speed',
+    icon: <Gauge size={20} />,
+    points: [
+      'The speed stays where you set it: after a jump, after a pause, and in the next lecture.',
+      <>
+        <b>Smart Adaptive</b> listens a few seconds ahead. It goes down to 1× when the teacher talks fast, and up to 1.8× when nobody speaks.
+      </>,
+      'Hold Space, or keep a finger on the video, for 2×. Let go, and your speed is back.',
+    ],
+  },
+  {
+    title: 'Write on the video',
+    icon: <Pencil size={20} />,
+    points: [
+      'Pause in fullscreen: the drawing tools come by themselves. On a phone, tap “Write on the video”.',
+      'Hold Space and pull anything to make a copy of it. Tab writes text at the pointer.',
+      'The green tick saves your picture for the PDF of this lecture and plays on.',
+    ],
+  },
+  {
+    title: 'Notebook',
+    icon: <BookOpen size={20} />,
+    points: [
+      'Click anywhere and type. Enter goes to the next row. The video goes on in a small window.',
+      'Paste pictures with Ctrl + V, or drop them on the page. Scroll on at the end for a new page.',
+      <>
+        <b>Save & PDF</b> downloads the pages and saves them. Until then they are only a draft that is lost when you close the app.
+      </>,
+    ],
+  },
+  {
+    title: 'Remember what you learn',
+    icon: <GraduationCap size={20} />,
+    points: [
+      'Press B for a note at this second. A note can become a flashcard.',
+      'Flashcards come back just before you forget them: after a day, then after more and more days.',
+      'The planner spreads a playlist over the days until your exam.',
+      'A day counts for your streak from 50 minutes of study.',
+    ],
+  },
+  {
+    title: 'Phone and tablet',
+    icon: <Smartphone size={20} />,
+    points: [
+      'Tap twice on the left or right side: 10 seconds back or forward.',
+      'In fullscreen, move a finger up or down: brightness on the left, volume on the right.',
+      'In the Notebook, one finger draws and two fingers move and zoom the page. After you use a pen, your hand on the screen does nothing.',
+    ],
+  },
+  {
+    title: 'Your data',
+    icon: <Database size={20} />,
+    points: [
+      'Progress, notes, flashcards and plans are stored only in this browser. There is no account and no server.',
+      'Deleting the website data of your browser deletes them too. So make a backup from time to time: Menu, then Backup.',
+      'A backup is also the way to a new computer or phone. The video files themselves are not in it.',
+    ],
+  },
+];
+
+/** What the app can do, in short, and every key. */
+export const Guide: React.FC<GuideProps> = ({ onGoHome, onOpenQuickMenu }) => (
+  <>
+    <PageHead title="Guide" about="How everything works, and all keys" onGoHome={onGoHome} onOpenQuickMenu={onOpenQuickMenu} />
+    <main className="page-body">
+      <div className="guide-topics">
+        {TOPICS.map(({ title, icon, points }) => (
+          <section key={title} className="card card-pad guide-topic">
+            <h2 className="card-title">
+              {icon} {title}
+            </h2>
+            <ul>
+              {points.map((point, i) => (
+                <li key={i}>{point}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <section className="card card-pad guide-topic is-browser">
+          <h2 className="card-title">
+            <MonitorSmartphone size={20} /> Which browser?
+          </h2>
+          {supportsFileSystemAccess() ? (
+            <p>This browser can remember your folders. After a restart, one click is enough to connect them again.</p>
+          ) : (
+            <p>
+              This browser cannot remember folders, so you choose the videos again after a restart. Your progress stays. Chrome, Edge and other
+              Chromium browsers can remember them, on a computer and on newer Android phones.
+            </p>
+          )}
+        </section>
+      </div>
+
+      <section className="card card-pad">
+        <h2 className="card-title">
+          <Keyboard size={20} /> Keys
+        </h2>
+        <div className="guide-keys">
+          {SHORTCUTS.map((group) => (
+            <div key={group.title}>
+              <h3>{group.title}</h3>
+              <dl>
+                {group.items.map((item) => (
+                  <div key={item.keys.join() + item.does}>
+                    <dt>
+                      {item.keys.map((key, i) =>
+                        key === '…' ? (
+                          <span key={i}>…</span>
+                        ) : (
+                          <kbd key={i} className="kbd">
+                            {key}
+                          </kbd>
+                        )
+                      )}
+                    </dt>
+                    <dd>{item.does}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      </section>
+    </main>
+  </>
+);

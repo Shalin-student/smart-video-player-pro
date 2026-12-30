@@ -654,7 +654,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
               pg.paperStyle === 'lined' || pg.paperStyle === 'grid' || pg.paperStyle === 'plain'
                 ? pg.paperStyle
                 : 'plain',
-            actions: pg.actions.slice(0, 800),
+            actions: pg.actions,
             ...(typeof pg.docText === 'string' && pg.docText.length > 0 ? { docText: pg.docText.slice(0, 20000) } : {}),
             updatedAt: typeof pg.updatedAt === 'string' ? pg.updatedAt : new Date().toISOString(),
           }));

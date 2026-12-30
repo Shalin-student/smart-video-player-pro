@@ -1,27 +1,10 @@
 import React from 'react';
-import {
-  createDefaultState,
-  loadAppState,
-  readLocalEpoch,
-  sanitizeAppState,
-  saveAppState,
-  writeLocalEpoch,
-} from '../lib/storage';
-import {
-  SafetyCopy,
-  loadLatestSafetyCopy,
-  loadStateFromIndexedDb,
-  replaceStateAtomically,
-} from '../lib/idbStore';
-import {
-  RAW_RECOVERY_FORMAT,
-  createBackupFile,
-  fingerprint,
-  rawRecoveryFileName,
-  stripPrivateFieldsDeep,
-  toBackupData,
-} from '../lib/backup';
+import { createDefaultState, loadAppState, readLocalEpoch, sanitizeAppState, saveAppState, writeLocalEpoch } from '../lib/storage';
+import { SafetyCopy, loadLatestSafetyCopy, loadStateFromIndexedDb, replaceStateAtomically } from '../lib/idbStore';
+import { RAW_RECOVERY_FORMAT, createBackupFile, fingerprint, rawRecoveryFileName, stripPrivateFieldsDeep, toBackupData } from '../lib/backup';
+import { downloadFile } from '../lib/download';
 import { PlayerAppState } from '../types/player';
+import { count, readableDate } from './dates';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -33,35 +16,7 @@ interface ErrorBoundaryState {
   errorMessage: string | null;
 }
 
-function triggerDownload(text: string, fileName: string): void {
-  const blob = new Blob([text], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
-
-function formatDateShort(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return 'earlier';
-  return d.toLocaleString(undefined, {
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
-}
-
-export class ErrorBoundary extends React.Component<
-  { children: React.ReactNode },
-  ErrorBoundaryState
-> {
-  private cancelBtnRef = React.createRef<HTMLButtonElement>();
-
+export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, ErrorBoundaryState> {
   public state: ErrorBoundaryState = {
     hasError: false,
     message: '',
@@ -89,14 +44,6 @@ export class ErrorBoundary extends React.Component<
       });
   }
 
-  public componentDidUpdate(_prevProps: { children: React.ReactNode }, prevState: ErrorBoundaryState): void {
-    if (prevState.confirmMode !== this.state.confirmMode && this.state.confirmMode !== 'none') {
-      window.requestAnimationFrame(() => {
-        this.cancelBtnRef.current?.focus();
-      });
-    }
-  }
-
   private handleReload = () => {
     try {
       window.location.reload();
@@ -117,10 +64,10 @@ export class ErrorBoundary extends React.Component<
         const fullCandidate = sanitizeAppState(loaded.state, true);
         const fullRes = await createBackupFile(fullCandidate, { contents: 'full' });
         if (fullRes.ok) {
-          triggerDownload(fullRes.text, fullRes.fileName);
+          downloadFile(fullRes.text, fullRes.fileName, 'application/json');
           this.setState({
             busy: false,
-            statusMessage: `Backup file created: ${fullRes.fileName}. Check your Downloads folder.`,
+            statusMessage: `Saved in your Downloads folder: ${fullRes.fileName}`,
           });
           return;
         }
@@ -139,10 +86,10 @@ export class ErrorBoundary extends React.Component<
       const mirrorState = loadAppState();
       const emergencyRes = await createBackupFile(mirrorState, { contents: 'emergency' });
       if (emergencyRes.ok) {
-        triggerDownload(emergencyRes.text, emergencyRes.fileName);
+        downloadFile(emergencyRes.text, emergencyRes.fileName, 'application/json');
         this.setState({
           busy: false,
-          statusMessage: `Emergency backup created: ${emergencyRes.fileName}. Images and PDF captures may be missing.`,
+          statusMessage: `Saved in your Downloads folder: ${emergencyRes.fileName}. Pictures may be missing.`,
         });
         return;
       }
@@ -155,10 +102,10 @@ export class ErrorBoundary extends React.Component<
         state: cleanedState,
       };
       const fileName = rawRecoveryFileName();
-      triggerDownload(JSON.stringify(rawPayload), fileName);
+      downloadFile(JSON.stringify(rawPayload), fileName, 'application/json');
       this.setState({
         busy: false,
-        statusMessage: `Raw recovery file created: ${fileName}. This file may need repair before it can be restored.`,
+        statusMessage: `Saved in your Downloads folder: ${fileName}. This file needs repair before it can be restored.`,
       });
     } catch {
       this.setState({
@@ -174,7 +121,7 @@ export class ErrorBoundary extends React.Component<
     this.setState({ busy: true, statusMessage: null, errorMessage: null });
     try {
       const loaded = await loadStateFromIndexedDb();
-      const metaEpoch = loaded.status === 'ok' || loaded.status === 'empty' ? loaded.meta?.epoch ?? 0 : 0;
+      const metaEpoch = loaded.status === 'ok' || loaded.status === 'empty' ? (loaded.meta?.epoch ?? 0) : 0;
       const sessionEpoch = Math.max(readLocalEpoch(), metaEpoch);
       const nextState = sanitizeAppState(safetyCopy.copy.state, true);
       const expectedFingerprint = await fingerprint(toBackupData(nextState));
@@ -285,281 +232,79 @@ export class ErrorBoundary extends React.Component<
   public render() {
     if (!this.state.hasError) return this.props.children;
     const { safetyCopy, confirmMode, busy, statusMessage, errorMessage } = this.state;
+    const ask = (mode: ErrorBoundaryState['confirmMode']) => this.setState({ confirmMode: mode, errorMessage: null, statusMessage: null });
+    const playlists = safetyCopy?.copy.state.playlists ?? [];
+    const lectures = playlists.reduce((sum, pl) => sum + pl.videos.length, 0);
 
-    const undoPlaylists = safetyCopy?.copy.state.playlists?.length ?? 0;
-    const undoLectures =
-      safetyCopy?.copy.state.playlists?.reduce((acc, p) => acc + (p.videos?.length ?? 0), 0) ?? 0;
+    const questions = {
+      undo: {
+        title: 'Undo the last restore?',
+        text: `Your library of ${readableDate(safetyCopy?.copy.savedAt ?? null)} comes back (${count(playlists.length, 'playlist')}, ${count(lectures, 'lecture')}). What you studied after that restore is removed.`,
+        yes: 'Undo the restore',
+        run: this.handleConfirmUndo,
+      },
+      reset: {
+        title: 'Reset everything?',
+        text: 'This removes all playlists, progress and notes from the app. A copy is kept in this browser, but save a backup first.',
+        yes: 'Yes, reset',
+        run: () => this.handleConfirmReset(false),
+      },
+      'reset-no-safety': {
+        title: 'No copy can be kept',
+        text: 'Your library could not be read, so no copy of it can be kept. Save a backup first if you can, or cancel.',
+        yes: 'Reset without a copy',
+        run: () => this.handleConfirmReset(true),
+      },
+    };
+    const question = confirmMode === 'none' ? null : questions[confirmMode];
 
     return (
-      <div
-        style={{
-          minHeight: '100vh',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 24,
-          background: 'var(--bg-canvas, #0b0c10)',
-          color: 'var(--text-bright, #f8fafc)',
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-        }}
-      >
-        <div
-          role="region"
-          aria-labelledby="s1-crash-title"
-          style={{
-            maxWidth: 540,
-            width: '100%',
-            padding: 24,
-            borderRadius: 14,
-            background: 'var(--bg-surface, #131620)',
-            border: '1px solid var(--border-strong, rgba(255,255,255,0.16))',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          <h1 id="s1-crash-title" style={{ margin: 0, fontSize: 20, fontWeight: 800 }}>
-            Something went wrong
-          </h1>
-
-          <p
-            style={{
-              margin: 0,
-              fontSize: 13.5,
-              color: 'var(--text-primary, #d4d7e3)',
-              lineHeight: 1.55,
-            }}
-          >
-            Something went wrong. Your saved data has not been changed. Try reloading first. If the
-            problem returns, download a backup before you reset.
+      <main className="lock">
+        <div className="card card-pad crash">
+          <h1>{question ? question.title : 'Something went wrong'}</h1>
+          <p>
+            {question
+              ? question.text
+              : 'Your saved data did not change. Please load the app again. If the problem comes back, save a backup before you reset.'}
           </p>
-
-          <details className="s1-details">
-            <summary className="s1-details-summary s1-focusable">Technical error details</summary>
-            <div className="s1-details-body">
-              <code style={{ wordBreak: 'break-word' }}>{this.state.message}</code>
-            </div>
-          </details>
-
           {statusMessage && (
-            <div className="s1-status-msg" role="status">
-              <span>{statusMessage}</span>
-            </div>
+            <p className="good-news" role="status">
+              {statusMessage}
+            </p>
           )}
-
           {errorMessage && (
-            <div className="s1-error-box" role="alert">
-              <div className="s1-error-main">
-                <span>{errorMessage}</span>
-              </div>
-            </div>
+            <p className="problem" role="alert">
+              {errorMessage}
+            </p>
           )}
-
-          {confirmMode === 'none' && (
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', paddingTop: 4 }}>
-              <button
-                type="button"
-                className="btn-primary s1-focusable"
-                disabled={busy}
-                onClick={this.handleReload}
-              >
-                Reload App
+          <div className="crash-buttons">
+            {question ? (
+              <button type="button" className="btn" autoFocus disabled={busy} onClick={() => ask('none')}>
+                Cancel
               </button>
-              <button
-                type="button"
-                className="btn-secondary s1-focusable"
-                disabled={busy}
-                onClick={this.handleDownloadBackup}
-              >
-                {busy ? 'Working…' : 'Download Backup'}
+            ) : (
+              <button type="button" className="btn is-yellow" disabled={busy} onClick={this.handleReload}>
+                Load again
               </button>
-              {safetyCopy && (
-                <button
-                  type="button"
-                  className="btn-secondary s1-focusable"
-                  disabled={busy}
-                  onClick={() =>
-                    this.setState({ confirmMode: 'undo', errorMessage: null, statusMessage: null })
-                  }
-                >
-                  Undo Last Restore
-                </button>
-              )}
-              <button
-                type="button"
-                className="s1-danger-btn s1-focusable"
-                disabled={busy}
-                onClick={() =>
-                  this.setState({ confirmMode: 'reset', errorMessage: null, statusMessage: null })
-                }
-              >
-                Reset Everything…
+            )}
+            <button type="button" className="btn" disabled={busy} onClick={() => void this.handleDownloadBackup()}>
+              {busy ? 'One moment…' : 'Save a backup'}
+            </button>
+            {!question && safetyCopy && (
+              <button type="button" className="btn" disabled={busy} onClick={() => ask('undo')}>
+                Undo the last restore
               </button>
-            </div>
-          )}
-
-          {confirmMode === 'undo' && safetyCopy && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="s1-crash-undo-title"
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                background: 'var(--bg-subtle, #10121a)',
-                border: '1px solid var(--border-strong, rgba(255,255,255,0.16))',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
-              <h2 id="s1-crash-undo-title" style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>
-                Undo last restore?
-              </h2>
-              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
-                Your library from {formatDateShort(safetyCopy.copy.savedAt)} will come back (
-                {undoPlaylists} playlist{undoPlaylists === 1 ? '' : 's'}, {undoLectures} lecture
-                {undoLectures === 1 ? '' : 's'}). Study progress made after that restore will be
-                removed. Download a backup first if you want to keep it.
-              </p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                <button
-                  ref={this.cancelBtnRef}
-                  type="button"
-                  className="btn-secondary s1-focusable"
-                  disabled={busy}
-                  onClick={() => this.setState({ confirmMode: 'none', errorMessage: null })}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary s1-focusable"
-                  disabled={busy}
-                  onClick={this.handleDownloadBackup}
-                >
-                  Download Backup
-                </button>
-                <button
-                  type="button"
-                  className="s1-danger-btn s1-focusable"
-                  disabled={busy}
-                  onClick={this.handleConfirmUndo}
-                >
-                  {busy ? 'Restoring…' : 'Undo Restore'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {confirmMode === 'reset' && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="s1-crash-reset-title"
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                background: 'var(--bg-subtle, #10121a)',
-                border: '1px solid var(--danger, #fb7185)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
-              <h2 id="s1-crash-reset-title" style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>
-                Reset everything?
-              </h2>
-              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
-                This removes all playlists, progress and notes from the app. A safety copy is kept
-                in this browser, but download a backup first.
-              </p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                <button
-                  ref={this.cancelBtnRef}
-                  type="button"
-                  className="btn-secondary s1-focusable"
-                  disabled={busy}
-                  onClick={() => this.setState({ confirmMode: 'none', errorMessage: null })}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary s1-focusable"
-                  disabled={busy}
-                  onClick={this.handleDownloadBackup}
-                >
-                  Download Backup
-                </button>
-                <button
-                  type="button"
-                  className="s1-danger-btn s1-focusable"
-                  disabled={busy}
-                  onClick={() => this.handleConfirmReset(false)}
-                >
-                  {busy ? 'Resetting…' : 'Yes, Reset'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {confirmMode === 'reset-no-safety' && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="s1-crash-reset-nosafety-title"
-              style={{
-                padding: 14,
-                borderRadius: 10,
-                background: 'var(--bg-subtle, #10121a)',
-                border: '1px solid var(--danger, #fb7185)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
-              <h2
-                id="s1-crash-reset-nosafety-title"
-                style={{ margin: 0, fontSize: 15, fontWeight: 800 }}
-              >
-                No safety copy can be saved
-              </h2>
-              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
-                Your current library could not be read from storage, so a safety copy cannot be kept
-                before resetting. Download a backup first if possible, or cancel.
-              </p>
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                <button
-                  ref={this.cancelBtnRef}
-                  type="button"
-                  className="btn-secondary s1-focusable"
-                  disabled={busy}
-                  onClick={() => this.setState({ confirmMode: 'none', errorMessage: null })}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary s1-focusable"
-                  disabled={busy}
-                  onClick={this.handleDownloadBackup}
-                >
-                  Download Backup
-                </button>
-                <button
-                  type="button"
-                  className="s1-danger-btn s1-focusable"
-                  disabled={busy}
-                  onClick={() => this.handleConfirmReset(true)}
-                >
-                  {busy ? 'Resetting…' : 'Reset Without Safety Copy'}
-                </button>
-              </div>
-            </div>
-          )}
+            )}
+            <button type="button" className="btn is-danger" disabled={busy} onClick={() => (question ? void question.run() : ask('reset'))}>
+              {question ? question.yes : 'Reset everything'}
+            </button>
+          </div>
+          <details className="more">
+            <summary>Technical details</summary>
+            <code>{this.state.message}</code>
+          </details>
         </div>
-      </div>
+      </main>
     );
   }
 }

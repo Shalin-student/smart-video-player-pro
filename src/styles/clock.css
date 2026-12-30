@@ -1,0 +1,116 @@
+/*
+ * The digital clock. Shalin wants it exactly as in the old version: do not change its look.
+ * That is why it has its own fixed colours here and does not use those of the themes.
+ */
+
+.clock {
+  /* It changes every second: nothing else has to be laid out again */
+  contain: layout style;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock.is-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 268px;
+  margin-top: -6px;
+  padding: 13px 26px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  text-align: center;
+  line-height: normal;
+}
+.is-hero .clock-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  font-family: var(--font-num);
+}
+.is-hero .clock-time {
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+.is-hero .clock-half {
+  margin-left: 7px;
+  font-size: 18px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  opacity: 0.92;
+}
+.is-hero .clock-date {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-variant-numeric: normal;
+  opacity: 0.72;
+}
+[data-theme='neobrutalism'] .clock.is-hero {
+  background: #ffe033;
+  color: #0d0d0d;
+  border: 3.5px solid #000000;
+  box-shadow: 5px 5px 0 #000000;
+}
+[data-theme='alabaster'] .clock.is-hero {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+/* The old header behind the clock was dark, the new one is blue: these are the colours it had there */
+[data-theme='obsidian'] .clock.is-hero {
+  background: #242734;
+}
+[data-theme='oled'] .clock.is-hero {
+  background: #1a1c20;
+}
+
+.clock.is-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 46px;
+  padding: 0 22px;
+  border: 2px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  background: #131620;
+  color: #f8fafc;
+  font: 900 20px/1 var(--font-num);
+  letter-spacing: 0.03em;
+}
+.is-compact .clock-half {
+  margin-left: 2px;
+  font-size: 13px;
+  opacity: 0.88;
+}
+[data-theme='alabaster'] .clock.is-compact {
+  border-color: rgba(15, 23, 42, 0.16);
+  background: #ffffff;
+  color: #0f172a;
+}
+[data-theme='oled'] .clock.is-compact {
+  border-color: #2e2e3a;
+  background: #0b0b0e;
+  color: #ffffff;
+}
+[data-theme='neobrutalism'] .clock.is-compact {
+  background: #ffe033;
+  color: #000000;
+  border: 3px solid #000000;
+  border-radius: 0;
+  box-shadow: 4px 4px 0 #000000;
+}
+@media (max-width: 380px) {
+  .clock.is-compact {
+    padding: 0 12px;
+  }
+}

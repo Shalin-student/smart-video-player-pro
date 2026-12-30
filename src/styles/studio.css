@@ -1,0 +1,128 @@
+/* Pause Studio: drawing and writing on the paused picture */
+
+/* The picture makes room for the tools, so nothing of it is covered while the student draws */
+.stage[data-room='full'],
+.stage[data-room='row'] {
+  --room-left: calc(60px + var(--safe-left));
+}
+.stage[data-room] .picture:not(.is-pip) {
+  inset: var(--room-top, 0) var(--room-right, 0) var(--room-bottom, 0) var(--room-left, 0);
+}
+.is-full .stage.in-studio {
+  overflow: clip;
+}
+.stage.in-studio .picture {
+  transform-origin: 0 0;
+}
+.studio-view {
+  position: absolute;
+  z-index: 5;
+  inset: var(--room-top, 0) var(--room-right, 0) var(--room-bottom, 0) var(--room-left, 0);
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.studio-frame {
+  position: absolute;
+}
+.studio-frame .sheet:not(.is-idle) {
+  pointer-events: auto;
+}
+.studio {
+  display: contents;
+}
+
+.studio-text {
+  position: absolute;
+  z-index: 21;
+  left: 50%;
+  bottom: calc(var(--room-bottom, 0px) + 14px + var(--safe-bottom));
+  translate: -50% 0;
+  width: max-content;
+  max-width: calc(100% - var(--room-left, 0px) - var(--room-right, 0px) - 16px);
+  padding: 5px 9px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+.studio-text .text-tools {
+  justify-content: center;
+}
+.studio-zoom {
+  position: absolute;
+  z-index: 21;
+  right: calc(var(--room-right, 0px) + 14px);
+  bottom: calc(var(--room-bottom, 0px) + 14px + var(--safe-bottom));
+}
+
+.studio-note {
+  position: absolute;
+  z-index: 22;
+  top: calc(var(--room-top, 8px) + 12px);
+  right: calc(var(--room-right, 0px) + 14px);
+  display: grid;
+  gap: 10px;
+  width: min(340px, calc(100% - 28px));
+  padding: 12px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.studio-note-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studio-note-head strong {
+  flex: 1;
+}
+.studio-note .field {
+  min-height: 150px;
+}
+.studio-shots {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.studio-shots span {
+  position: relative;
+}
+.studio-shots img {
+  display: block;
+  width: 100%;
+  border: 2px solid var(--line);
+}
+.studio-shots button {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 2px solid #000;
+  background: var(--pink);
+  color: #0a0a0a;
+}
+.studio-export {
+  margin-top: 14px;
+}
+.write-here {
+  position: absolute;
+  z-index: 6;
+  top: calc(12px + var(--safe-top));
+  right: calc(14px + var(--safe-right));
+}
+@media (max-width: 680px), (max-height: 480px) {
+  .studio-note .field {
+    min-height: 92px;
+  }
+}

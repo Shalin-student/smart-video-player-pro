@@ -1,0 +1,305 @@
+/* Study screen: lecture list + player. On narrow screens the list goes under the video. */
+
+.study {
+  display: flex;
+  min-height: 100dvh;
+}
+
+.lectures {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  width: clamp(290px, 26vw, 400px);
+  height: 100dvh;
+  flex-shrink: 0;
+  background: var(--canvas);
+  border-right: var(--bw) solid var(--line);
+  padding-left: var(--safe-left);
+}
+.lectures-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(11px + var(--safe-top)) 14px 11px;
+  background: var(--blue);
+  border-bottom: var(--bw) solid var(--line);
+}
+.lectures-head {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  background: var(--card);
+  border-bottom: var(--bw-thin) solid var(--line);
+}
+.lectures-head h2 {
+  font: 800 17px/1.25 var(--font-head);
+  color: var(--ink);
+}
+.lectures-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.lectures-progress .meter {
+  flex: 1;
+}
+
+.lectures-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 12px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.lectures-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.lecture {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  overflow: hidden;
+  /* Long lists: rows outside of the view cost nothing */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 60px;
+}
+[data-theme='neobrutalism'] .lecture {
+  overflow: visible;
+  box-shadow: 3px 3px 0 #000;
+}
+.lecture.is-active {
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.lecture.is-moving {
+  opacity: 0.45;
+}
+.lecture.is-target {
+  outline: 3px dashed var(--blue);
+  outline-offset: 2px;
+}
+.lecture-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 56px;
+  padding: 8px 6px 8px 10px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.lecture-num {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  min-width: 32px;
+  height: 28px;
+  padding: 0 5px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: calc(var(--radius-sm) / 1.4);
+  background: var(--sunken);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+.lecture.is-active .lecture-num {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.lecture-text {
+  min-width: 0;
+}
+.lecture-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.32;
+}
+.lecture-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  opacity: 0.86;
+}
+.lecture.is-active .lecture-info {
+  opacity: 1;
+}
+.lecture-tag {
+  padding: 0 5px;
+  border: 1.5px solid currentColor;
+  font-size: 10px;
+  font-weight: 800;
+}
+.lecture-tag.is-missing {
+  background: var(--yellow);
+  color: var(--on-yellow);
+  border-color: var(--line);
+}
+.lecture-tools {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+.lecture-tools button,
+.lecture-grip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0.6;
+}
+.lecture-grip {
+  width: 22px;
+  cursor: grab;
+  touch-action: none;
+}
+.lecture-tools button:hover {
+  opacity: 1;
+  color: var(--bad);
+}
+.lecture.is-active .lecture-tools button:hover {
+  color: var(--yellow);
+}
+.lecture-part {
+  position: absolute;
+  inset: auto auto 0 0;
+  height: 4px;
+  background: var(--yellow);
+  border-top: 1px solid var(--line);
+}
+@media (hover: hover) {
+  .lecture:not(.is-active):hover {
+    background: var(--hover);
+  }
+  .lecture-tools {
+    opacity: 0;
+  }
+  .lecture:hover .lecture-tools,
+  .lecture:focus-within .lecture-tools {
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .lecture-tools button {
+    width: 40px;
+    height: 48px;
+  }
+  .lecture-grip {
+    width: 34px;
+    height: 48px;
+  }
+}
+
+.lectures-foot {
+  display: flex;
+  gap: 8px;
+  padding: 11px 14px calc(11px + var(--safe-bottom));
+  background: var(--card);
+  border-top: var(--bw) solid var(--line);
+}
+.lectures-space {
+  flex: 1;
+}
+
+/* Folded: only the numbers */
+.lectures.is-rail {
+  width: calc(66px + var(--safe-left));
+  align-items: center;
+  gap: 10px;
+  padding: calc(12px + var(--safe-top)) 0 calc(10px + var(--safe-bottom)) var(--safe-left);
+}
+.rail-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 2px 6px;
+  overflow-y: auto;
+  scrollbar-width: none;
+  list-style: none;
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+.rail-list button {
+  width: 42px;
+  height: 36px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+.rail-list .is-done {
+  background: var(--mint);
+  color: var(--on-tint);
+}
+.rail-list .is-active {
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.rail-count {
+  font-size: 11px;
+  font-weight: 800;
+}
+
+@media (max-width: 900px) {
+  .study {
+    flex-direction: column-reverse;
+    height: 100dvh;
+    justify-content: flex-end;
+  }
+  .lectures {
+    position: static;
+    flex: 1;
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    margin-top: 10px;
+    border-right: 0;
+    border-top: var(--bw) solid var(--line);
+    padding-right: var(--safe-right);
+  }
+  .lectures-top {
+    display: none;
+  }
+  .lectures-fold {
+    display: none;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .study .lectures {
+    display: none;
+  }
+}
+
+/* ---------- Select ---------- */

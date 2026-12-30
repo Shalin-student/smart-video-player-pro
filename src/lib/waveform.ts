@@ -16,7 +16,6 @@ export async function extractAudioWaveformPeaks(
 ): Promise<number[] | null> {
   const peakCount = options?.peakCount ?? PEAK_COUNT;
   if (!src || src.startsWith('https://www.youtube.com')) return null;
-  if (options?.durationSec && options.durationSec > MAX_DECODE_DURATION_SEC) return null;
   if (options?.signal?.aborted) return null;
 
   const memHit = memoryCache.get(cacheKey);
@@ -28,6 +27,8 @@ export async function extractAudioWaveformPeaks(
     memoryCache.set(cacheKey, idbHit);
     return idbHit;
   }
+  // Long lectures get their waveform from the Smart Adaptive scan instead (see rememberWaveform)
+  if (options?.durationSec && options.durationSec > MAX_DECODE_DURATION_SEC) return null;
 
   try {
     const resp = await fetch(src, { signal: options?.signal });
@@ -83,4 +84,10 @@ export async function extractAudioWaveformPeaks(
   } catch {
     return null;
   }
+}
+
+/** Keeps a waveform that was already measured somewhere else, so any lecture length can have one. */
+export async function rememberWaveform(cacheKey: string, peaks: number[]): Promise<void> {
+  memoryCache.set(cacheKey, peaks);
+  await saveWaveformToIndexedDb(cacheKey, peaks).catch(() => {});
 }

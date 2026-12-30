@@ -1,0 +1,448 @@
+/* Home: header, today, playlists */
+
+.home-head {
+  display: grid;
+  grid-template-columns: 1fr minmax(320px, 520px) 1fr;
+  grid-template-areas:
+    'title clock me'
+    'actions search progress';
+  align-items: center;
+  gap: 18px 24px;
+  padding: calc(20px + var(--safe-top)) calc(var(--page) + var(--safe-right)) 22px calc(var(--page) + var(--safe-left));
+  background: var(--blue);
+  color: var(--on-blue);
+  border-bottom: var(--bw) solid var(--line);
+}
+.home-title {
+  grid-area: title;
+  min-width: 0;
+}
+.home-title h1 {
+  font: 800 clamp(28px, 3.4vw, 52px) / 1 var(--font-head);
+  letter-spacing: -0.03em;
+}
+.home-title p {
+  max-width: 46ch;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.home-head .clock {
+  grid-area: clock;
+  justify-self: center;
+}
+.home-me {
+  grid-area: me;
+  justify-self: end;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.home-streak .num {
+  font-size: 18px;
+}
+.home-streak small {
+  font-size: 11px;
+}
+.home-profile {
+  min-width: 0;
+  padding-left: 7px;
+}
+.home-profile img,
+.home-profile span {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.home-profile b {
+  max-width: 130px;
+}
+.home-actions {
+  grid-area: actions;
+  display: flex;
+  gap: 10px;
+}
+.home-search {
+  grid-area: search;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 48px;
+  padding: 0 6px 0 14px;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+.home-search:focus-within {
+  outline: 3px solid var(--yellow);
+}
+.home-search svg {
+  flex-shrink: 0;
+}
+.home-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-weight: 600;
+}
+.home-search button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.home-search .home-command {
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.home-progress {
+  grid-area: progress;
+  justify-self: end;
+}
+
+.home-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  padding: var(--gap) calc(var(--page) + var(--safe-right)) 40px calc(var(--page) + var(--safe-left));
+}
+
+.today {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  box-shadow: var(--shadow-sm);
+}
+.today .chip {
+  min-height: 34px;
+}
+.today-goal {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+}
+.today-goal > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.today-goal .meter {
+  flex: 1;
+}
+.today-goal .meter > span {
+  background: var(--good);
+}
+
+.continue {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px 18px;
+  overflow: hidden;
+}
+[data-theme='neobrutalism'] .continue {
+  overflow: visible;
+}
+.continue-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.continue-text small {
+  font-weight: 800;
+  color: var(--muted);
+}
+.continue-text strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 800 clamp(16px, 1.6vw, 20px) / 1.25 var(--font-head);
+  color: var(--ink);
+}
+.continue-text .num {
+  font-size: 12px;
+}
+.continue-part {
+  position: absolute;
+  inset: auto auto 0 0;
+  height: 7px;
+  background: var(--blue);
+  border-top: var(--bw-thin) solid var(--line);
+}
+
+.home-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 12px;
+}
+.home-tools .segment {
+  min-width: 0;
+}
+
+.playlists {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: clamp(14px, 1.8vw, 26px);
+}
+.playlists.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr));
+}
+.playlist {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  transition:
+    transform 0.14s ease,
+    box-shadow 0.14s ease;
+}
+@media (hover: hover) {
+  [data-theme='neobrutalism'] .playlist:hover {
+    transform: translate(-3px, -3px);
+    box-shadow: 9px 9px 0 #000;
+  }
+}
+.playlist-cover {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-bottom: var(--bw) solid var(--line);
+  border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0 14px, transparent 14px 28px), var(--cover, var(--blue));
+  color: #fff;
+  overflow: hidden;
+}
+.playlist-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.playlist-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  gap: 7px;
+}
+@media (hover: hover) {
+  .playlist-tools {
+    opacity: 0;
+    transition: opacity 0.14s ease;
+  }
+  .playlist:hover .playlist-tools,
+  .playlist-tools:focus-within {
+    opacity: 1;
+  }
+}
+.playlist-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.playlist-body h2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font: 800 19px/1.2 var(--font-head);
+  color: var(--ink);
+}
+.playlist-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.playlist-about {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--muted);
+}
+.playlist-next {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.playlist-next svg {
+  flex-shrink: 0;
+}
+.playlist-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  color: var(--ink);
+  font-size: 13px;
+}
+.playlist-progress .meter {
+  flex: 1;
+}
+.playlist-new {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  min-height: 200px;
+  padding: 20px;
+  border: var(--bw) dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--yellow);
+  color: var(--on-yellow);
+  font-size: 13px;
+}
+.playlist-new strong {
+  font: 800 19px/1.2 var(--font-head);
+}
+.playlist-new.is-target {
+  background: var(--mint);
+  border-style: solid;
+}
+.home-more {
+  justify-self: center;
+}
+.home-empty {
+  padding: 24px 0;
+  font-weight: 700;
+}
+
+@media (max-width: 1120px) {
+  .home-head {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'title title me'
+      'clock search search'
+      'actions actions progress';
+    gap: 14px;
+  }
+  .home-head .clock {
+    margin: 0;
+  }
+}
+@media (max-width: 720px) {
+  .home-head {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      'title me'
+      'clock clock'
+      'search search'
+      'actions progress';
+    padding-top: calc(14px + var(--safe-top));
+    padding-bottom: 16px;
+  }
+  .home-head .clock {
+    justify-self: stretch;
+  }
+  .home-title p,
+  .home-profile b,
+  .home-lock,
+  .home-streak small {
+    display: none;
+  }
+  .home-me {
+    gap: 8px;
+  }
+  .home-streak {
+    padding: 0 10px;
+  }
+  .home-profile {
+    padding: 0 7px;
+  }
+  /* Customize and Guide are in the menu */
+  .home-actions .btn:not(:first-child) {
+    display: none;
+  }
+  .home-actions,
+  .home-progress {
+    justify-self: stretch;
+  }
+  .home-actions .btn:first-child {
+    flex: 1;
+  }
+  .home-actions .btn,
+  .home-progress {
+    padding: 0 10px;
+  }
+  .home-tools > * {
+    flex: 1 1 100%;
+  }
+  .today {
+    flex-wrap: wrap;
+  }
+  .today-goal {
+    flex-basis: 100%;
+  }
+  .today .chip {
+    flex: 1;
+    min-height: 42px;
+    justify-content: center;
+  }
+  .continue {
+    gap: 10px;
+    padding: 12px 12px 17px;
+  }
+  .home-tools .segment {
+    flex: 1;
+  }
+}
+@media (max-width: 360px) {
+  .home-head {
+    grid-template-areas:
+      'title me'
+      'clock clock'
+      'search search'
+      'actions actions'
+      'progress progress';
+  }
+  .home-progress {
+    justify-self: stretch;
+  }
+  .home-profile {
+    display: none;
+  }
+}

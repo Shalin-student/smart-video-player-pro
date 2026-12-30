@@ -1,0 +1,483 @@
+/* My progress: numbers, charts, study days, badges, storage */
+
+:root {
+  --heat-1: #c9cdff;
+  --heat-2: #8d96ff;
+  --heat-3: #4452ff;
+  --heat-4: #1c2494;
+  --heat-ink-low: #0a0a0a;
+  --heat-ink-high: #ffffff;
+}
+/* On a dark page more study is lighter, so that the strongest step stands out */
+[data-theme='obsidian'],
+[data-theme='oled'] {
+  --heat-1: #2a2f63;
+  --heat-2: #4249a6;
+  --heat-3: #7c84ff;
+  --heat-4: #c5c9ff;
+  --heat-ink-low: #ffffff;
+  --heat-ink-high: #0a0a0a;
+}
+
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+}
+.scope .select {
+  flex: 0 1 420px;
+}
+.scope p {
+  flex: 1 1 280px;
+}
+.card-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.progress .card > .card-title {
+  margin-bottom: 12px;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: var(--gap);
+}
+.stat {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 16px;
+  color: var(--ink);
+}
+[data-theme='neobrutalism'] .stat.is-yellow {
+  background: var(--yellow);
+}
+[data-theme='neobrutalism'] .stat.is-mint {
+  background: var(--mint);
+}
+[data-theme='neobrutalism'] .stat.is-lavender {
+  background: var(--lavender);
+}
+[data-theme='neobrutalism'] .stat.is-pink {
+  background: var(--pink);
+}
+.stat h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 800 14px var(--font-body);
+}
+.stat strong {
+  font-size: clamp(30px, 3.2vw, 42px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+}
+.stat strong small {
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.stat p {
+  font-size: 13px;
+  font-weight: 600;
+}
+.stat .meter {
+  background: var(--card);
+}
+.stat .chip {
+  justify-self: start;
+}
+.goal-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.goal-form .field {
+  width: 100px;
+  min-height: 38px;
+}
+
+.progress-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+.progress-two.is-even {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+@media (max-width: 900px) {
+  .progress-two,
+  .progress-two.is-even {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------- Bars ---------- */
+
+.readout {
+  min-height: 22px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.chart-plot {
+  position: relative;
+  height: 210px;
+  margin: 18px 0 24px 58px;
+}
+.chart-tick {
+  position: absolute;
+  right: 100%;
+  left: -58px;
+  translate: 0 50%;
+  padding-right: 10px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--muted);
+}
+.chart-tick::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  width: 100cqw;
+  height: 1px;
+  background: var(--grid-line);
+}
+.chart {
+  container-type: inline-size;
+  overflow: hidden;
+}
+.chart-line {
+  position: absolute;
+  z-index: 1;
+  inset-inline: 0;
+  border-top: 2px dashed var(--ink);
+  pointer-events: none;
+}
+.chart-line span {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  padding: 0 5px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 800;
+}
+.chart-bars {
+  position: relative;
+  display: flex;
+  height: 100%;
+}
+.chart-bars button {
+  flex: 1 1 0;
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.chart-bars .is-chosen {
+  background: var(--grid-line);
+}
+.chart-bar {
+  width: min(24px, 100% - 4px);
+  border-radius: min(4px, var(--radius-sm)) min(4px, var(--radius-sm)) 0 0;
+  background: var(--blue);
+}
+.chart-label {
+  position: absolute;
+  top: calc(100% + 5px);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+/* Many bars on a small card: only every second label, always with the last one */
+@container (max-width: 640px) {
+  .chart-bars.is-dense button:nth-last-child(even) .chart-label {
+    display: none;
+  }
+}
+
+/* ---------- Study days ---------- */
+
+.heat {
+  background: var(--sunken);
+  color: var(--ink);
+}
+.heat.level-1 {
+  background: var(--heat-1);
+  color: var(--heat-ink-low);
+}
+.heat.level-2 {
+  background: var(--heat-2);
+  color: var(--heat-ink-low);
+}
+.heat.level-3 {
+  background: var(--heat-3);
+  color: var(--heat-ink-high);
+}
+.heat.level-4 {
+  background: var(--heat-4);
+  color: var(--heat-ink-high);
+}
+.heat.is-future,
+.heat.is-before {
+  background: transparent;
+  color: var(--muted);
+}
+.month .heat {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  min-height: clamp(46px, 6vw, 72px);
+  padding: 6px 8px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  line-height: 1.1;
+}
+.month .heat small {
+  font-size: 12px;
+  font-weight: 700;
+}
+.month .heat.is-future,
+.month .heat.is-before {
+  border-color: var(--grid-line);
+}
+.month .heat.is-today {
+  outline: 3px solid var(--orange);
+  outline-offset: 1px;
+}
+.month .heat.is-start {
+  border-style: dashed;
+}
+@media (max-width: 640px) {
+  .month .heat {
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0;
+  }
+  .month .heat small {
+    display: none;
+  }
+}
+.year {
+  display: flex;
+  gap: 3px;
+  margin-top: 10px;
+  padding-bottom: 8px;
+  overflow-x: auto;
+}
+.year-week {
+  display: grid;
+  gap: 3px;
+  flex: 1 0 13px;
+}
+.year-week > span {
+  width: 0;
+  height: 16px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.year .heat {
+  aspect-ratio: 1;
+  max-width: 24px;
+  border-radius: min(3px, var(--radius-sm));
+}
+.year .heat.level-0:not(.is-future, .is-before) {
+  background: var(--grid-line);
+}
+.heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.heat-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.heat-legend i {
+  width: 14px;
+  height: 14px;
+}
+.heat-legend .level-0 {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+
+/* ---------- Playlists, repeated parts, badges ---------- */
+
+.course-rows,
+.moment-rows {
+  display: grid;
+  gap: 4px;
+}
+.course-rows button,
+.moment-rows button {
+  display: grid;
+  align-items: center;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 7px 10px;
+  border: var(--bw-thin) solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+}
+.course-rows button {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.course-rows .num {
+  font-size: 12px;
+  text-align: right;
+}
+.course-rows button[aria-pressed='true'] {
+  border-color: var(--line);
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.moment-rows button {
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  min-height: 44px;
+}
+@media (hover: hover) {
+  .course-rows button:not([aria-pressed='true']):hover,
+  .moment-rows button:hover {
+    background: var(--hover);
+  }
+}
+
+.badges {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 12px;
+}
+.badge {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+}
+.badge > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 3px 8px;
+}
+.badge b {
+  font: 800 15px var(--font-head);
+}
+.badge p {
+  grid-column: 1 / -1;
+  font-size: 12px;
+}
+.badge .meter {
+  height: 10px;
+}
+.badge small {
+  font-size: 11px;
+}
+.badge-tier {
+  justify-self: end;
+  font-size: 11px;
+  font-weight: 800;
+}
+.badge-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+}
+.badge.tier-0 {
+  background: var(--sunken);
+}
+.badge.tier-0 .badge-icon {
+  color: var(--muted);
+}
+.badge.tier-1 .badge-icon {
+  background: var(--orange);
+  color: var(--on-tint);
+}
+.badge.tier-2 .badge-icon {
+  background: #cfd4dc;
+  color: #0a0a0a;
+}
+.badge.tier-3 .badge-icon {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.badge.tier-4 .badge-icon {
+  background: #7dd3fc;
+  color: #0a0a0a;
+}
+
+/* ---------- Storage ---------- */
+
+.storage {
+  display: grid;
+  gap: 14px;
+}
+.progress .card.storage > .card-title,
+.progress .card.backup > .card-title {
+  margin: 0;
+}
+.storage dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+.storage dl > div {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+}
+.storage dt {
+  font-size: 12px;
+  font-weight: 700;
+}
+.storage dd {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--ink);
+}

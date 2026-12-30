@@ -1,0 +1,1109 @@
+import React, { lazy, memo, MutableRefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Flame, Menu, Pencil, Play, Upload, Zap } from 'lucide-react';
+import { DigitalClock } from '../components/DigitalClock';
+import { StudyTimer, useTimer } from '../app/StudyTimer';
+import type { RibbonRoom } from '../draw/Ribbon';
+import { bindMediaSessionHandlers, updateMediaSessionMetadata, updateMediaSessionPosition } from '../lib/mediaSession';
+import { rememberWaveform } from '../lib/waveform';
+import {
+  Bookmark,
+  BookmarkTag,
+  LoopMode,
+  PdfQueueItem,
+  PlayerSettings,
+  Playlist,
+  SubtitleTrack,
+  VideoFilters,
+  VideoItem,
+  WhiteboardPage,
+} from '../types/player';
+import { formatTime, generateId } from '../utils/format';
+import { parseSubtitleText } from '../utils/subtitles';
+import { parseSubtitleFilename } from '../lib/subtitleMatcher';
+import { useSmartAdaptive } from './adaptive/useSmartAdaptive';
+import { CaptionMenu } from './CaptionMenu';
+import { Captions } from './Captions';
+import { captureFrame, captureYouTubePoster, downloadUrl, fileNamePart, youTubePoster } from './capture';
+import { PlaybackClock } from './clock';
+import { Controls, StageMenu } from './Controls';
+import { useMedia } from './Popover';
+import '../styles/player.css';
+import { cleanSpeed, SpeedController } from './speed/SpeedController';
+import { formatSpeed } from './speed/useSpeed';
+import { SpeedMenu } from './SpeedMenu';
+import {
+  ConnectVideoCard,
+  LectureDone,
+  LoopBar,
+  MiniPlayerBar,
+  MiniScrubBar,
+  NotebookPip,
+  PipSize,
+  QuickNoteBox,
+  QuickNoteDraft,
+  StatsHud,
+  TouchButtons,
+} from './StageParts';
+import type { StudyTab } from './StudySidebar';
+import type { StudioHandle } from './studio/PauseStudio';
+import { Timeline } from './Timeline';
+import { useAmbientGlow } from './useAmbientGlow';
+import { useAudioFx } from './useAudioFx';
+import { useClipRecorder } from './useClipRecorder';
+import { useDrag } from './useDrag';
+import { useFlash } from './useFlash';
+import { useFullscreen } from './useFullscreen';
+import { LoopRange, StartRequest, usePlayback } from './usePlayback';
+import { PlayerActions, usePlayerShortcuts } from './usePlayerShortcuts';
+import { useStageGestures } from './useStageGestures';
+import { WatchProgress } from './WatchRecorder';
+
+const loadStudio = () => import('./studio/PauseStudio');
+const loadNotebook = () => import('../notebook/Notebook');
+const loadSidebar = () => import('./StudySidebar');
+const PauseStudio = lazy(loadStudio);
+const Notebook = lazy(loadNotebook);
+const StudySidebar = lazy(() => loadSidebar().then((m) => ({ default: m.StudySidebar })));
+
+type NewPage = Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>;
+type Tone = 'default' | 'success' | 'info';
+
+/** What the rest of the app can do with the player. */
+export interface StageController {
+  /** For the lecture that is open already. */
+  begin: (at: number | null, play: boolean) => void;
+  play: () => void;
+  pause: () => void;
+  saveProgress: () => void;
+}
+
+export interface StageActions {
+  updateSettings: (change: (settings: PlayerSettings) => PlayerSettings) => void;
+  toggleTheater: () => void;
+  cycleLoop: () => void;
+  setRange: (range: LoopRange) => void;
+  progress: (progress: WatchProgress) => void;
+  playing: (playing: boolean) => void;
+  ended: () => void;
+  replayed: (videoId: string, time: number, duration: number) => void;
+  next: () => void;
+  previous: () => void;
+  toggleComplete: (videoId: string) => void;
+  addBookmark: (note: { timestamp: number; title: string; note: string; tag: BookmarkTag; thumbnail?: string }) => void;
+  updateBookmark: (id: string, patch: { title: string; note: string; tag: BookmarkTag }) => void;
+  deleteBookmark: (id: string) => void;
+  makeCard: (bookmark: Bookmark) => void;
+  queuePages: (pages: NewPage[]) => void;
+  deletePage: (id: string) => void;
+  exportPdf: (pages?: NewPage[]) => void;
+  reconnectFolder: () => void;
+  chooseFolder: () => void;
+  unlockFile: (videoId: string) => void;
+  lost: (videoId: string) => void;
+  rename: (videoId: string, title: string) => void;
+  addCaptions: (videoId: string, track: SubtitleTrack) => void;
+  pickCaptions: (videoId: string, trackId: string) => void;
+  importCaptions: (files: File[]) => void;
+  importCaptionFolder: () => void;
+  saveNotebook: (videoId: string, pages: WhiteboardPage[]) => void;
+  dropFiles: (files: FileList | File[]) => void;
+  openImport: () => void;
+  openShortcuts: () => void;
+  openQuickMenu: () => void;
+  openMini: () => void;
+  expandMini: () => void;
+  closeMini: () => void;
+  toggleMiniSize: () => void;
+  dragMini: (event: React.PointerEvent<HTMLElement>) => void;
+  resetMini: () => void;
+  notify: (text: string, tone?: Tone) => void;
+}
+
+interface VideoStageProps {
+  playlist: Playlist;
+  video: VideoItem | null;
+  bookmarks: Bookmark[];
+  pdfQueue: PdfQueueItem[];
+  settings: PlayerSettings;
+  streak: number;
+  mini: boolean;
+  miniSize: 'compact' | 'medium';
+  theater: boolean;
+  loopMode: LoopMode;
+  range: LoopRange;
+  timer: StudyTimer;
+  shortcutsOff: boolean;
+  reconnecting: boolean;
+  start: MutableRefObject<StartRequest | null>;
+  controller: MutableRefObject<StageController | null>;
+  actions: StageActions;
+}
+
+const QUICK_SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+const HIDE_CONTROLS_MS = 2600;
+const NEXT_AFTER_MS = 1900;
+
+function filterStyle(f: VideoFilters): React.CSSProperties {
+  const filters = [
+    f.brightness !== 100 && `brightness(${f.brightness}%)`,
+    f.contrast !== 100 && `contrast(${f.contrast}%)`,
+    f.saturate !== 100 && `saturate(${f.saturate}%)`,
+    f.sepia > 0 && `sepia(${f.sepia}%)`,
+    f.invert > 0 && `invert(${f.invert}%)`,
+  ].filter(Boolean);
+  const moved = f.zoom !== 100 || f.rotate !== 0 || f.flipH;
+  return {
+    filter: filters.length > 0 ? filters.join(' ') : undefined,
+    transform: moved ? `scale(${(f.flipH ? -f.zoom : f.zoom) / 100}, ${f.zoom / 100}) rotate(${f.rotate}deg)` : undefined,
+  };
+}
+
+let volumeIsLocked: boolean | null = null;
+/** iPhone and iPad ignore volume changes from a page. */
+function isVolumeLocked(): boolean {
+  if (volumeIsLocked === null) {
+    const probe = document.createElement('video');
+    probe.volume = 0.5;
+    volumeIsLocked = probe.volume !== 0.5;
+  }
+  return volumeIsLocked;
+}
+
+function useDelayed(value: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!value) {
+      setLate(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setLate(true), ms);
+    return () => window.clearTimeout(timer);
+  }, [value, ms]);
+  return value && late;
+}
+
+export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
+  const { playlist, video, settings, mini, theater, loopMode, range, timer, actions, controller, start } = props;
+  const stage = useRef<HTMLDivElement | null>(null);
+  const picture = useRef<HTMLDivElement | null>(null);
+  const glow = useRef<HTMLDivElement | null>(null);
+  const captionFile = useRef<HTMLInputElement | null>(null);
+  const captionFiles = useRef<HTMLInputElement | null>(null);
+  const studio = useRef<StudioHandle | null>(null);
+
+  const [osd, say] = useFlash<string>(1300);
+  const [stamp, showStamp] = useFlash<{ id: number; side: 'left' | 'center' | 'right'; text: string; seconds: number }>(650);
+  const stampRef = useRef(stamp);
+  stampRef.current = stamp;
+  const [visible, setVisible] = useState(true);
+  const [menu, setMenu] = useState<StageMenu | null>(null);
+  const [note, setNote] = useState<QuickNoteDraft | null>(null);
+  const [stats, setStats] = useState(false);
+  const [loopBar, setLoopBar] = useState(false);
+  const [sidebar, setSidebar] = useState<StudyTab | null>(null);
+  /** Opened from the menu, the study tools stay while the video plays. Those of the studio go with it. */
+  const [sidebarStays, setSidebarStays] = useState(false);
+  const chooseSidebar = useCallback((tab: StudyTab | null) => {
+    setSidebar(tab);
+    if (!tab) setSidebarStays(false);
+  }, []);
+  /** On a small screen the drawing tools only come when the student asks for them. */
+  const [writing, setWriting] = useState(false);
+  const [studioRoom, setStudioRoom] = useState<RibbonRoom | null>(null);
+  const [inNotebook, setInNotebook] = useState(false);
+  const [pip, setPip] = useState<{ open: boolean; size: PipSize }>({ open: true, size: 'normal' });
+  const [holding, setHolding] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+
+  const screen = useFullscreen(stage);
+  const pipDrag = useDrag(picture, 'parent', 52);
+  const isYouTube = video?.sourceType === 'youtube';
+  const isWebLink = video?.sourceType === 'url';
+  const connected = Boolean(video && !video.isEphemeral);
+  const onBreak = useTimer(timer, (t) => t.breakMinutes !== null);
+  const timerRunning = useTimer(timer, (t) => t.running);
+
+  /* ---------- Speed, clock and playback ---------- */
+
+  const { notify } = actions;
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  const [clock] = useState(() => new PlaybackClock());
+  const [speed] = useState(
+    () =>
+      new SpeedController(settings.playbackRate, () =>
+        notifyRef.current('A browser extension keeps changing the speed. Turn it off for this page.', 'info')
+      )
+  );
+  useEffect(() => speed.setManual(settings.playbackRate), [speed, settings.playbackRate]);
+  const adaptiveOn = settings.audioEq.silenceSkip;
+
+  const nextTimer = useRef(0);
+  const cancelNext = useCallback(() => {
+    window.clearTimeout(nextTimer.current);
+    setDone(null);
+  }, []);
+
+  const adaptiveRef = useRef<ReturnType<typeof useSmartAdaptive> | null>(null);
+  const showPosition = useCallback(
+    (playing: boolean) => updateMediaSessionPosition(clock.duration, clock.time, speed.wanted(), playing),
+    [clock, speed]
+  );
+
+  const player = usePlayback({
+    video,
+    clock,
+    speed,
+    start,
+    volume: settings.volume,
+    muted: settings.muted,
+    range,
+    skipIntro: playlist.skipIntroSeconds ?? 0,
+    skipOutro: playlist.skipOutroSeconds ?? 0,
+    onProgress: actions.progress,
+    onSeeked: (from, to) => {
+      cancelNext();
+      adaptiveRef.current?.seeked(from, to);
+      showPosition(player.isPlaying());
+    },
+    onEnded: () => {
+      if (!video) return;
+      setDone(video.title);
+      window.clearTimeout(nextTimer.current);
+      nextTimer.current = window.setTimeout(() => {
+        setDone(null);
+        if (loopMode === 'single') {
+          player.seek(0);
+          player.play();
+        } else actions.ended();
+      }, NEXT_AFTER_MS);
+    },
+    onLost: actions.lost,
+    onTitle: actions.rename,
+    say,
+  });
+  const { playing, seek } = player;
+  useEffect(() => () => window.clearTimeout(nextTimer.current), [video?.id]);
+
+  const track = useMemo(
+    () => video?.subtitleTracks.find((t) => t.id === video.activeSubtitleId) ?? video?.subtitleTracks[0] ?? null,
+    [video?.subtitleTracks, video?.activeSubtitleId]
+  );
+  const adaptive = useSmartAdaptive({
+    on: adaptiveOn && connected,
+    speed,
+    video,
+    playing,
+    cues: track?.cues,
+    cueOffset: settings.subtitleStyle.timeOffset,
+    getTime: player.getTime,
+    onPeaks: rememberWaveform,
+  });
+  adaptiveRef.current = adaptive;
+
+  const clip = useClipRecorder(player.videoRef, speed, say);
+  const { getBars } = useAudioFx(player.videoRef, isWebLink ? 'link' : 'file', settings.audioEq, connected && !isYouTube && !isWebLink);
+  const glowOn = settings.ambientGlow && !mini && !screen.active && connected;
+  useAmbientGlow(glowOn, playing, glow, player.videoRef, isYouTube && video?.youtubeId ? youTubePoster(video.youtubeId) : null);
+
+  // A new lecture starts without anything of the last one
+  const { cancel: cancelClip } = clip;
+  useEffect(() => {
+    setNote(null);
+    setMenu(null);
+    chooseSidebar(null);
+    setLoopBar(false);
+    setDone(null);
+    return cancelClip;
+  }, [video?.id, cancelClip, chooseSidebar]);
+
+  /* ---------- Controls that hide by themselves ---------- */
+
+  const hideTimer = useRef(0);
+  const wake = useCallback(() => {
+    setVisible(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setVisible(false), HIDE_CONTROLS_MS);
+  }, []);
+  useEffect(() => {
+    wake();
+    return () => window.clearTimeout(hideTimer.current);
+  }, [playing, screen.active, wake]);
+  const controlsShown = visible || !playing || menu !== null;
+
+  /* ---------- Actions ---------- */
+
+  const play = useCallback(() => {
+    cancelNext();
+    player.play();
+  }, [cancelNext, player.play]);
+
+  const toggle = useCallback(() => {
+    if (player.isPlaying()) {
+      player.pause();
+      showStamp({ id: Date.now(), side: 'center', text: 'Pause', seconds: 0 });
+      return;
+    }
+    if (studio.current) studio.current.resume();
+    else play();
+  }, [player.isPlaying, player.pause, play, showStamp]);
+
+  const { replayed } = actions;
+  const videoId = video?.id;
+  const seekBy = useCallback(
+    (seconds: number) => {
+      const to = Math.max(0, player.getTime() + seconds);
+      seek(to);
+      wake();
+      if (seconds < 0 && videoId && clock.duration > 0) replayed(videoId, to, clock.duration);
+      const side = seconds < 0 ? 'left' : 'right';
+      const total = seconds + (stampRef.current?.side === side ? stampRef.current.seconds : 0);
+      showStamp({ id: Date.now(), side, text: `${total > 0 ? '+' : '−'}${Math.abs(total)}s`, seconds: total });
+    },
+    [player.getTime, seek, wake, videoId, clock, replayed, showStamp]
+  );
+  const { updateSettings } = actions;
+  const pickSpeed = useCallback(
+    (wanted: number) => {
+      const rate = cleanSpeed(isYouTube ? Math.min(2, wanted) : wanted);
+      speed.setAdaptive(false);
+      speed.setManual(rate);
+      updateSettings((s) => ({
+        ...s,
+        playbackRate: rate,
+        audioEq: s.audioEq.silenceSkip ? { ...s.audioEq, silenceSkip: false } : s.audioEq,
+      }));
+      say(isYouTube && wanted > 2 ? 'YouTube allows up to 2×' : `Speed ${formatSpeed(rate)}`);
+    },
+    [isYouTube, speed, updateSettings, say]
+  );
+  const setAdaptive = useCallback(
+    (on: boolean) => {
+      updateSettings((s) => ({ ...s, audioEq: { ...s.audioEq, silenceSkip: on } }));
+      say(on ? 'Smart Adaptive on' : `Smart Adaptive off · ${formatSpeed(speed.getSnapshot().manual)}`);
+    },
+    [updateSettings, say, speed]
+  );
+  const setHold = useCallback(
+    (on: boolean) => {
+      const hold = on && player.isPlaying();
+      speed.setHold(hold);
+      setHolding(hold);
+    },
+    [speed, player.isPlaying]
+  );
+
+  const setVolume = useCallback(
+    (wanted: number) => {
+      const volume = Math.max(0, Math.min(1, Math.round(wanted * 100) / 100));
+      updateSettings((s) => ({ ...s, volume, muted: volume === 0 }));
+      say(volume === 0 ? 'Sound off' : `Volume ${Math.round(volume * 100)}%`);
+    },
+    [updateSettings, say]
+  );
+  const setBrightness = useCallback(
+    (wanted: number) => {
+      const brightness = Math.max(35, Math.min(180, Math.round(wanted)));
+      updateSettings((s) => ({ ...s, filters: { ...s.filters, brightness } }));
+      say(`Brightness ${brightness}%`);
+    },
+    [updateSettings, say]
+  );
+  const toggleMute = useCallback(() => {
+    const muted = !(settings.muted || settings.volume === 0);
+    updateSettings((s) => ({ ...s, muted, volume: !muted && s.volume === 0 ? 0.5 : s.volume }));
+    say(muted ? 'Sound off' : 'Sound on');
+  }, [settings.muted, settings.volume, updateSettings, say]);
+
+  const openNote = useCallback(() => {
+    if (!connected || !video) return;
+    player.pause();
+    setMenu(null);
+    setNote({
+      time: player.getTime(),
+      thumbnail: isYouTube && video.youtubeId ? youTubePoster(video.youtubeId) : captureFrame(player.videoRef.current, 480, 'image/jpeg'),
+    });
+  }, [connected, video, isYouTube, player.pause, player.getTime, player.videoRef]);
+
+  const saveNote = (text: string) => {
+    if (!note) return;
+    const clean = text.trim();
+    actions.addBookmark({
+      timestamp: note.time,
+      title: clean ? clean.slice(0, 64) : `Bookmark at ${formatTime(note.time)}`,
+      note: clean,
+      tag: 'concept',
+      thumbnail: note.thumbnail,
+    });
+    setNote(null);
+    say(`Note saved at ${formatTime(note.time)}`);
+    play();
+  };
+
+  const takeSnapshot = async () => {
+    if (!video) return;
+    const time = player.getTime();
+    const image =
+      isYouTube && video.youtubeId ? await captureYouTubePoster(video.youtubeId, time) : captureFrame(player.videoRef.current, 7680, 'image/png');
+    if (!image) {
+      say(isWebLink ? 'Pictures of web videos cannot be saved' : 'Play the video first, then save a picture');
+      return;
+    }
+    downloadUrl(image, `${fileNamePart(video.title)}_${formatTime(time).replace(/:/g, '-')}.png`);
+    say('Picture saved');
+  };
+
+  const [captionsWanted, setCaptionsWanted] = useState<boolean | null>(null);
+  const captionsOn = captionsWanted ?? (video?.subtitleTracks.length ?? 0) > 0;
+  const toggleCaptions = useCallback(() => {
+    setCaptionsWanted(!captionsOn);
+    say(captionsOn ? 'Captions off' : 'Captions on');
+  }, [captionsOn, say]);
+  const { player: youTubePlayer } = player.youTube;
+  useEffect(() => {
+    if (!isYouTube) return;
+    try {
+      if (captionsOn) youTubePlayer.current?.loadModule?.('captions');
+      else youTubePlayer.current?.unloadModule?.('captions');
+    } catch {
+      // not every YouTube video has captions
+    }
+  }, [captionsOn, isYouTube, youTubePlayer, player.started]);
+
+  const loadCaptionFile = async (file: File | undefined) => {
+    if (!file || !video) return;
+    const cues = parseSubtitleText(await file.text().catch(() => ''));
+    if (cues.length === 0) {
+      notify('No captions were found in that file.', 'info');
+      return;
+    }
+    const { trackLabel, langCode } = parseSubtitleFilename(file.name);
+    actions.addCaptions(video.id, { id: generateId('sub'), label: trackLabel, lang: langCode, cues });
+    setCaptionsWanted(true);
+    setMenu(null);
+    say(`${cues.length} captions loaded`);
+  };
+
+  const { openMini } = actions;
+  const togglePip = useCallback(async () => {
+    const el = player.videoRef.current;
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else if (el && !isYouTube && el.readyState > 0 && document.pictureInPictureEnabled) await el.requestPictureInPicture();
+      else openMini();
+    } catch {
+      openMini();
+    }
+  }, [player.videoRef, isYouTube, openMini]);
+
+  const { toggleTheater: flipTheater, cycleLoop } = actions;
+  const toggleTheater = useCallback(() => {
+    screen.exit();
+    flipTheater();
+  }, [screen.exit, flipTheater]);
+  const changeLoop = useCallback(() => {
+    cycleLoop();
+    say(loopMode === 'off' ? 'Repeat this lecture' : loopMode === 'single' ? 'Repeat the playlist' : 'Repeat off');
+  }, [cycleLoop, loopMode, say]);
+
+  const { setRange } = actions;
+  const setLoopA = () => {
+    const a = player.getTime();
+    setRange({ a, b: range.b !== null && range.b > a ? range.b : null });
+    setLoopBar(true);
+    say(`Repeat from ${formatTime(a)}`);
+  };
+  const setLoopB = () => {
+    const b = player.getTime();
+    const a = range.a !== null && range.a < b - 0.3 ? range.a : Math.max(0, b - 10);
+    setRange({ a, b });
+    setLoopBar(true);
+    say(`Repeat ${formatTime(a)} to ${formatTime(b)}`);
+  };
+  const clearLoop = () => {
+    setRange({ a: null, b: null });
+    setLoopBar(false);
+    say('Repeat part off');
+  };
+
+  const smallScreen = useMedia('(max-width: 680px), (max-height: 480px)');
+
+  /* ---------- Notebook ---------- */
+
+  const { setSticky } = screen;
+  useEffect(() => setSticky(inNotebook), [inNotebook, setSticky]);
+  const openNotebook = () => {
+    setMenu(null);
+    chooseSidebar(null);
+    setInNotebook(true);
+    setPip((p) => ({ open: true, size: smallScreen ? 'minimized' : p.size === 'minimized' ? 'normal' : p.size }));
+    screen.enter();
+  };
+  const backToVideo = useCallback(() => {
+    setInNotebook(false);
+    pipDrag.reset();
+    screen.enter();
+    play();
+  }, [pipDrag.reset, screen.enter, play]);
+
+  /* ---------- Pause Studio ---------- */
+
+  const mayWrite =
+    screen.active && !mini && connected && !playing && !player.starting && !note && !player.error && !inNotebook && done === null && !onBreak;
+  const studioOpen = useDelayed(mayWrite && (writing || !smallScreen), 80);
+  useEffect(() => {
+    if (!studioOpen && !sidebarStays) setSidebar(null);
+  }, [studioOpen, sidebarStays]);
+  useEffect(() => {
+    if (playing) setWriting(false);
+  }, [playing]);
+  const writeOnVideo = () => {
+    setMenu(null);
+    player.pause();
+    setWriting(true);
+    screen.enter();
+  };
+
+  // Get the heavy tools while nothing else happens, so they open at once later (also without internet)
+  useEffect(() => {
+    if (!player.started) return;
+    const later = window.setTimeout(() => void Promise.all([loadStudio(), loadNotebook(), loadSidebar()]).catch(() => {}), 4000);
+    return () => window.clearTimeout(later);
+  }, [player.started]);
+
+  /* ---------- Keyboard, mouse, fingers ---------- */
+
+  const escape = () => {
+    if (menu) setMenu(null);
+    else if (sidebar) chooseSidebar(null);
+    else if (stats) setStats(false);
+    else if (screen.active) screen.exit();
+    else return false;
+    return true;
+  };
+  const shortcuts: PlayerActions = {
+    togglePlay: toggle,
+    setHold,
+    seekBy,
+    seekToPart: (part) => seek(clock.duration * part),
+    stepFrame: (direction) => {
+      player.pause();
+      seek(player.getTime() + direction / 30);
+      say(formatTime(player.getTime(), true));
+    },
+    stepSpeed: (direction) => pickSpeed(speed.getSnapshot().manual + direction * 0.25),
+    changeVolume: (step) => setVolume((settings.muted ? 0 : settings.volume) + step),
+    changeBrightness: (step) => setBrightness(settings.filters.brightness + step),
+    toggleMute,
+    toggleFullscreen: screen.toggle,
+    toggleTheater,
+    togglePip: () => void togglePip(),
+    toggleCaptions,
+    openQuickNote: openNote,
+    takeSnapshot: () => void takeSnapshot(),
+    setLoopStart: setLoopA,
+    setLoopEnd: setLoopB,
+    clearLoop,
+    next: actions.next,
+    previous: actions.previous,
+    toggleComplete: () => {
+      if (!video) return;
+      say(video.completed ? 'Marked as not finished' : 'Lecture finished');
+      actions.toggleComplete(video.id);
+    },
+    toggleStats: () => setStats((on) => !on),
+    openShortcuts: actions.openShortcuts,
+    escape,
+  };
+  const keysOn = !mini && !props.shortcutsOff && !inNotebook && !note && connected;
+  usePlayerShortcuts(keysOn, shortcuts, () => studio.current);
+
+  useStageGestures(picture, !mini && !inNotebook && connected && !note, {
+    swipes: screen.active,
+    onTap: () => (visible && playing ? setVisible(false) : wake()),
+    onClick: toggle,
+    onDoubleTap: (side) => (side === 'center' ? screen.toggle() : seekBy(side === 'left' ? -10 : 10)),
+    onHold: setHold,
+    getLevel: (kind) => (kind === 'volume' ? (settings.muted ? 0 : settings.volume) : settings.filters.brightness),
+    setLevel: (kind, value) => (kind === 'volume' ? setVolume(value) : setBrightness(value)),
+    onWheelSeek: (direction) => seekBy(direction * 5),
+  });
+
+  /* ---------- The rest of the app and the system ---------- */
+
+  const { playing: reportPlaying } = actions;
+  useEffect(() => {
+    reportPlaying(playing);
+    showPosition(playing);
+  }, [playing, reportPlaying, showPosition]);
+
+  useEffect(() => {
+    controller.current = { begin: player.begin, play, pause: player.pause, saveProgress: player.saveProgress };
+    return () => {
+      controller.current = null;
+    };
+  }, [controller, player.begin, play, player.pause, player.saveProgress]);
+
+  useEffect(() => {
+    if (video) updateMediaSessionMetadata(video.title, playlist.name, video.folder || 'Smart Video Player Pro');
+  }, [video?.title, video?.folder, playlist.name]);
+  const { next, previous } = actions;
+  useEffect(
+    () =>
+      bindMediaSessionHandlers({
+        onPlay: play,
+        onPause: player.pause,
+        onPrev: previous,
+        onNext: next,
+        onSeekRelative: seekBy,
+        onSeekTo: seek,
+      }),
+    [play, player.pause, previous, next, seekBy, seek]
+  );
+
+  const videoStyle = useMemo(() => filterStyle(settings.filters), [settings.filters]);
+  const ownBookmarks = useMemo(() => props.bookmarks.filter((b) => b.videoId === videoId), [props.bookmarks, videoId]);
+  const ownPages = useMemo(() => props.pdfQueue.filter((page) => page.videoId === videoId), [props.pdfQueue, videoId]);
+  const showPicture = connected && (isYouTube || Boolean(video?.src));
+
+  /* ---------- Layout ---------- */
+
+  const pipStyle: React.CSSProperties | undefined =
+    inNotebook && pip.open && pipDrag.place ? { left: pipDrag.place.x, top: pipDrag.place.y, right: 'auto', bottom: 'auto' } : undefined;
+
+  return (
+    <div className={`player ${mini ? 'is-mini' : sidebar && !screen.active ? 'has-side' : ''}`}>
+      {mini && video && (
+        <MiniPlayerBar
+          title={video.title}
+          playing={playing}
+          size={props.miniSize}
+          onTogglePlay={toggle}
+          onToggleSize={actions.toggleMiniSize}
+          onExpand={actions.expandMini}
+          onClose={actions.closeMini}
+          onDragStart={actions.dragMini}
+          onDragReset={actions.resetMini}
+        />
+      )}
+
+      {!mini && (
+        <div className="player-top">
+          <span className="chip is-yellow streak" title="Study streak in days">
+            <Flame size={16} fill="currentColor" /> <span className="num">{props.streak}</span>
+          </span>
+          <DigitalClock variant="compact" />
+          <button className="btn is-icon is-small" onClick={actions.openQuickMenu} aria-label="Open menu">
+            <Menu size={18} strokeWidth={2.4} />
+          </button>
+        </div>
+      )}
+
+      <div ref={stage} className={`player-frame ${screen.active ? 'is-full' : ''}`}>
+        <div className={`stage-place ${glowOn ? 'has-glow' : ''}`}>
+          {glowOn && <div ref={glow} className="stage-glow" />}
+          <div
+            className={`stage ${inNotebook ? 'in-notebook' : ''} ${studioOpen ? 'in-studio' : ''} ${
+              playing && !controlsShown && !inNotebook ? 'is-idle' : ''
+            }`}
+            data-room={studioOpen ? (studioRoom ?? undefined) : undefined}
+            onPointerMove={(event) => event.pointerType !== 'touch' && wake()}
+            onPointerLeave={(event) => event.pointerType === 'mouse' && setVisible(false)}
+            onDragOver={(event) => {
+              if (inNotebook || !event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              setDropping(true);
+            }}
+            onDragLeave={() => setDropping(false)}
+            onDrop={(event) => {
+              setDropping(false);
+              if (inNotebook || event.dataTransfer.files.length === 0) return;
+              event.preventDefault();
+              actions.dropFiles(event.dataTransfer.files);
+            }}
+          >
+            {dropping && (
+              <div className="stage-card is-drop">
+                <Upload size={36} />
+                <h2>Drop videos or captions here</h2>
+                <p>They stay on your device. Nothing is uploaded or copied.</p>
+              </div>
+            )}
+
+            <div
+              ref={picture}
+              className={`picture ${inNotebook ? (pip.open ? `is-pip is-pip-${pip.size} ${pipDrag.dragging ? 'is-dragging' : ''}` : 'is-away') : ''}`}
+              style={pipStyle}
+              onClick={mini && connected ? toggle : undefined}
+            >
+              {inNotebook && pip.open && connected && (
+                <NotebookPip
+                  size={pip.size}
+                  playing={playing}
+                  onSize={(size) => setPip({ open: true, size })}
+                  onDragStart={pipDrag.startDrag}
+                  onDragReset={pipDrag.reset}
+                  onTogglePlay={toggle}
+                  onSeekBy={seekBy}
+                  onExpand={backToVideo}
+                  onClose={() => {
+                    setPip((p) => ({ ...p, open: false }));
+                    player.pause();
+                  }}
+                />
+              )}
+
+              {!video && (
+                <div className="stage-card">
+                  <h2>No lecture yet</h2>
+                  <p>Add videos from your device, a whole course folder, or a YouTube link.</p>
+                  <button className="btn is-yellow" onClick={actions.openImport}>
+                    <Upload size={15} /> Add lectures
+                  </button>
+                </div>
+              )}
+
+              {video?.isEphemeral && !mini && (
+                <ConnectVideoCard
+                  video={video}
+                  hasFolder={Boolean(playlist.hasPersistentFolder)}
+                  busy={props.reconnecting}
+                  onReconnect={actions.reconnectFolder}
+                  onChooseFolder={actions.chooseFolder}
+                  onUnlockFile={() => actions.unlockFile(video.id)}
+                  onImport={actions.openImport}
+                  onFiles={actions.dropFiles}
+                />
+              )}
+
+              {video && !isYouTube && (
+                <video
+                  key={isWebLink ? 'link' : 'file'}
+                  ref={player.bindVideo}
+                  className="video-el"
+                  data-picture
+                  style={showPicture ? videoStyle : { display: 'none' }}
+                  src={video.src || undefined}
+                  playsInline
+                  {...player.videoEvents}
+                />
+              )}
+              {connected && !isYouTube && !video?.src && <div className="stage-wait">Opening your video…</div>}
+
+              {video && isYouTube && connected && (
+                <div className="youtube" style={{ filter: videoStyle.filter }}>
+                  {player.youTube.apiMissing ? (
+                    <iframe
+                      ref={player.bindEmbed}
+                      src={`https://www.youtube-nocookie.com/embed/${video.youtubeId}?controls=0&rel=0&modestbranding=1&disablekb=1&fs=0&iv_load_policy=3&playsinline=1&enablejsapi=1`}
+                      title={video.title}
+                      allow="autoplay; encrypted-media; picture-in-picture"
+                    />
+                  ) : (
+                    <div ref={player.youTubeHost} />
+                  )}
+                  {!player.started && <img src={youTubePoster(video.youtubeId ?? '')} alt="" referrerPolicy="no-referrer" />}
+                  <div className="youtube-shield" data-picture />
+                </div>
+              )}
+
+              {player.error && video && !mini && (
+                <div className="stage-card" role="alert">
+                  <h2>This video cannot play here</h2>
+                  <p>{player.error}</p>
+                  <div className="stage-card-actions">
+                    {isYouTube && (
+                      <a
+                        className="btn is-yellow"
+                        href={`https://www.youtube.com/watch?v=${video.youtubeId}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Open on YouTube
+                      </a>
+                    )}
+                    <button className="btn" onClick={actions.openImport}>
+                      <Upload size={14} /> Add another video
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {!mini && !studioOpen && !inNotebook && (
+              <div className={`stage-title ${controlsShown || !connected ? '' : 'is-hidden'}`}>
+                {connected && <span className="is-cut">{video?.title}</span>}
+                {/* A phone held sideways has no room for the bar above the video */}
+                <button className="btn is-icon is-small stage-menu" onClick={actions.openQuickMenu} aria-label="Open menu">
+                  <Menu size={18} strokeWidth={2.4} />
+                </button>
+              </div>
+            )}
+
+            <input
+              ref={captionFile}
+              type="file"
+              accept=".srt,.vtt,text/vtt"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                void loadCaptionFile(file);
+                event.target.value = '';
+              }}
+            />
+            <input
+              ref={captionFiles}
+              type="file"
+              multiple
+              accept=".srt,.vtt,text/vtt,application/x-subrip"
+              hidden
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                if (files.length === 0) return;
+                setCaptionsWanted(null);
+                setMenu(null);
+                actions.importCaptions(files);
+              }}
+            />
+
+            {captionsOn && connected && !mini && !studioOpen && !inNotebook && (
+              <Captions
+                clock={clock}
+                video={player.videoRef}
+                track={track}
+                style={settings.subtitleStyle}
+                raised={controlsShown}
+                onLoadFile={() => captionFile.current?.click()}
+              />
+            )}
+
+            {screen.active && connected && !mini && (
+              <Suspense fallback={null}>
+                <PauseStudio
+                  open={studioOpen}
+                  handle={studio}
+                  video={player.videoRef}
+                  picture={picture}
+                  youtubeId={isYouTube ? video?.youtubeId : undefined}
+                  filters={settings.filters}
+                  clock={clock}
+                  queued={ownPages.length}
+                  notes={ownBookmarks.length + ownPages.length}
+                  timerRunning={timerRunning}
+                  sidebar={sidebar}
+                  onSidebar={chooseSidebar}
+                  onQueue={actions.queuePages}
+                  onExportPdf={actions.exportPdf}
+                  onResume={play}
+                  onLeave={smallScreen ? () => setWriting(false) : screen.exit}
+                  onRoom={setStudioRoom}
+                  onVolume={(step) => setVolume(settings.volume + step)}
+                  onBrightness={(step) => setBrightness(settings.filters.brightness + step)}
+                  onSay={say}
+                />
+              </Suspense>
+            )}
+
+            {showPicture && !mini && !playing && !player.started && !player.starting && !studioOpen && !inNotebook && !player.error && (
+              <button className="btn is-yellow big-play" onClick={toggle}>
+                <Play size={20} fill="currentColor" /> {clock.time > 1 ? `Continue at ${formatTime(clock.time)}` : 'Play lecture'}
+              </button>
+            )}
+            {showPicture && !mini && !inNotebook && !studioOpen && !note && player.started && controlsShown && done === null && (
+              <TouchButtons playing={playing} onToggle={toggle} onSeekBy={seekBy} />
+            )}
+            {mayWrite && smallScreen && !studioOpen && player.started && (
+              <button className="btn is-small is-yellow write-here" onClick={() => setWriting(true)}>
+                <Pencil size={16} /> Write on the video
+              </button>
+            )}
+
+            {stamp && !mini && (
+              <div key={stamp.id} className={`stamp is-${stamp.side}`}>
+                {stamp.text}
+              </div>
+            )}
+            {done && !mini && <LectureDone title={done} />}
+            {clip.recording && !mini && <div className="osd is-recording">● Recording clip…</div>}
+            {osd && !mini && <div className="osd">{osd}</div>}
+            {holding && !mini && (
+              <div className="osd">
+                <Zap size={15} fill="currentColor" /> 2× while you hold
+              </div>
+            )}
+            {(loopBar || range.a !== null) && connected && !mini && !inNotebook && !studioOpen && (
+              <LoopBar
+                a={range.a}
+                b={range.b}
+                recording={clip.recording}
+                onA={setLoopA}
+                onB={setLoopB}
+                onClip={
+                  isYouTube || isWebLink || !video ? null : () => range.a !== null && range.b !== null && clip.record(video.title, range.a, range.b)
+                }
+                onClose={clearLoop}
+              />
+            )}
+            {stats && video && !mini && (
+              <StatsHud
+                clock={clock}
+                speed={speed}
+                video={player.videoRef}
+                source={video.sourceType}
+                boost={settings.audioEq.volumeBoost}
+                onClose={() => setStats(false)}
+              />
+            )}
+
+            {video && connected && !mini && !inNotebook && !(studioOpen && studioRoom) && (
+              <Controls
+                clock={clock}
+                speed={speed}
+                visible={controlsShown}
+                playing={playing}
+                volume={settings.volume}
+                muted={settings.muted}
+                volumeLocked={isVolumeLocked()}
+                boost={settings.audioEq.enabled ? settings.audioEq.volumeBoost : 100}
+                adaptiveOn={adaptiveOn}
+                captionsOn={captionsOn}
+                loopMode={loopMode}
+                theater={theater}
+                fullscreen={screen.active}
+                menu={menu}
+                onMenu={setMenu}
+                speedMenu={
+                  <SpeedMenu
+                    speed={speed}
+                    adaptive={adaptive}
+                    adaptiveOn={adaptiveOn}
+                    isYouTube={isYouTube}
+                    onPick={pickSpeed}
+                    onAdaptive={setAdaptive}
+                    timer={timer}
+                    onTools={(tab) => {
+                      setMenu(null);
+                      setSidebar(tab);
+                      setSidebarStays(true);
+                    }}
+                    toggles={[
+                      { label: 'Auto-play next', on: settings.autoPlayNext, onChange: (on) => updateSettings((s) => ({ ...s, autoPlayNext: on })) },
+                      { label: 'Ambient glow', on: settings.ambientGlow, onChange: (on) => updateSettings((s) => ({ ...s, ambientGlow: on })) },
+                      { label: 'Repeat a part (A–B)', on: loopBar || range.a !== null, onChange: (on) => (on ? setLoopBar(true) : clearLoop()) },
+                      { label: 'Stats for nerds', on: stats, onChange: setStats },
+                    ]}
+                  />
+                }
+                captionMenu={
+                  <CaptionMenu
+                    on={captionsOn}
+                    tracks={video.subtitleTracks}
+                    activeTrackId={track?.id}
+                    style={settings.subtitleStyle}
+                    onToggle={toggleCaptions}
+                    onStyle={(patch) => updateSettings((s) => ({ ...s, subtitleStyle: { ...s.subtitleStyle, ...patch } }))}
+                    onPickTrack={(id) => {
+                      actions.pickCaptions(video.id, id);
+                      setCaptionsWanted(true);
+                    }}
+                    onLoadFile={() => captionFile.current?.click()}
+                    onLoadFolder={() => {
+                      setCaptionsWanted(null);
+                      setMenu(null);
+                      actions.importCaptionFolder();
+                    }}
+                    onLoadMany={() => captionFiles.current?.click()}
+                  />
+                }
+                timeline={
+                  <Timeline
+                    clock={clock}
+                    video={video}
+                    bookmarks={ownBookmarks}
+                    abRange={range}
+                    showPreview={settings.showThumbPreview}
+                    asleep={!controlsShown}
+                    onSeek={seek}
+                    onSeekBy={seekBy}
+                  />
+                }
+                onTogglePlay={toggle}
+                onSeekBy={seekBy}
+                onPrevious={actions.previous}
+                onNext={actions.next}
+                onVolume={setVolume}
+                onToggleMute={toggleMute}
+                onCycleSpeed={() => pickSpeed(QUICK_SPEEDS[(QUICK_SPEEDS.indexOf(settings.playbackRate) + 1) % QUICK_SPEEDS.length])}
+                onToggleCaptions={toggleCaptions}
+                onNotebook={openNotebook}
+                onWrite={writeOnVideo}
+                onQuickNote={openNote}
+                onSnapshot={() => void takeSnapshot()}
+                onLoop={changeLoop}
+                onPip={() => void togglePip()}
+                onTheater={toggleTheater}
+                onFullscreen={screen.toggle}
+              />
+            )}
+            {mini && video && <MiniScrubBar clock={clock} onSeek={seek} />}
+
+            {note && !mini && (
+              <QuickNoteBox
+                draft={note}
+                onSave={saveNote}
+                onCancel={() => {
+                  setNote(null);
+                  play();
+                }}
+              />
+            )}
+
+            {inNotebook && video && connected && !mini && (
+              <Suspense fallback={null}>
+                <Notebook
+                  key={video.id}
+                  videoId={video.id}
+                  videoTitle={video.title}
+                  playlistName={playlist.name}
+                  savedPages={video.whiteboardPages}
+                  pipOpen={pip.open}
+                  onShowPip={() => setPip({ open: true, size: 'normal' })}
+                  onBackToVideo={backToVideo}
+                  onFilesChosen={screen.enter}
+                  onSave={actions.saveNotebook}
+                  onNotify={notify}
+                />
+              </Suspense>
+            )}
+          </div>
+        </div>
+
+        {sidebar && !mini && (
+          <Suspense fallback={null}>
+            <StudySidebar
+              tab={sidebar}
+              bookmarks={ownBookmarks}
+              pages={ownPages}
+              playing={playing}
+              settings={settings}
+              timer={timer}
+              onTab={chooseSidebar}
+              onSeek={seek}
+              getBars={getBars}
+              onUpdateBookmark={actions.updateBookmark}
+              onDeleteBookmark={actions.deleteBookmark}
+              onMakeCard={actions.makeCard}
+              onDeletePage={actions.deletePage}
+              onExportPdf={() => actions.exportPdf()}
+              onUpdateSettings={updateSettings}
+              onAdaptive={setAdaptive}
+              onClose={() => chooseSidebar(null)}
+            />
+          </Suspense>
+        )}
+      </div>
+    </div>
+  );
+});

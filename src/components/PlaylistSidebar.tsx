@@ -1,20 +1,9 @@
-import React, { useMemo, useState } from 'react';
-import {
-  Captions,
-  Check,
-  CheckCircle2,
-  Circle,
-  Home,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Play,
-  Plus,
-  Trash2,
-  Youtube,
-} from 'lucide-react';
-import { Playlist } from '../types/player';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Captions, Check, CheckCircle2, Circle, GripVertical, Home, PanelLeftClose, PanelLeftOpen, Play, Plus, Trash2, Youtube } from 'lucide-react';
+import '../styles/sidebar.css';
+import { Playlist, VideoItem } from '../types/player';
 import { formatTime, getVideoDisplayMeta } from '../utils/format';
-import { ProSelect } from './ProSelect';
+import { Select } from './Select';
 
 interface PlaylistSidebarProps {
   playlists: Playlist[];
@@ -30,9 +19,70 @@ interface PlaylistSidebarProps {
   onToggleComplete: (videoId: string) => void;
   onDeleteVideo: (videoId: string, byKeyboard: boolean) => void;
   onOpenImportModal: () => void;
-  onBulkLoadSubtitleFolder?: () => void;
+  onBulkLoadSubtitleFolder: () => void;
   onDropFiles: (files: FileList) => void;
 }
+
+interface RowProps {
+  video: VideoItem;
+  index: number;
+  active: boolean;
+  missing: boolean;
+  removable: boolean;
+  moving: '' | 'is-moving' | 'is-target';
+  onOpen: (videoId: string) => void;
+  onRemove: (videoId: string, byKeyboard: boolean) => void;
+  onGrab: (event: React.PointerEvent<HTMLElement>, videoId: string) => void;
+  onMove: (videoId: string, by: 1 | -1) => void;
+}
+
+/** Only the lecture that changes is drawn again, not the whole list. */
+const LectureRow = memo<RowProps>(({ video, index, active, missing, removable, moving, onOpen, onRemove, onGrab, onMove }) => {
+  const { badge, cleanTitle } = getVideoDisplayMeta(video.title, index);
+  const part = video.duration > 0 && !video.completed ? Math.min(100, (video.lastPosition / video.duration) * 100) : 0;
+  const captions = video.subtitleTracks.length;
+  return (
+    <li className={`lecture ${active ? 'is-active' : ''} ${moving}`} data-lecture={video.id}>
+      <button
+        type="button"
+        className="lecture-open"
+        aria-current={active || undefined}
+        title={cleanTitle}
+        onClick={() => onOpen(video.id)}
+        onKeyDown={(event) => {
+          if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+          event.preventDefault();
+          onMove(video.id, event.key === 'ArrowUp' ? -1 : 1);
+        }}
+      >
+        <span className="lecture-num num">
+          {active ? <Play size={13} fill="currentColor" /> : video.completed ? <Check size={14} strokeWidth={3.4} /> : badge}
+        </span>
+        <span className="lecture-text">
+          <span className="lecture-title">{cleanTitle}</span>
+          <span className="lecture-info">
+            {video.sourceType === 'youtube' && <Youtube size={13} aria-label="YouTube" />}
+            {video.duration > 0 && <span className="num">{formatTime(video.duration)}</span>}
+            {captions > 0 && <span className="lecture-tag">CC{captions > 1 ? ` ${captions}` : ''}</span>}
+            {video.completed && <span>Done</span>}
+            {missing && <span className="lecture-tag is-missing">Not connected</span>}
+          </span>
+        </span>
+      </button>
+      {removable && (
+        <span className="lecture-tools">
+          <button type="button" aria-label={`Remove ${cleanTitle}`} onClick={(event) => onRemove(video.id, event.detail === 0)}>
+            <Trash2 size={15} />
+          </button>
+          <span className="lecture-grip" title="Drag to change the order (or Alt + arrow keys)" onPointerDown={(event) => onGrab(event, video.id)}>
+            <GripVertical size={16} />
+          </span>
+        </span>
+      )}
+      {part > 0.5 && <span className="lecture-part" style={{ width: `${part}%` }} />}
+    </li>
+  );
+});
 
 export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
   playlists,
@@ -51,336 +101,185 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
   onBulkLoadSubtitleFolder,
   onDropFiles,
 }) => {
-  const [draggingVideoId, setDraggingVideoId] = useState<string | null>(null);
-  const [dropTargetVideoId, setDropTargetVideoId] = useState<string | null>(null);
+  const { videos } = activePlaylist;
+  const list = useRef<HTMLOListElement | null>(null);
+  const [move, setMove] = useState<{ from: string; to: string | null } | null>(null);
+  const active = videos.find((v) => v.id === activeVideoId);
+  const done = useMemo(() => videos.filter((v) => v.completed).length, [videos]);
+  const percent = videos.length > 0 ? Math.round((done / videos.length) * 100) : 0;
 
-  const activeVideo = activePlaylist.videos.find((v) => v.id === activeVideoId) ?? activePlaylist.videos[0];
-  const activeVideoIndex = Math.max(
-    0,
-    activePlaylist.videos.findIndex((v) => v.id === activeVideo?.id)
-  );
-  const activeVideoMeta = activeVideo
-    ? getVideoDisplayMeta(activeVideo.title, activeVideoIndex)
-    : null;
+  // The rows get the same functions all the time, so they are not drawn again for nothing
+  const latest = useRef({ videos, onSelectVideo, onReorderVideo, onDeleteVideo });
+  latest.current = { videos, onSelectVideo, onReorderVideo, onDeleteVideo };
+  const open = useCallback((id: string) => latest.current.onSelectVideo(id), []);
+  const remove = useCallback((id: string, byKeyboard: boolean) => latest.current.onDeleteVideo(id, byKeyboard), []);
+  const moveBy = useCallback((id: string, by: 1 | -1) => {
+    const all = latest.current.videos;
+    const target = all[all.findIndex((v) => v.id === id) + by];
+    if (target) latest.current.onReorderVideo(id, target.id);
+  }, []);
 
-  const stats = useMemo(() => {
-    const total = activePlaylist.videos.length;
-    const completed = activePlaylist.videos.filter((v) => v.completed).length;
-    return { total, completed, pct: total > 0 ? Math.round((completed / total) * 100) : 0 };
-  }, [activePlaylist.videos]);
+  /** Works with a mouse, a finger and a pen. */
+  const grab = useCallback((event: React.PointerEvent<HTMLElement>, from: string) => {
+    event.preventDefault();
+    let to: string | null = null;
+    setMove({ from, to });
+    const onPointerMove = (e: PointerEvent) => {
+      const row = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>('[data-lecture]');
+      const next = row?.dataset.lecture ?? null;
+      const box = list.current?.getBoundingClientRect();
+      if (box && e.clientY < box.top + 40) list.current?.scrollBy(0, -14);
+      if (box && e.clientY > box.bottom - 40) list.current?.scrollBy(0, 14);
+      if (next === to || next === from) return;
+      to = next;
+      setMove({ from, to });
+    };
+    const end = (e: PointerEvent) => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      setMove(null);
+      if (e.type === 'pointerup' && to) latest.current.onReorderVideo(from, to);
+    };
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }, []);
 
-  // Flat, unified video list with smart deduplicated number badges
-  const visibleVideos = useMemo(
-    () =>
-      activePlaylist.videos.map((video, originalIndex) => ({
-        video,
-        originalIndex,
-        meta: getVideoDisplayMeta(video.title, originalIndex),
-      })),
-    [activePlaylist.videos]
-  );
+  // The current lecture is always in view, without moving the page
+  useEffect(() => {
+    const box = list.current;
+    const row = box?.querySelector<HTMLElement>(`[data-lecture="${CSS.escape(activeVideoId)}"]`);
+    if (!box || !row || box.scrollHeight <= box.clientHeight) return;
+    const top = () => row.getBoundingClientRect().top - box.getBoundingClientRect().top;
+    if (top() >= 0 && top() + row.offsetHeight <= box.clientHeight) return;
+    // Rows that were never in view only have a guessed height, so the place is right after a few frames
+    let frame = 0;
+    const place = (left: number) => {
+      box.scrollTop += top() - box.clientHeight / 4;
+      if (left > 0) frame = window.requestAnimationFrame(() => place(left - 1));
+    };
+    place(4);
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeVideoId, collapsed]);
 
-  // COLLAPSED MINI-RAIL MODE: Toggle button at top + ONLY video numbers below (never completely hidden!)
+  const dropZone = {
+    onDragOver: (event: React.DragEvent) => event.preventDefault(),
+    onDrop: (event: React.DragEvent) => {
+      event.preventDefault();
+      if (event.dataTransfer.files.length > 0) onDropFiles(event.dataTransfer.files);
+    },
+  };
+
   if (collapsed) {
     return (
-      <aside
-        className="sp-player-sidebar is-collapsed"
-        aria-label="Collapsed Playlist Rail"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          if (e.dataTransfer.files?.length) onDropFiles(e.dataTransfer.files);
-        }}
-      >
-        <div className="sp-sidebar-mini-top">
-          <button
-            className="cgpt-sidebar-btn open-mode"
-            onClick={onToggleCollapse}
-            aria-label="Open playlist sidebar"
-            title="Expand sidebar"
-          >
-            <PanelLeftOpen size={18} strokeWidth={2.2} />
-            <span className="cgpt-tooltip">Open sidebar</span>
-          </button>
-        </div>
-
-        <div className="sp-sidebar-mini-list" role="list" aria-label="Video numbers">
-          {visibleVideos.map(({ video: item, meta }) => {
-            const isActive = item.id === activeVideoId;
+      <aside className="lectures is-rail" aria-label="Lectures" {...dropZone}>
+        <button className="btn is-icon is-small" onClick={onToggleCollapse} aria-label="Open the lecture list">
+          <PanelLeftOpen size={18} />
+        </button>
+        <ol ref={list} className="rail-list">
+          {videos.map((video, i) => {
+            const { badge, cleanTitle } = getVideoDisplayMeta(video.title, i);
             return (
-              <button
-                key={item.id}
-                type="button"
-                role="listitem"
-                className={`sp-mini-num-btn ${isActive ? 'active' : ''} ${item.completed ? 'done' : ''}`}
-                onClick={() => onSelectVideo(item.id)}
-                title={`${meta.badge} — ${meta.cleanTitle}${item.completed ? ' (Completed)' : ''}`}
-                aria-label={`Play video ${meta.badge}: ${meta.cleanTitle}`}
-              >
-                <span className="sp-mini-num-text">{meta.badge}</span>
-                {item.completed && (
-                  <span className="sp-mini-num-check" aria-hidden="true">
-                    <Check size={9} strokeWidth={3.2} />
-                  </span>
-                )}
-              </button>
+              <li key={video.id} data-lecture={video.id}>
+                <button
+                  type="button"
+                  className={`num ${video.id === activeVideoId ? 'is-active' : ''} ${video.completed ? 'is-done' : ''}`}
+                  title={cleanTitle}
+                  aria-label={`${badge}: ${cleanTitle}`}
+                  onClick={() => onSelectVideo(video.id)}
+                >
+                  {badge}
+                </button>
+              </li>
             );
           })}
-        </div>
-
-        <div className="sp-sidebar-mini-foot" title={`${stats.completed} of ${stats.total} completed (${stats.pct}%)`}>
-          <span className="sp-mini-foot-done">{stats.completed}/{stats.total}</span>
-        </div>
+        </ol>
+        <span className="num rail-count">
+          {done}/{videos.length}
+        </span>
       </aside>
     );
   }
 
   return (
-    <aside
-      className="sp-player-sidebar"
-      onDragOver={(e) => {
-        e.preventDefault();
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        if (e.dataTransfer.files?.length) onDropFiles(e.dataTransfer.files);
-      }}
-    >
-      {/* Clean Top Bar: HOME + Collapse-to-Numbers-Rail Toggle */}
-      <div className="sp-sidebar-top">
-        <button className="sp-home-btn" onClick={onGoHome} title="Back to Playlist Hub">
-          <Home size={15} strokeWidth={2.5} />
-          <span>HOME</span>
+    <aside className="lectures" aria-label="Lectures" {...dropZone}>
+      <div className="lectures-top">
+        <button className="btn is-small" onClick={onGoHome}>
+          <Home size={16} strokeWidth={2.5} /> Home
         </button>
-
-        <button
-          className="cgpt-sidebar-btn"
-          onClick={onToggleCollapse}
-          aria-label="Collapse sidebar to video numbers"
-        >
-          <PanelLeftClose size={18} strokeWidth={2.1} />
-          <span className="cgpt-tooltip">Compact sidebar</span>
+        <button className="btn is-icon is-small lectures-fold" onClick={onToggleCollapse} aria-label="Fold the lecture list">
+          <PanelLeftClose size={18} />
         </button>
       </div>
 
-      {/* Playlist Switcher (ProSelect) & Total / Completed Stats */}
-      <div
-        style={{
-          padding: '10px 12px',
-          borderBottom: '1px solid var(--border-subtle)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 7,
-        }}
-      >
+      <div className="lectures-head">
         {playlists.length > 1 ? (
-          <ProSelect
-            size="sm"
+          <Select
+            small
+            label="Playlist"
             value={activePlaylist.id}
             onChange={onSelectPlaylist}
-            ariaLabel="Switch active playlist"
-            options={playlists.map((pl) => ({
-              value: pl.id,
-              label: pl.name,
-              badge: `${pl.videos.length}`,
-            }))}
+            options={playlists.map((pl) => ({ value: pl.id, label: pl.name, badge: `${pl.videos.length}` }))}
           />
         ) : (
-          <div
-            style={{
-              fontSize: 13,
-              fontWeight: 800,
-              color: 'var(--text-bright)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-            title={activePlaylist.name}
-          >
+          <h2 className="is-cut" title={activePlaylist.name}>
             {activePlaylist.name}
-          </div>
+          </h2>
         )}
-        <div className="sp-sidebar-stats-bar">
-          <span className="sp-sidebar-stat-pill">
-            {stats.total} {stats.total === 1 ? 'Video' : 'Videos'}
+        <div className="lectures-progress">
+          <span className="meter" role="progressbar" aria-label="Finished lectures" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <span style={{ width: `${percent}%` }} />
           </span>
-          <span className="sp-sidebar-stat-pill done">
-            {stats.completed}/{stats.total} Done ({stats.pct}%)
+          <span className="num">
+            {done}/{videos.length} done
           </span>
         </div>
       </div>
 
-      {/* Flat Continuous Video List (Single Clean Deduplicated Number Badge per Track!) */}
-      <div className="sp-sidebar-list">
-        {visibleVideos.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: 24, fontSize: 12.5, color: 'var(--text-muted)' }}>
-            No videos in this playlist yet.
-          </div>
-        ) : (
-          visibleVideos.map(({ video: item, meta }) => {
-            const isActive = item.id === activeVideoId;
-            return (
-              <div
-                key={item.id}
-                draggable
-                onDragStart={(e) => {
-                  setDraggingVideoId(item.id);
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData('text/plain', item.id);
-                }}
-                onDragOver={(e) => {
-                  if (draggingVideoId && draggingVideoId !== item.id) {
-                    e.preventDefault();
-                    setDropTargetVideoId(item.id);
-                  }
-                }}
-                onDragLeave={() => {
-                  if (dropTargetVideoId === item.id) setDropTargetVideoId(null);
-                }}
-                onDrop={(e) => {
-                  if (draggingVideoId && draggingVideoId !== item.id) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    onReorderVideo(draggingVideoId, item.id);
-                  }
-                  setDraggingVideoId(null);
-                  setDropTargetVideoId(null);
-                }}
-                onDragEnd={() => {
-                  setDraggingVideoId(null);
-                  setDropTargetVideoId(null);
-                }}
-                className={`sp-track-row ${isActive ? 'active' : ''} ${item.completed ? 'done' : ''} ${
-                  dropTargetVideoId === item.id ? 'drag-target' : ''
-                }`}
-                onClick={() => onSelectVideo(item.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectVideo(item.id);
-                  }
-                }}
-                title="Click to play · Drag to reorder"
-              >
-                {isActive && (
-                  <span className="sp-track-playing-dot" aria-hidden="true">
-                    <Play size={12} fill="currentColor" />
-                  </span>
-                )}
+      <ol ref={list} className="lectures-list">
+        {videos.map((video, i) => (
+          <LectureRow
+            key={video.id}
+            video={video}
+            index={i}
+            active={video.id === activeVideoId}
+            missing={mediaCheckDone && video.sourceType === 'local' && Boolean(video.isEphemeral)}
+            removable={videos.length > 1}
+            moving={move?.from === video.id ? 'is-moving' : move?.to === video.id ? 'is-target' : ''}
+            onOpen={open}
+            onRemove={remove}
+            onGrab={grab}
+            onMove={moveBy}
+          />
+        ))}
+        {videos.length === 0 && <li className="lectures-empty">No lectures in this playlist yet.</li>}
+      </ol>
 
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="sp-track-title">
-                    <span className="sp-track-num-badge">{meta.badge}</span>
-                    <span>{meta.cleanTitle}</span>
-                  </div>
-                  <div className="sp-track-meta">
-                    {item.sourceType === 'youtube' && <Youtube size={11} />}
-                    <span>{item.duration > 0 ? formatTime(item.duration) : 'Stream'}</span>
-                    {item.subtitleTracks.length > 0 && (
-                      <span
-                        className="sp-cc-tag"
-                        title={`${item.subtitleTracks.length} caption ${item.subtitleTracks.length === 1 ? 'track' : 'tracks'}: ${item.subtitleTracks.map((t) => t.label).join(', ')}`}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 2,
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          fontSize: 9.5,
-                          fontWeight: 800,
-                          background: isActive ? '#ffe033' : 'rgba(68, 82, 255, 0.14)',
-                          color: isActive ? '#000000' : 'var(--accent-ink)',
-                          border: isActive ? '1px solid #000000' : '1px solid rgba(68, 82, 255, 0.38)',
-                        }}
-                      >
-                        CC{item.subtitleTracks.length > 1 ? `·${item.subtitleTracks.length}` : ''}
-                      </span>
-                    )}
-                    {item.completed && <span className="sp-done-tag">✓ COMPLETED</span>}
-                    {mediaCheckDone && item.sourceType === 'local' && item.isEphemeral && (
-                      <span className="s2-missing-tag">⚠ NOT CONNECTED</span>
-                    )}
-                  </div>
-                </div>
-
-                {activePlaylist.videos.length > 1 && (
-                  <button
-                    className="sp-track-act-btn danger"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteVideo(item.id, e.detail === 0);
-                    }}
-                    onKeyDown={(e) => {
-                      // Otherwise the row opens the lecture instead
-                      if (e.key === 'Enter' || e.key === ' ') e.stopPropagation();
-                    }}
-                    title="Remove video"
-                    aria-label={`Remove ${meta.cleanTitle}`}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                )}
-              </div>
-            );
-          })
+      <div className="lectures-foot">
+        {active && (
+          <button
+            type="button"
+            className={`btn is-small ${active.completed ? 'is-mint' : ''}`}
+            aria-pressed={active.completed}
+            onClick={() => onToggleComplete(active.id)}
+          >
+            {active.completed ? <CheckCircle2 size={16} /> : <Circle size={16} />} {active.completed ? 'Done' : 'Mark done'}
+          </button>
         )}
-      </div>
-
-      {/* Upgraded Bottom NOW PLAYING Bar with Interactive Status Symbol Button + Total/Completed Awareness */}
-      <div className="sp-now-playing">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, marginBottom: 6 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span className="sp-np-label">NOW PLAYING</span>
-            {activeVideo && (
-              <button
-                type="button"
-                className={`sp-np-status-btn tactile-press ${activeVideo.completed ? 'is-done' : ''}`}
-                onClick={() => onToggleComplete(activeVideo.id)}
-                title={activeVideo.completed ? 'Completed — click to mark unwatched' : 'Click to mark current lesson completed'}
-                aria-label={activeVideo.completed ? 'Mark lesson incomplete' : 'Mark lesson completed'}
-              >
-                {activeVideo.completed ? <CheckCircle2 size={12} /> : <Circle size={12} />}
-                <span>{activeVideo.completed ? 'DONE' : 'MARK DONE'}</span>
-              </button>
-            )}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            {onBulkLoadSubtitleFolder && (
-              <button
-                type="button"
-                className="sp-np-add"
-                onClick={onBulkLoadSubtitleFolder}
-                data-testid="sidebar-bulk-cc-btn"
-                title="Bulk load .SRT / .VTT folder for all videos in this playlist"
-              >
-                <Captions size={12} /> CC
-              </button>
-            )}
-            <button className="sp-np-add" onClick={onOpenImportModal} title="Add videos, bulk .SRT/.VTT captions, or external link">
-              <Plus size={12} /> ADD
-            </button>
-          </div>
-        </div>
-
-        <div className="sp-np-title" title={activeVideo?.title ?? ''}>
-          {activeVideoMeta ? `${activeVideoMeta.badge} · ${activeVideoMeta.cleanTitle}` : 'No video selected'}
-        </div>
-
-        <div className="sp-np-progress-meta">
-          <span className="sp-np-meta-chip done">
-            <CheckCircle2 size={11} /> Completed: <strong>{stats.completed}</strong>
-          </span>
-          <span className="sp-np-meta-chip">
-            Total: <strong>{stats.total}</strong>
-          </span>
-          <span className="sp-np-meta-pct">{stats.pct}%</span>
-        </div>
-
-        <div className="mini-progress" style={{ height: 6, marginTop: 6 }}>
-          <div className={`mini-progress-fill ${stats.pct === 100 ? 'done' : ''}`} style={{ width: `${stats.pct}%` }} />
-        </div>
+        <span className="lectures-space" />
+        <button
+          type="button"
+          className="btn is-small"
+          data-testid="sidebar-bulk-cc-btn"
+          title="Captions (.srt / .vtt) for all lectures"
+          onClick={onBulkLoadSubtitleFolder}
+        >
+          <Captions size={16} /> CC
+        </button>
+        <button type="button" className="btn is-small is-yellow" title="Add videos, captions or links" onClick={onOpenImportModal}>
+          <Plus size={16} /> Add
+        </button>
       </div>
     </aside>
   );

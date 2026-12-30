@@ -1,5 +1,5 @@
 import { WhiteboardPage, WhiteboardPaperStyle } from '../types/player';
-import { drawActionOnContext } from './pauseCanvas';
+import { drawActionOnContext, INK_FONTS } from './pauseCanvas';
 import { downloadStudyPdf, PdfCaptureItem } from './pdfExport';
 import { generateId } from '../utils/format';
 
@@ -75,7 +75,7 @@ function drawWrappedDocText(
   if (!text || !text.trim()) return;
   ctx.save();
   ctx.fillStyle = '#0f172a';
-  ctx.font = `600 ${Math.round(22 * scale)}px "Plus Jakarta Sans", "Segoe UI", sans-serif`;
+  ctx.font = `600 ${22 * scale}px ${INK_FONTS}`;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
 
@@ -114,81 +114,54 @@ function drawWrappedDocText(
   ctx.restore();
 }
 
-/**
- * Renders a pure vector WhiteboardPage onto an offscreen HD print canvas (1.25x logical resolution)
- * with zero top timing headers and zero duplicate summary dumps.
- */
-export function renderWhiteboardPageToJpeg(
-  page: WhiteboardPage
-): { jpegDataUrl: string; width: number; height: number } | null {
-  if (typeof document === 'undefined') return null;
-  const EXPORT_SCALE = 1.25;
-  const w = Math.round(WHITEBOARD_LOGICAL_W * EXPORT_SCALE);
-  const h = Math.round(WHITEBOARD_LOGICAL_H * EXPORT_SCALE);
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  drawWhiteboardPaper(ctx, w, h, page.paperStyle ?? 'plain', EXPORT_SCALE);
-  drawWrappedDocText(ctx, page.docText ?? '', w, h, EXPORT_SCALE);
-
-  for (const action of page.actions) {
-    if (action.kind === 'eraser') {
-      drawActionOnContext(ctx, { ...action, kind: 'pen', color: '#ffffff' }, EXPORT_SCALE, EXPORT_SCALE, true);
-    } else {
-      drawActionOnContext(ctx, action, EXPORT_SCALE, EXPORT_SCALE, true);
-    }
-  }
-
+/** The page as a sharp picture for the PDF. */
+export function renderWhiteboardPageToJpeg(page: WhiteboardPage): { jpegDataUrl: string; width: number; height: number } | null {
+  const scale = 1.25;
+  const width = Math.round(WHITEBOARD_LOGICAL_W * scale);
+  const height = Math.round(WHITEBOARD_LOGICAL_H * scale);
+  const layer = () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  };
+  const paper = layer();
+  const ink = layer();
+  const paperCtx = paper.getContext('2d');
+  const inkCtx = ink.getContext('2d');
+  if (!paperCtx || !inkCtx) return null;
+  drawWhiteboardPaper(paperCtx, width, height, page.paperStyle ?? 'plain', scale);
+  drawWrappedDocText(paperCtx, page.docText ?? '', width, height, scale);
+  // On its own layer, so that the eraser removes ink but never the lines of the paper
+  for (const action of page.actions) drawActionOnContext(inkCtx, action, scale, scale, true);
+  paperCtx.drawImage(ink, 0, 0);
   try {
-    return {
-      jpegDataUrl: canvas.toDataURL('image/jpeg', 0.9),
-      width: w,
-      height: h,
-    };
+    return { jpegDataUrl: paper.toDataURL('image/jpeg', 0.9), width, height };
   } catch {
     return null;
   }
 }
 
-/**
- * Exports all non-empty whiteboard pages in exact page order (Page 1, Page 2, ...)
- * into a clean full-bleed Landscape A4 PDF (zero top timing headers, zero duplicate text pages!).
- */
-export function exportWhiteboardPagesToPdf(params: {
+/** Makes a landscape A4 PDF of all pages that are not empty, in their order. */
+export async function exportWhiteboardPagesToPdf(params: {
   pages: WhiteboardPage[];
   videoTitle: string;
   playlistName: string;
-  timestampLabel?: string;
-}): { fileName: string; exportedPages: WhiteboardPage[] } | null {
-  const nonEmpty = params.pages.filter(isWhiteboardPageNonEmpty);
-  if (nonEmpty.length === 0) return null;
-
+}): Promise<{ fileName: string; exportedPages: WhiteboardPage[] } | null> {
+  const exportedPages = params.pages.filter(isWhiteboardPageNonEmpty);
   const captures: PdfCaptureItem[] = [];
-
-  nonEmpty.forEach((pg, idx) => {
-    const rendered = renderWhiteboardPageToJpeg(pg);
-    if (rendered) {
-      captures.push({
-        id: pg.id,
-        label: `Page ${idx + 1}`,
-        jpegDataUrl: rendered.jpegDataUrl,
-        width: rendered.width,
-        height: rendered.height,
-      });
-    }
-  });
-
+  for (const [index, page] of exportedPages.entries()) {
+    const picture = renderWhiteboardPageToJpeg(page);
+    if (picture) captures.push({ id: page.id, label: `Page ${index + 1}`, ...picture });
+    // The app stays usable while a long notebook is made
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   if (captures.length === 0) return null;
-
   const fileName = downloadStudyPdf({
     videoTitle: `${params.videoTitle} - Notebook`,
     playlistName: params.playlistName,
     noteText: '',
     captures,
   });
-
-  return { fileName, exportedPages: nonEmpty };
+  return { fileName, exportedPages };
 }

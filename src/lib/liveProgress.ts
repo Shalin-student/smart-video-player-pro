@@ -4,8 +4,10 @@ import { DailyWatchStats, PlayerAppState, Playlist, VideoItem } from '../types/p
 export const QUIET_MS = 1500;
 /** The whole library is never kept unsaved longer than this after a real change. */
 export const MAX_WAIT_MS = 10_000;
-/** While a video plays, the small progress note is saved this often. */
-export const LIVE_MS = 5000;
+/** Playing reports its progress every 5 seconds. Only after a longer rest is the whole library saved. */
+export const PLAYBACK_QUIET_MS = 8000;
+/** The small progress note is saved with every report, but never more often than this. */
+export const LIVE_MS = 4000;
 
 /** A very small record: only what playback changes. It belongs to exactly one full copy (`base`). */
 export interface LiveProgress {
@@ -119,7 +121,7 @@ export function nextSave(
     };
   }
   // Playback must never push back the save of a real change.
-  const fullAt = clock.changedAt !== null ? clock.fullAt : now + QUIET_MS;
+  const fullAt = clock.changedAt !== null ? clock.fullAt : now + PLAYBACK_QUIET_MS;
   const saveLive = now - clock.lastLiveAt >= LIVE_MS;
   return { clock: { ...clock, fullAt, lastLiveAt: saveLive ? now : clock.lastLiveAt }, saveLive };
 }

@@ -129,87 +129,76 @@ export function bumpHeatmapBucket(
 }
 
 export interface CourseEtaResult {
+  /** Seconds of lectures that are not watched yet. */
   remainingSeconds: number;
+  /** Study time per calendar day, from the last 14 days. */
   dailyPaceSeconds: number;
+  /** null: not enough study time yet for an honest guess. */
   estimatedDays: number | null;
   targetDateLabel: string;
+  /** Time won by watching faster than 1x. */
   timeSavedSeconds: number;
 }
 
-/** Minimum rolling 14-day study time required before forecasting a Completion ETA (30 minutes). */
+/** Without this much study time in the last 14 days there is no finish date. */
 export const ETA_MIN_WATCH_SECONDS = 30 * 60;
+const PACE_DAYS = 14;
+
+/** Mean speed of some days. A day with more study time counts more. */
+export function averageSpeed(days: Iterable<DailyWatchStats>): number {
+  let seconds = 0;
+  let sum = 0;
+  for (const day of days) {
+    if (day.speedSamples <= 0 || day.seconds <= 0) continue;
+    seconds += day.seconds;
+    sum += (day.speedSum / day.speedSamples) * day.seconds;
+  }
+  return seconds > 0 ? sum / seconds : 1;
+}
 
 export function computeCourseEtaAndTimeSaved(
   playlists: Playlist[],
   dailyStats: Record<string, DailyWatchStats>,
   now: Date = new Date()
 ): CourseEtaResult {
-  const allVideos = playlists.flatMap((p) => p.videos);
-  const completedCount = allVideos.filter((v) => v.completed).length;
-  const remainingSeconds = allVideos.reduce((acc, v) => {
-    if (v.completed) return acc;
-    const rem = Math.max(0, (v.duration || 0) - (v.lastPosition || 0));
-    return acc + rem;
-  }, 0);
+  const remainingSeconds = playlists
+    .flatMap((p) => p.videos)
+    .reduce((sum, v) => sum + (v.completed ? 0 : Math.max(0, (v.duration || 0) - (v.lastPosition || 0))), 0);
 
-  // Rolling 14-day average pace across active days
-  let rollingSec = 0;
-  let activeDays = 0;
-  for (let i = 0; i < 14; i++) {
-    const d = new Date(now);
-    d.setDate(now.getDate() - i);
-    const stat = dailyStats[toLocalDateKey(d)];
-    if (stat && stat.seconds > 0) {
-      rollingSec += stat.seconds;
-      activeDays++;
-    }
+  const all = Object.values(dailyStats);
+  const timeSavedSeconds = Math.round(
+    all.reduce((sum, day) => sum + day.seconds * Math.max(0, averageSpeed([day]) - 1), 0)
+  );
+
+  // The pace counts every day since the first study day of the last two weeks, also days without study.
+  // Otherwise somebody who studies on two days a week would get a date that is much too early.
+  const recent: DailyWatchStats[] = [];
+  let days = 0;
+  for (let i = 0; i < PACE_DAYS; i++) {
+    const date = new Date(now);
+    date.setDate(now.getDate() - i);
+    const day = dailyStats[toLocalDateKey(date)];
+    if (!day || day.seconds <= 0) continue;
+    recent.push(day);
+    days = i + 1;
   }
-  const dailyPaceSeconds = activeDays > 0 ? rollingSec / activeDays : 0;
+  const studied = recent.reduce((sum, day) => sum + day.seconds, 0);
+  const dailyPaceSeconds = days > 0 ? studied / days : 0;
+  const result = { remainingSeconds, dailyPaceSeconds, timeSavedSeconds };
 
-  // Estimate effective time saved via >1x playback speeds
-  let timeSavedSeconds = 0;
-  Object.values(dailyStats).forEach((d) => {
-    const avgSpd = d.speedSamples > 0 ? d.speedSum / d.speedSamples : 1;
-    if (avgSpd > 1) {
-      timeSavedSeconds += d.seconds * (avgSpd - 1);
-    }
-  });
-
-  if (remainingSeconds <= 0) {
-    return {
-      remainingSeconds: 0,
-      dailyPaceSeconds,
-      estimatedDays: 0,
-      targetDateLabel: 'Completed!',
-      timeSavedSeconds: Math.round(timeSavedSeconds),
-    };
+  if (remainingSeconds <= 0) return { ...result, estimatedDays: 0, targetDateLabel: 'Completed!' };
+  if (studied < ETA_MIN_WATCH_SECONDS) {
+    const minutes = Math.max(1, Math.ceil((ETA_MIN_WATCH_SECONDS - studied) / 60));
+    return { ...result, estimatedDays: null, targetDateLabel: `Need ${minutes}m more` };
   }
-
-  // Honest ETA gate: never fabricate a completion date from just a few minutes (e.g. 3 min) of study!
-  const hasEnoughData =
-    rollingSec >= ETA_MIN_WATCH_SECONDS || (completedCount >= 1 && rollingSec >= 10 * 60);
-
-  if (!hasEnoughData || dailyPaceSeconds <= 0) {
-    const minsNeeded = Math.max(1, Math.ceil((ETA_MIN_WATCH_SECONDS - rollingSec) / 60));
-    return {
-      remainingSeconds,
-      dailyPaceSeconds,
-      estimatedDays: null,
-      targetDateLabel: rollingSec > 0 ? `Need ${minsNeeded}m more` : 'Need 30m+ study',
-      timeSavedSeconds: Math.round(timeSavedSeconds),
-    };
-  }
-
-  const estimatedDays = Math.max(1, Math.ceil(remainingSeconds / dailyPaceSeconds));
+  // At 1.5x, one hour of lecture takes 40 minutes
+  const estimatedDays = Math.max(1, Math.ceil(remainingSeconds / averageSpeed(recent) / dailyPaceSeconds));
   const target = new Date(now);
   target.setDate(now.getDate() + estimatedDays);
-  const targetDateLabel = target.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-
+  const otherYear = target.getFullYear() !== now.getFullYear();
   return {
-    remainingSeconds,
-    dailyPaceSeconds,
+    ...result,
     estimatedDays,
-    targetDateLabel,
-    timeSavedSeconds: Math.round(timeSavedSeconds),
+    targetDateLabel: target.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: otherYear ? 'numeric' : undefined }),
   };
 }

@@ -1,0 +1,155 @@
+/* Study tools next to the paused video: notes, picture and sound, timer */
+.study-side-head {
+  gap: 10px;
+}
+.study-side-head .segment {
+  flex: 1;
+}
+.study-side-head .segment button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 9px;
+}
+@container side (max-width: 360px) {
+  .study-side-head .segment svg {
+    display: none;
+  }
+}
+.study-side-body {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 14px;
+}
+.study-space {
+  flex: 1;
+}
+.study-empty {
+  display: grid;
+  gap: 6px;
+  padding: 26px 16px;
+  border: var(--bw-thin) dashed var(--line);
+  text-align: center;
+  line-height: 1.7;
+}
+.study-empty strong {
+  font: 800 17px var(--font-head);
+  color: var(--ink);
+}
+.study-note {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+}
+.study-note img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: contain;
+  background: #000;
+  border: var(--bw-thin) solid var(--line);
+  cursor: var(--hand);
+}
+.study-note-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.study-note p {
+  white-space: pre-wrap;
+}
+.study-box {
+  display: grid;
+  gap: 12px;
+  padding: 13px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.study-box header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.study-box h3 {
+  font: 800 16px var(--font-head);
+  color: var(--ink);
+}
+.study-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 40px;
+}
+.study-bars span {
+  flex: 1;
+  background: var(--blue);
+}
+.study-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.study-chips .chip {
+  min-height: 34px;
+}
+.study-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.study-slider input {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.study-eq {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.study-eq label {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--ink);
+}
+.study-eq input {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 26px;
+  height: 92px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.study-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.study-clock {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  font-size: 42px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.study-minutes {
+  display: flex;
+  gap: 10px;
+}

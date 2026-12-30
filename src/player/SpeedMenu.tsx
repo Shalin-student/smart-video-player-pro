@@ -1,0 +1,107 @@
+import React, { useSyncExternalStore } from 'react';
+import { Bookmark, Sliders, Timer, Zap } from 'lucide-react';
+import { StudyTimer, useTimer } from '../app/StudyTimer';
+import { SwitchRow } from '../components/SwitchRow';
+import { formatTime } from '../utils/format';
+import { AdaptiveDriver, AdaptiveStatus } from './adaptive/AdaptiveDriver';
+import { SpeedController } from './speed/SpeedController';
+import { formatSpeed, useSpeed } from './speed/useSpeed';
+import type { StudyTab } from './StudySidebar';
+
+export const SPEED_OPTIONS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+
+export interface PlayerToggle {
+  label: string;
+  on: boolean;
+  onChange: (on: boolean) => void;
+}
+
+interface SpeedMenuProps {
+  speed: SpeedController;
+  adaptive: AdaptiveDriver;
+  adaptiveOn: boolean;
+  isYouTube: boolean;
+  toggles: PlayerToggle[];
+  timer: StudyTimer;
+  onPick: (rate: number) => void;
+  onAdaptive: (on: boolean) => void;
+  onTools: (tab: StudyTab) => void;
+}
+
+function adaptiveText(status: AdaptiveStatus): string {
+  switch (status.state) {
+    case 'off':
+      return 'Slow for fast talk, quick through pauses';
+    case 'reading':
+      return `Listening ahead… ${status.percent}%`;
+    case 'ready':
+      return 'Tuned to this teacher';
+    case 'captions':
+      return 'Following the captions';
+    case 'unavailable':
+      return {
+        'no-sound': 'This video has no sound',
+        'cannot-read': 'Cannot read the sound of this video',
+        'needs-captions': 'Add captions (.srt / .vtt) to use it here',
+      }[status.why];
+  }
+}
+
+export const SpeedMenu: React.FC<SpeedMenuProps> = ({ speed, adaptive, adaptiveOn, isYouTube, toggles, timer, onPick, onAdaptive, onTools }) => {
+  const rate = useSpeed(speed, (s) => s.rate);
+  const manual = useSpeed(speed, (s) => s.manual);
+  const status = useSyncExternalStore(adaptive.subscribe, adaptive.getStatus);
+  const left = useTimer(timer, (t) => (t.running ? t.remainingSec : null));
+  return (
+    <>
+      <div className="popover-head">
+        <span>Speed</span>
+        <span className="num">{formatSpeed(rate)}</span>
+      </div>
+      <div className="speed-grid">
+        {SPEED_OPTIONS.map((option) => (
+          <button
+            key={option}
+            type="button"
+            disabled={isYouTube && option > 2}
+            data-testid={`speed-opt-${option}`}
+            aria-pressed={!adaptiveOn && Math.abs(manual - option) < 0.01}
+            title={isYouTube && option > 2 ? 'YouTube allows up to 2×' : undefined}
+            onClick={() => onPick(option)}
+          >
+            {option}×
+          </button>
+        ))}
+      </div>
+      <SwitchRow
+        testId="smart-adaptive-toggle"
+        on={adaptiveOn}
+        onChange={onAdaptive}
+        label={
+          <>
+            <Zap size={15} /> Smart Adaptive
+          </>
+        }
+        note={
+          <small data-testid="smart-adaptive-status" aria-live="polite">
+            {adaptiveText(status)}
+          </small>
+        }
+      />
+      {toggles.map((toggle) => (
+        <SwitchRow key={toggle.label} {...toggle} />
+      ))}
+      <div className="tools-row">
+        <button type="button" onClick={() => onTools('notes')}>
+          <Bookmark size={17} /> Notes
+        </button>
+        <button type="button" onClick={() => onTools('fx')}>
+          <Sliders size={17} /> Picture, sound
+        </button>
+        <button type="button" onClick={() => onTools('timer')}>
+          <Timer size={17} /> {left === null ? 'Timer' : <span className="num">{formatTime(left)}</span>}
+        </button>
+      </div>
+    </>
+  );
+};
