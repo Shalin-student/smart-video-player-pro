@@ -67,11 +67,11 @@ const openNotebook = async (page: Page) => {
 };
 
 describe('the player on a phone', () => {
-  it('has its buttons on the picture: previous, play, next, captions, notebook, settings and fullscreen', async () => {
+  it('has its buttons on the picture: previous, play, next, board, notebook, captions, settings and fullscreen', async () => {
     const { page } = await start(PHONE);
     const player = page.getByTestId('player-controls');
     const names = await player.getByRole('button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')));
-    expect(names).toEqual(['Notebook', 'Captions', 'Settings', 'Previous lecture', 'Play', 'Next lecture', 'Fullscreen']);
+    expect(names).toEqual(['Board to notebook', 'Notebook', 'Captions', 'Settings', 'Previous lecture', 'Play', 'Next lecture', 'Fullscreen']);
     expect(await page.getByText(/continue at/i).count()).toBe(0);
     // Play is in the middle of the picture
     const [picture, play] = [(await page.locator('.picture').boundingBox())!, (await page.getByTestId('play-button').boundingBox())!];

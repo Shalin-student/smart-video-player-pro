@@ -33,12 +33,14 @@ Built with React 19, TypeScript, Vite, WebCodecs, the Web Audio API, the File Sy
 - **Pick a whole folder.** The app opens it read-only and saves only a link to it. A video is read from the disk when you play it, and never stored in the browser.
 - **Reconnect without losing anything.** After a restart, or when the SSD was unplugged, one click opens the folder again. A folder that moved or has a new name can be connected to the same playlist. Order, progress, notes and captions stay.
 - **Captions come along.** `.srt` and `.vtt` files find their lecture by name or number, also for a whole playlist at once and in several languages.
-- **More sources.** Single files (`.mp4`, `.webm`, `.mkv`, `.mov`), YouTube links, and direct links to a video.
+- **Whole YouTube playlists.** Paste the link of a playlist, and the app adds all its videos with their titles. When the teacher uploads new ones, *Add* finds them. YouTube tells other apps only the first 200 videos of a playlist.
+- **More sources.** Single files (`.mp4`, `.webm`, `.mkv`, `.mov`), single YouTube videos, and direct links to a video.
 - **Honest storage numbers.** *My progress → Storage* shows what the browser really uses, separate from the size of your videos on the disk.
 
 ## 2. The player
 
 - **The speed stays where you set it**, from 0.25× to 4×: after a jump, after a pause, in the next lecture and after a restart. The voice keeps its pitch.
+- **Browser extensions for speed** can not take it over. If one of them still holds the video at another speed, the app tells you.
 - **Hold for 2×.** Keep `Space` pressed, or a finger on the video. Let go, and your own speed is back.
 - **Next and Auto-play** start the next lecture at once. Repeat one lecture, the whole playlist, or only a part between two points. That part can be saved as a clip.
 - **Sound:** louder up to 300 %, five-band equalizer with presets for lectures, and the same sound in both ears for recordings that play on one side only.
@@ -55,18 +57,20 @@ Switch it on in the settings of the player, and the lecture sets its own pace:
 
 | What happens in the lecture | Speed |
 | --- | --- |
-| The teacher talks fast or explains something dense | 1.0× |
-| Normal talk | about 1.1× to 1.4× |
-| Silence, writing on the board | up to 1.8× |
+| The teacher writes on the board | 1.0× to 1.25× |
+| He looks at the class and explains | 1.25× to 1.75× |
+| Nobody in the picture, slides: fast talk | 1.0× |
+| Nobody in the picture, slides: slow talk, silence | up to 1.8× |
 
 How it works:
 
-1. A background worker reads the **sound of the file ahead of the player**, so the speed is already down when the next word begins. Listening only to the running video would always be too late for that.
-2. It measures the loudness of the room and of the voice again every few seconds. A fan, a quiet microphone or another teacher needs no setting.
-3. It counts how dense the speech is and makes a speed plan for the lecture. The plan is saved, so the next time it is there at once.
-4. The speed changes in small steps. If you jump back, that part plays at 1.0× the second time.
+1. A background worker reads the **file ahead of the player**, so the speed is already right when the next word begins. Watching only the running video would always be too late for that.
+2. **The sound:** it measures the loudness of the room and of the voice again every few seconds, and counts how dense the speech is. A fan, a quiet microphone or another teacher needs no setting.
+3. **The picture:** every few seconds it looks at one small picture. Thin new lines that stay on the board are writing. A small face finder knows whether somebody looks to the front. Dark, green and white boards, slides and tablets work. Everything happens on your computer.
+4. Both become one speed plan. It is saved, so the next time it is there at once.
+5. The speed fades from one part to the next within one to two seconds. If you jump back, that part plays at 1.0× the second time.
 
-YouTube does not give its sound to other websites. There the app uses captions, if you have added them.
+YouTube does not give its sound and picture to other websites. There the app uses captions, if you have added them.
 
 ## 4. Pause Studio: write on the video
 
@@ -78,13 +82,15 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 - **Select** takes exactly what is inside the box, even if it has to cut a line. Move it, resize it with eight handles, copy it, or change its colour.
 - **Hold `Space` and pull** to get a copy of anything, as often as you like.
 - **Text:** press `Tab` and type. `Enter` places the text, `Shift + Enter` starts a new line.
-- **Save:** the whole picture or only a part as a file, or everything of the lecture as a PDF.
+- **Save:** the whole picture or only a part as a file, everything of the lecture as a PDF, or the board with your drawing into the notebook (`S`).
 - **Next to the video:** your notes, picture and sound, the timer, and a calculator that listens to the keyboard.
 
 ## 5. Notebook
 
 ![Notebook with the video in a small window](docs/notebook.webp)
 
+- **One click puts the board on the page.** Press `S` or the camera while the lecture plays. The app cuts out only the writing: no black bars, no title bar or logo, and no teacher when he stands next to it. The picture stands on the right, your notes have the left side.
+- **Every board knows its second.** Click its yellow time, and the video plays from exactly there. The time is in the PDF too.
 - **Like paper.** Click anywhere and type: the cursor stands on the line. `Enter` goes to the next row. Lined, plain or squared paper, up to 100 pages for each lecture.
 - **It grows.** Scroll on at the end, or type past it, and a new page is there.
 - **All drawing tools** of the Pause Studio work here too, for hand and pen.
@@ -106,7 +112,7 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 
 ![Home, player, drawing and notebook on a phone](docs/phones.webp)
 
-- **Phones:** two quick taps jump 10 seconds, a long press plays at 2×. In fullscreen, swipe up or down on the left for brightness and on the right for volume. Menus open from the bottom, where the thumb is.
+- **Phones:** large round buttons on the picture, everything else in one sheet. Two quick taps jump 10 seconds, a long press plays at 2×. In fullscreen, swipe up or down on the left for brightness and on the right for volume. Menus open from the bottom, where the thumb is.
 - **Tablets with a pen:** pressure changes the line. After the pen was used, the hand on the screen only moves the page. Two fingers move and zoom without leaving dots.
 - **Very wide and very sharp screens:** drawings are as sharp as the screen, and nothing is stretched or cut off.
 
@@ -147,6 +153,7 @@ These keys do nothing while you type or draw.
 | `M` `C` | Sound off, captions |
 | `F` `T` `I` | Fullscreen, wide view, small window |
 | `B` | Write a note at this second |
+| `S` | Put the board into the notebook, with its time |
 | `Shift + S` | Save the picture as a file |
 | `D` | Technical details of the video |
 | `Ctrl + K` | Search lectures, notes and commands |
@@ -160,6 +167,7 @@ These keys do nothing while you type or draw.
 - A backup is a readable file. Keep it for yourself. Your PIN and profile photo are never in it.
 - The PIN keeps curious people away. It does not encrypt your data.
 - YouTube allows at most 2×, and some videos may not be shown on other websites.
+- YouTube hides its picture from other apps. For the board button, the browser asks once whether the app may see its own tab. Without that, the notebook gets the title picture with the time.
 - A browser can play only the formats that it knows. Some `.mkv` files have sound or video that no browser can play.
 
 ## 11. For developers
@@ -197,6 +205,7 @@ src/
 │   ├── VideoStage.tsx       Everything on and around the video
 │   ├── speed/               SpeedController: the only code that sets a speed
 │   ├── adaptive/            Smart Adaptive: reading ahead, planning, driving
+│   ├── board/               Board to notebook: finding the writing, cutting it out
 │   └── studio/              Pause Studio
 ├── draw/                Drawing kit of Pause Studio and Notebook
 ├── notebook/            Notebook pages
@@ -221,7 +230,10 @@ The other `.md` files in this folder describe version 2.
 ## 12. New in version 3
 
 - Playback speed, Next and Auto-play were rebuilt and are covered by tests in a real browser.
-- Smart Adaptive listens ahead in the file instead of to the running video.
+- Smart Adaptive looks and listens ahead in the file: slower while the teacher writes, faster when he looks at the class.
+- One click puts the board into the notebook, with a time that leads back to that second.
+- Whole YouTube playlists can be added at once.
+- Phones have a player of their own, with large buttons on the picture.
 - Phones and tablets are supported. Version 2 only showed a notice there.
 - Pause Studio and Notebook share one new drawing kit with pen pressure, palm rejection and zoom.
 - Flashcards are back. The planner can spread a whole playlist over your days.
@@ -229,6 +241,8 @@ The other `.md` files in this folder describe version 2.
 - The website is updated only when all tests pass.
 
 The clock, your library and your backups are the same as in version 2.
+
+The face finder is [pico](https://github.com/nenadmarkus/pico) by Nenad Markuš (MIT license, see `public/licenses/pico.txt`).
 
 ## 13. Go back to version 2
 

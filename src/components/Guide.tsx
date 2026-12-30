@@ -20,7 +20,9 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
       </>,
       'Captions (.srt, .vtt) with the same name as the video are found by themselves.',
       'Did you move the folder or unplug the disk? Connect it again. Your progress and notes are still there.',
-      'YouTube links and links to video files work too.',
+      <>
+        <b>A whole YouTube playlist:</b> paste its link. When the teacher uploads new videos, press <b>Add</b> again: the app finds them.
+      </>,
     ],
   },
   {
@@ -29,7 +31,8 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
     points: [
       'The speed stays where you set it: after a jump, after a pause, and in the next lecture.',
       <>
-        <b>Smart Adaptive</b> listens a few seconds ahead. It goes down to 1× when the teacher talks fast, and up to 1.8× when nobody speaks.
+        <b>Smart Adaptive</b> looks and listens a little ahead. It is slower while the teacher writes, and faster when he looks at you or nobody
+        speaks. Every change is soft.
       </>,
       'Hold Space, or keep a finger on the video, for 2×. Let go, and your speed is back.',
     ],
@@ -48,6 +51,9 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
     icon: <BookOpen size={20} />,
     points: [
       'Click anywhere and type. Enter goes to the next row. The video goes on in a small window.',
+      <>
+        Press <b>S</b> or the camera, and the board of this moment is on your page. Click its yellow time, and the video plays from there.
+      </>,
       'Paste pictures with Ctrl + V, or drop them on the page. Scroll on at the end for a new page.',
       <>
         <b>Save & PDF</b> downloads the pages and saves them. Until then they are only a draft that is lost when you close the app.
