@@ -8,8 +8,8 @@ interface CaptionsProps {
   video: React.RefObject<HTMLVideoElement | null>;
   track: SubtitleTrack | null;
   style: SubtitleStyle;
-  /** The controls are visible, so the text moves above them. */
-  raised: boolean;
+  /** Above the controls while they are visible, and at the top while the menu for captions is open: it shows every change there. */
+  place: 'low' | 'raised' | 'top';
   onLoadFile: () => void;
 }
 
@@ -50,13 +50,13 @@ function useBuiltInCaption(video: React.RefObject<HTMLVideoElement | null>, on: 
 }
 
 /** Renders again only when the text changes, not on every tick of the clock. */
-export const Captions: React.FC<CaptionsProps> = memo(({ clock, video, track, style, raised, onLoadFile }) => {
+export const Captions: React.FC<CaptionsProps> = memo(({ clock, video, track, style, place, onLoadFile }) => {
   const cueText = useClock(clock, (c) => (track ? (findActiveCue(track.cues, c.time, style.timeOffset)?.text ?? null) : null));
   const builtIn = useBuiltInCaption(video, track === null);
   const text = (cueText ?? builtIn)?.trim();
   if (!text && (track || builtIn)) return null;
   return (
-    <div className={`captions ${raised ? 'is-raised' : ''}`}>
+    <div className={`captions is-${place}`}>
       {text ? (
         <div
           className="captions-text"

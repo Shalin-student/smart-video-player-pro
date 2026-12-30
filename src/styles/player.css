@@ -934,6 +934,9 @@
 .is-full .captions {
   bottom: calc(24px + var(--safe-bottom));
 }
+.stage .captions.is-top {
+  inset: calc(14px + var(--safe-top)) 6% auto;
+}
 .captions-text {
   padding: 4px 12px;
   border-radius: calc(var(--radius) / 2);

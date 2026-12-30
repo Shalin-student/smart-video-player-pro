@@ -1136,7 +1136,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 video={player.videoRef}
                 track={track}
                 style={settings.subtitleStyle}
-                raised={controlsShown}
+                place={menu === 'captions' ? 'top' : controlsShown ? 'raised' : 'low'}
                 onLoadFile={() => captionFile.current?.click()}
               />
             )}
