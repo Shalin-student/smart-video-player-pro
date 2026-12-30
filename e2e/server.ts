@@ -4,12 +4,16 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { extname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
 import type { TestProject } from 'vitest/node';
+import { CHROME } from './chrome';
 
 declare module 'vitest' {
   export interface ProvidedContext {
     url: string;
     lectures: string;
+    /** Can Chrome use the fullscreen of the system on this computer? */
+    fullscreen: boolean;
   }
 }
 
@@ -29,6 +33,28 @@ const TYPES: Record<string, string> = {
   '.webmanifest': 'application/manifest+json',
   '.mp4': 'video/mp4',
 };
+
+/** Asks an empty page, without the app. A computer without a real screen says no. */
+async function fullscreenHere(): Promise<boolean> {
+  const browser = await chromium.launch(CHROME);
+  const page = await browser.newPage();
+  await page.setContent('<button>Go</button>');
+  const answer = page.evaluate(
+    () =>
+      new Promise<string>((done) => {
+        document.querySelector('button')!.onclick = () =>
+          document.documentElement.requestFullscreen().then(
+            () => done('yes'),
+            (why) => done(`no, ${why}`)
+          );
+        setTimeout(() => done('no answer'), 8000);
+      })
+  );
+  await page.click('button');
+  console.log(`Fullscreen of the system on this computer: ${await answer}`);
+  await browser.close();
+  return (await answer) === 'yes';
+}
 
 /** Builds the app once and serves it, together with the test lectures. */
 export default async function setup(project: TestProject) {
@@ -59,5 +85,6 @@ export default async function setup(project: TestProject) {
   const origin = `http://localhost:${(server.address() as AddressInfo).port}`;
   project.provide('url', process.env.APP_URL ?? origin + BASE);
   project.provide('lectures', `${origin}/lectures/`);
+  project.provide('fullscreen', await fullscreenHere());
   return () => void server.close();
 }

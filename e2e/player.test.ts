@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addFolder, type App, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, savedVideos, VIDEO, videoNow, wait } from './app';
+import { addFolder, type App, isFullscreen, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, savedVideos, VIDEO, videoNow, wait } from './app';
 
 let app: App;
 afterEach(async () => {
@@ -216,7 +216,7 @@ it('typing never presses a key of the player', async () => {
     await wait(300);
     const now = await videoNow(page);
     expect([what, now.title, now.playing, now.rate, now.time]).toEqual([what, before.title, before.playing, before.rate, before.time]);
-    expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+    expect(await isFullscreen(page)).toBe(false);
   };
   await openLecture(page, 'Teacher');
   await wait(700);

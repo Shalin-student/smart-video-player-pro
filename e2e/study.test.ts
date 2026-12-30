@@ -5,6 +5,7 @@ import {
   type App,
   drag,
   inkIn,
+  isFullscreen,
   loaded,
   openApp,
   openLecture,
@@ -268,5 +269,5 @@ it('the small video in the notebook: smaller, larger, close pauses, and back to 
   await wait(700);
   expect(await page.getByTestId('notebook').count()).toBe(0);
   expect((await videoNow(page)).playing).toBe(true);
-  expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  expect(await isFullscreen(page)).toBe(true);
 });

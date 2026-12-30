@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { addFolder, type App, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, recordSpeed, videoNow, wait } from './app';
+import { addFolder, type App, leaveFullscreen, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, recordSpeed, videoNow, wait } from './app';
 
 let app: App;
 afterEach(async () => {
@@ -48,7 +48,7 @@ describe('the chosen speed stays', () => {
     await page.getByRole('button', { name: 'Play', exact: true }).first().waitFor();
     await page.keyboard.press(' ');
     await wait(500);
-    await page.evaluate(() => document.exitFullscreen());
+    await leaveFullscreen(page);
     await page.keyboard.press('Alt+2');
     await wait(900);
     expect(await videoNow(page)).toMatchObject({ playing: true, rate: 1.75 });

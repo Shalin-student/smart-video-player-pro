@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { addFolder, type App, loaded, openApp, openNotebook, videoNow, wait } from './app';
+import { addFolder, type App, leaveFullscreen, loaded, openApp, openNotebook, videoNow, wait } from './app';
 
 let app: App;
 afterEach(() => app.close());
@@ -23,7 +23,7 @@ it('works without internet, also the parts that were never opened, and leaves ot
   expect((await videoNow(page)).playing).toBe(true);
   await openNotebook(page);
   await page.getByTestId('ribbon-lead').click();
-  await page.evaluate(() => document.exitFullscreen().catch(() => {}));
+  await leaveFullscreen(page);
   await page.keyboard.press('Alt+4');
   await page.getByRole('heading', { name: 'Study plan' }).waitFor();
   expect(await page.evaluate(() => caches.keys())).toContain('another-app-v1');

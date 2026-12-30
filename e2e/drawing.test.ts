@@ -5,6 +5,8 @@ import {
   type App,
   drag,
   inkIn,
+  isFullscreen,
+  leaveFullscreen,
   openApp,
   openLecture,
   openNotebook,
@@ -67,7 +69,7 @@ describe('Pause Studio', () => {
     await page.keyboard.press('Enter');
     await wait(200);
     expect(await page.getByTestId('typing-field').count()).toBe(0);
-    expect(await page.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+    expect(await isFullscreen(page)).toBe(true);
     expect((await videoNow(page)).playing).toBe(false);
     at = await pointOn(page, PICTURE, 1920);
     expect(await inkIn(page, PICTURE, at(290, 760), at(560, 830))).toBeGreaterThan(500);
@@ -194,14 +196,14 @@ describe('Notebook', () => {
     await page.getByTestId('ribbon-lead').click();
     await wait(700);
     expect((await videoNow(page)).playing).toBe(true);
-    await page.evaluate(() => document.exitFullscreen());
+    await leaveFullscreen(page);
     await openLecture(page, 'Percent');
     await wait(500);
     await openNotebook(page);
     expect(await inkIn(page, PAGE, ...(await corner(page)))).toBe(0);
     await page.getByTestId('ribbon-lead').click();
     await wait(400);
-    await page.evaluate(() => document.exitFullscreen());
+    await leaveFullscreen(page);
     await openLecture(page, 'Ratio');
     await wait(500);
     await openNotebook(page);

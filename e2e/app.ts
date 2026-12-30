@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { chromium, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
 import { inject } from 'vitest';
 import type { PlayerAppState, VideoItem } from '../src/types/player';
+import { CHROME } from './chrome';
 
 export const FILES = ['01 Ratio.mp4', '02 Percent.mp4', '03 Teacher.mp4'];
 export const VIDEO = 'video.video-el';
@@ -31,12 +32,10 @@ interface AppOptions extends Pick<BrowserContextOptions, 'viewport' | 'hasTouch'
 export async function openApp({ files = FILES, library, before, viewport = { width: 1440, height: 900 }, ...device }: AppOptions = {}): Promise<App> {
   const profile = mkdtempSync(join(tmpdir(), 'svpp-'));
   const context = await chromium.launchPersistentContext(profile, {
-    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
-    headless: !process.env.SHOW_BROWSER,
+    ...CHROME,
     viewport,
     ...device,
     acceptDownloads: true,
-    args: ['--no-sandbox', '--mute-audio'],
   });
   const page = context.pages()[0] ?? (await context.newPage());
   const errors: string[] = [];
@@ -125,6 +124,23 @@ export async function recordSpeed(page: Page): Promise<() => Promise<{ time: num
     }, 20);
   }, VIDEO);
   return () => page.evaluate(() => (window as unknown as { __speeds: { time: number; rate: number }[] }).__speeds.splice(0));
+}
+
+/** Is the player as large as the screen? It must use the fullscreen of the system wherever there is one, and else fill the window. */
+export async function isFullscreen(page: Page): Promise<boolean> {
+  const { fills, system } = await page.evaluate(() => ({
+    fills: document.querySelector('.player-frame.is-full') !== null,
+    system: document.fullscreenElement !== null,
+  }));
+  if (system !== (fills && inject('fullscreen'))) throw new Error(`Player fills the screen: ${fills}. Fullscreen of the system: ${system}.`);
+  return fills;
+}
+
+/** Like the Esc key, which the browser handles itself. */
+export async function leaveFullscreen(page: Page): Promise<void> {
+  if (!(await isFullscreen(page))) throw new Error('The player is not in fullscreen.');
+  if (inject('fullscreen')) await page.evaluate(() => document.exitFullscreen());
+  else await page.keyboard.press('f');
 }
 
 /** Goes to fullscreen, plays a bit and pauses: the drawing tools come by themselves. */
