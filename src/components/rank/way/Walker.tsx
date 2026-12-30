@@ -26,11 +26,10 @@ export const Walker: React.FC<WalkerProps> = ({ shape, nr, part, lit, rating, go
   const canvas = useRef<HTMLCanvasElement>(null);
   const place = useRef<HTMLDivElement>(null);
   const joyFrom = useRef(-Infinity);
-  const tall = shape.isNarrow ? 72 : 112;
   const start = standOn(shape, nr, 0);
   const end = standOn(shape, nr, part);
   const goalSide = pointOn(shape.roads[nr], end).x > shape.width / 2 ? 'left' : 'right';
-  const { width } = shape;
+  const { width, tall } = shape;
 
   useEffect(() => {
     const road = shape.roads[nr];

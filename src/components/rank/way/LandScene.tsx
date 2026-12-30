@@ -93,7 +93,7 @@ function useNewColours(
 export const LandScene: React.FC<LandSceneProps> = ({ land, now, rating, isPassed, width, isStill, seen, onSeen }) => {
   const { era, stops } = land;
   const nowAt = stops.findIndex(({ isNow }) => isNow);
-  const shape = shapeOf(width, nowAt);
+  const shape = shapeOf(width, nowAt, now.id === 'god');
   const scene = SCENES[era];
   const lit = useRef<SVGPathElement>(null);
   // A look into the future: a rank that waits shows its colours while somebody points at it

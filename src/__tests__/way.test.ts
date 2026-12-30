@@ -100,4 +100,14 @@ describe('the shape of a land', () => {
         }
       }
   });
+
+  it('keeps the picture of Krishna free: at the top, the student sits below it', () => {
+    for (const width of WIDTHS)
+      for (const part of [0, 0.5, 1]) {
+        const shape = shapeOf(width, 2, true);
+        const feet = pointOn(shape.roads[3], standOn(shape, 3, part));
+        expect(feet.y - shape.tall).toBeGreaterThan(shape.places[2].y + shape.size / 2);
+        expect(feet.y).toBeLessThan(shape.height);
+      }
+  });
 });

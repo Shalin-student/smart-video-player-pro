@@ -71,6 +71,9 @@ export interface Shape {
   horizon: number;
   /** The size of a badge. */
   size: number;
+  /** How tall Taara is, and how far below the edge of a badge she may stand. */
+  tall: number;
+  clear: number;
   /** Where the ground of every rank begins. */
   grounds: number[];
   places: Place[];
@@ -82,13 +85,18 @@ export interface Shape {
 const NARROW = 620;
 const TINY = 330;
 
-/** Every rank has a line of its own. The road swings from side to side, and there is more room where the student stands. */
-export function shapeOf(width: number, nowAt = -1): Shape {
+/**
+ * Every rank has a line of its own. The road swings from side to side, and there is more room where the student stands.
+ * `isAtTheTop`: the last badge shows Krishna. Nobody stands in front of him: Taara sits at his feet.
+ */
+export function shapeOf(width: number, nowAt = -1, isAtTheTop = false): Shape {
   const isNarrow = width < NARROW;
   const isTiny = width < TINY;
   const horizon = isNarrow ? 168 : 236;
   const row = isTiny ? 172 : isNarrow ? 150 : 182;
-  const extra = isNarrow ? 92 : 96;
+  const tall = isNarrow ? 72 : 112;
+  const clear = isAtTheTop ? tall + 12 : 34;
+  const extra = (isNarrow ? 58 : 62) + clear;
   // Some road between the gate and the first badge
   const landing = isNarrow ? 18 : 28;
   const size = isNarrow ? Math.round(Math.min(118, width * 0.33)) : 156;
@@ -114,6 +122,8 @@ export function shapeOf(width: number, nowAt = -1): Shape {
     isTiny,
     horizon,
     size,
+    tall,
+    clear,
     grounds,
     places,
     gate,
@@ -159,10 +169,10 @@ export function pointOn(curve: Curve, part: number): Point & { side: number } {
 }
 
 /** Where the student stands on the road after a rank: at the badge with `part` 0, nearly at the next one with 1. Never on a badge. */
-export function standOn({ roads, size }: Shape, nr: number, part: number): number {
+export function standOn({ roads, size, clear }: Shape, nr: number, part: number): number {
   const length = sum(piecesOf(roads[nr]).lengths);
   const isLast = nr === roads.length - 1;
-  const near = (size / 2 + 34) / length;
+  const near = (size / 2 + clear) / length;
   const far = 1 - (isLast ? 34 : size / 2 + 26) / length;
   return near + Math.max(0, far - near) * part;
 }
