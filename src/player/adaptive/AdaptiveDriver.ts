@@ -186,7 +186,7 @@ export class AdaptiveDriver {
       this.looking.to = Math.max(this.looking.to, message.spans[message.spans.length - 1]?.end ?? 0);
       this.unsaved = true;
       this.makeMap();
-    } else {
+    } else if (message.type === 'failed') {
       this.useCaptions(message.reason === 'silent' ? 'no-sound' : 'cannot-read');
     }
   }

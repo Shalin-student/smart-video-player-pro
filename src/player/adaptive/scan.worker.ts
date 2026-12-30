@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { AudioSampleSink, BlobSource, Input, MATROSKA, MP4, QTFF, WEBM } from 'mediabunny';
+import { AudioSampleSink, BlobSource, EncodedPacketSink, Input, MATROSKA, MP4, QTFF, VideoSampleSink, WEBM } from 'mediabunny';
 import { LOOK_HEIGHT, LOOK_WIDTH, toGrey } from './board';
 import { FaceFinder } from './faces';
 import { FRAMES_PER_SEC, FrameMeter } from './frames';
@@ -29,6 +29,13 @@ self.onmessage = (event: MessageEvent<ScanRequest>) => {
   }
   if (message.type === 'at') {
     studentAt = message.time;
+    return;
+  }
+  if (message.type === 'glance') {
+    glance(message.file, message.times).then(
+      (looks) => reply({ type: 'glances', looks }),
+      () => reply({ type: 'glances', looks: [] })
+    );
     return;
   }
   if (message.type === 'scan') {
@@ -212,4 +219,30 @@ async function look(id: number, request: Extract<ScanRequest, { type: 'look' }>)
     if (end <= start) return;
     from = firstUnseen(seen, end);
   }
+}
+
+/** The complete picture right before each moment. Opening those costs almost nothing. */
+async function glance(file: Blob, times: number[]): Promise<(Uint8Array | null)[]> {
+  const track = await open(file).getPrimaryVideoTrack();
+  if (!track || !(await track.canDecode())) return [];
+  const packets = new EncodedPacketSink(track);
+  const samples = new VideoSampleSink(track);
+  const canvas = new OffscreenCanvas(LOOK_WIDTH, LOOK_HEIGHT);
+  const paper = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!;
+  paper.imageSmoothingQuality = 'high';
+  const looks: (Uint8Array | null)[] = [];
+  for (const time of times) {
+    const key = await packets.getKeyPacket(time, { metadataOnly: true });
+    const sample = key && (await samples.getSample(key.timestamp));
+    if (!sample) {
+      looks.push(null);
+      continue;
+    }
+    sample.drawWithFit(paper, { fit: 'fill' });
+    sample.close();
+    const grey = new Uint8Array(LOOK_WIDTH * LOOK_HEIGHT);
+    toGrey(paper.getImageData(0, 0, LOOK_WIDTH, LOOK_HEIGHT).data, grey);
+    looks.push(grey);
+  }
+  return looks;
 }

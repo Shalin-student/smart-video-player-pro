@@ -2,8 +2,8 @@ import React, { lazy, memo, MutableRefObject, Suspense, useCallback, useEffect, 
 import {
   BookOpen,
   Bookmark as BookmarkIcon,
-  Camera,
   Flame,
+  ImageDown,
   Menu,
   NotebookText,
   Pencil,
@@ -17,6 +17,7 @@ import { DigitalClock } from '../components/DigitalClock';
 import { neighbour } from '../app/lectures';
 import { StudyTimer, useTimer } from '../app/StudyTimer';
 import type { RibbonRoom } from '../draw/Ribbon';
+import type { Moment } from '../lib/pauseCanvas';
 import { bindMediaSessionHandlers, updateMediaSessionMetadata, updateMediaSessionPosition } from '../lib/mediaSession';
 import {
   Bookmark,
@@ -36,6 +37,8 @@ import { parseSubtitleFilename } from '../lib/subtitleMatcher';
 import { useSmartAdaptive } from './adaptive/useSmartAdaptive';
 import { CaptionMenu } from './CaptionMenu';
 import { Captions } from './Captions';
+import { BoardCard } from './board/BoardCard';
+import { useBoard } from './board/useBoard';
 import { captureFrame, captureYouTubePoster, downloadUrl, fileNamePart, youTubePoster } from './capture';
 import { PlaybackClock } from './clock';
 import { Controls, StageMenu } from './Controls';
@@ -122,6 +125,8 @@ export interface StageActions {
   importCaptions: (files: File[]) => void;
   importCaptionFolder: () => void;
   saveNotebook: (videoId: string, pages: WhiteboardPage[]) => void;
+  /** Opens a lecture at a time that is written in a notebook. */
+  openMoment: (moment: Moment) => void;
   dropFiles: (files: FileList | File[]) => void;
   openImport: () => void;
   openShortcuts: () => void;
@@ -547,10 +552,36 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
   /* ---------- Notebook ---------- */
 
+  const board = useBoard({
+    video,
+    area: picture,
+    element: player.videoRef,
+    getTime: player.getTime,
+    filters: settings.filters,
+    notebookOpen: inNotebook,
+    onMessage: inNotebook ? (text) => notify(text, 'info') : say,
+  });
+  const boardToNotebook = () => {
+    // On a phone, the card takes the place of the buttons
+    if (phone && playing) setVisible(false);
+    void board.take([]);
+  };
+  /** From a time in the notebook back to that second of the video. */
+  const jumpTo = (moment: Moment) => {
+    if (moment.videoId !== videoId) {
+      actions.openMoment(moment);
+      return;
+    }
+    seek(moment.time);
+    setPip((p) => ({ open: true, size: p.size === 'minimized' ? 'normal' : p.size }));
+    play();
+  };
+
   const { setSticky } = screen;
   useEffect(() => setSticky(inNotebook), [inNotebook, setSticky]);
   const openNotebook = () => {
     setMenu(null);
+    board.close();
     chooseSidebar(null);
     setInNotebook(true);
     setPip((p) => ({ open: true, size: smallScreen ? 'minimized' : p.size === 'minimized' ? 'normal' : p.size }));
@@ -617,6 +648,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     togglePip: () => void togglePip(),
     toggleCaptions,
     openQuickNote: openNote,
+    boardToNotebook,
     takeSnapshot: () => void takeSnapshot(),
     setLoopStart: setLoopA,
     setLoopEnd: setLoopB,
@@ -705,7 +737,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     { label: 'Notebook', icon: <BookOpen size={20} />, run: openNotebook },
     { label: 'Write on video', icon: <Pencil size={20} />, run: writeOnVideo },
     { label: 'Quick note', icon: <BookmarkIcon size={20} />, run: openNote },
-    { label: 'Save picture', icon: <Camera size={20} />, run: () => void takeSnapshot() },
+    { label: 'Save picture', icon: <ImageDown size={20} />, run: () => void takeSnapshot() },
     { label: 'Notes, pages', icon: <NotebookText size={20} />, run: () => openTools('notes') },
     { label: 'Picture, sound', icon: <Sliders size={20} />, run: () => openTools('fx') },
     { label: 'Timer', icon: <Timer size={20} />, run: () => openTools('timer') },
@@ -981,6 +1013,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   onSidebar={chooseSidebar}
                   onQueue={actions.queuePages}
                   onExportPdf={actions.exportPdf}
+                  onBoard={(drawing) => void board.take(drawing)}
                   onResume={play}
                   onLeave={smallScreen ? () => setWriting(false) : screen.exit}
                   onRoom={setStudioRoom}
@@ -1054,6 +1087,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onTogglePlay={toggle}
                 onPrevious={actions.previous}
                 onNext={actions.next}
+                onBoard={boardToNotebook}
                 onNotebook={openNotebook}
                 onCaptions={() => (isYouTube || track ? toggleCaptions() : setMenu('captions'))}
                 onSettings={() => setMenu('more')}
@@ -1124,6 +1158,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onNotebook={openNotebook}
                 onWrite={writeOnVideo}
                 onQuickNote={openNote}
+                onBoard={boardToNotebook}
                 onSnapshot={() => void takeSnapshot()}
                 onLoop={changeLoop}
                 onPip={() => void togglePip()}
@@ -1132,6 +1167,19 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
               />
             )}
             {mini && video && <MiniScrubBar clock={clock} onSeek={seek} />}
+
+            {board.card && !mini && !inNotebook && (
+              <BoardCard
+                key={board.card.key}
+                card={board.card}
+                phone={phone}
+                onOpen={openNotebook}
+                onSwap={() => void board.swap()}
+                onSave={board.save}
+                onUndo={() => void board.undo()}
+                onClose={board.close}
+              />
+            )}
 
             {note && !mini && (
               <QuickNoteBox
@@ -1155,6 +1203,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   pipOpen={pip.open}
                   onShowPip={() => setPip({ open: true, size: 'normal' })}
                   onBackToVideo={backToVideo}
+                  onBoard={() => board.take([])}
+                  onJump={jumpTo}
                   onFilesChosen={screen.enter}
                   onSave={actions.saveNotebook}
                   onNotify={notify}

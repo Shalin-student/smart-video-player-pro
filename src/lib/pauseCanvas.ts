@@ -1,6 +1,8 @@
 // Vector annotation engine for Fullscreen Pause Study Studio & Notebook Mode (Windows 11 MS Paint-style)
 // Supports Selection, Exact Marquee Region Clipping, Move, Resize, Re-Edit Rich Text, 24 Shapes, 9 Brushes, Opacity, Fill Bucket & PDF Export
 
+import { drawTimePill, hasMoment } from '../draw/timePill';
+
 export type BrushStyle =
   | 'brush'
   | 'calligraphyBrush'
@@ -152,6 +154,12 @@ export type TextAction = StrokeBase &
     text: string;
   };
 
+/** A second of a lecture. */
+export interface Moment {
+  videoId: string;
+  time: number;
+}
+
 export type ImageAction = StrokeBase & {
   kind: 'image';
   x: number;
@@ -159,6 +167,8 @@ export type ImageAction = StrokeBase & {
   w: number;
   h: number;
   dataUrl: string;
+  /** Where in a lecture this picture comes from. It gets a pill with the time, which leads back there. */
+  moment?: Moment;
 };
 
 export type PaintAction = FreehandAction | ShapeAction | TextAction | ImageAction;
@@ -1744,6 +1754,7 @@ export function drawActionOnContext(
       ctx.lineWidth = Math.max(1, avgScale);
       ctx.strokeRect(ix, iy, iw, ih);
     }
+    if (hasMoment(action)) drawTimePill(ctx, action, scaleX, scaleY, INK_FONTS);
     ctx.restore();
     return;
   }

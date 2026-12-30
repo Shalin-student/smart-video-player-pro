@@ -2,10 +2,9 @@ import { useEffect, useRef } from 'react';
 import { getPlayableFile } from '../../lib/mediaVault';
 import { SubtitleCue, VideoItem } from '../../types/player';
 import { SpeedController } from '../speed/SpeedController';
-import { AdaptiveDriver, ScanWorker } from './AdaptiveDriver';
+import { AdaptiveDriver } from './AdaptiveDriver';
+import { createWorker } from './createWorker';
 import { loadPlan, savePlan } from './speedMapStore';
-
-const createWorker = () => new Worker(new URL('./scan.worker.ts', import.meta.url), { type: 'module' }) as unknown as ScanWorker;
 
 const NO_CUES: SubtitleCue[] = [];
 

@@ -283,6 +283,11 @@ export function App() {
       importCaptions: (captionFiles) => void importCaptions(captionFiles, here()),
       importCaptionFolder: () => void importCaptionFolder(here()),
       saveNotebook: (videoId, pages) => update((s) => patchVideo(s, videoId, { whiteboardPages: pages })),
+      openMoment: ({ videoId, time }) => {
+        const playlist = latest.current.playlists.find((p) => p.videos.some((v) => v.id === videoId));
+        if (playlist) open(playlist.id, videoId, { at: time, play: true });
+        else notify('This lecture is not in your library any more.', 'info');
+      },
       dropFiles: (dropped) => void importFiles(dropped, here() || 'new'),
       openImport: () => setImportTarget(here() || 'new'),
       openShortcuts: () => go('docs'),
@@ -317,6 +322,7 @@ export function App() {
     openMenu,
     showPlayer,
     remote,
+    open,
     drag,
     resetDrag,
     notify,

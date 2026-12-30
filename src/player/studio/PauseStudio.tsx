@@ -1,5 +1,5 @@
 import React, { MutableRefObject, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Bookmark, Calculator as CalculatorIcon, Camera, Check, Crop, FileDown, Play, Sliders, StickyNote, Timer, X } from 'lucide-react';
+import { Bookmark, BookPlus, Calculator as CalculatorIcon, Camera, Check, Crop, FileDown, Play, Sliders, StickyNote, Timer, X } from 'lucide-react';
 import { Window } from '../../components/Window';
 import { Calculator } from '../../draw/Calculator';
 import { DrawStore, useDraw } from '../../draw/DrawStore';
@@ -42,6 +42,8 @@ interface PauseStudioProps {
   onSidebar: (tab: StudyTab | null) => void;
   onQueue: (pages: NewPage[]) => void;
   onExportPdf: (pages?: NewPage[]) => void;
+  /** Puts the board with everything that is drawn on it into the notebook. */
+  onBoard: (drawing: readonly PaintAction[]) => void;
   onResume: () => void;
   onLeave: () => void;
   onVolume: (step: number) => void;
@@ -279,7 +281,11 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
       maxWidth: FRAME_W - x - 24,
     });
   };
-  const doing = { shootPart, write, askOrResume, scene, zoomTo };
+  const toBoard = () => {
+    store.finishTyping();
+    p.onBoard(store.page().actions);
+  };
+  const doing = { shootPart, write, askOrResume, scene, zoomTo, toBoard };
   const latest = useRef({ p, asking, doing });
   latest.current = { p, asking, doing };
 
@@ -334,6 +340,7 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
       }
       if (!plain) return false;
       if (event.key.toLowerCase() === 'k' && store.get().tool === 'none') latest.current.doing.askOrResume();
+      else if (event.key.toLowerCase() === 's') latest.current.doing.toBoard();
       else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
         const up = event.key === 'ArrowUp' ? 1 : -1;
         if (event.shiftKey) props.onBrightness(up * 5);
@@ -404,6 +411,14 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     tab('notes', 'Notes and bookmarks', <Bookmark size={19} />, 4, p.notes),
     tab('fx', 'Picture and sound', <Sliders size={19} />, 6),
     tab('timer', 'Study timer', <Timer size={19} />, 6, p.timerRunning ? 'dot' : undefined),
+    {
+      id: 'board',
+      label: 'Board to notebook',
+      hint: 'S',
+      icon: <BookPlus size={19} />,
+      rank: 3,
+      run: toBoard,
+    },
     { id: 'camera', label: 'Add the whole picture to the PDF', icon: <Camera size={19} />, rank: 4, run: shootAll },
     {
       id: 'crop',

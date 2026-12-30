@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowUpToLine,
   Calculator as CalculatorIcon,
+  Camera,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
@@ -26,7 +27,7 @@ import { Ribbon, RibbonItem, RibbonRoom } from '../draw/Ribbon';
 import { Sheet, SheetHooks } from '../draw/Sheet';
 import { loadInkFonts } from '../draw/text';
 import { useDrawClipboard, useDrawKeys } from '../draw/useDrawKeys';
-import { InkPoint, PaintAction, preloadActionImages } from '../lib/pauseCanvas';
+import { InkPoint, Moment, PaintAction, preloadActionImages } from '../lib/pauseCanvas';
 import {
   exportWhiteboardPagesToPdf,
   isWhiteboardPageNonEmpty,
@@ -35,13 +36,14 @@ import {
   WHITEBOARD_LOGICAL_W as PAGE_W,
 } from '../lib/whiteboardExport';
 import { isTyping } from '../player/keys';
+import { useFlash } from '../player/useFlash';
 import '../styles/notebook.css';
 import { WhiteboardPage, WhiteboardPaperStyle } from '../types/player';
+import type { Placed } from './boards';
 import {
   addPage,
   deletePage,
   firstPlace,
-  hasUnsavedNotebook,
   markSaved,
   mayGrow,
   nextPlace,
@@ -52,9 +54,11 @@ import {
   RULE_STEP,
   setPaper,
   textNear,
+  textRoom,
   textWidth,
 } from './pages';
 import { Paper } from './Paper';
+import { TimePills } from './TimePills';
 import { useKeyboardRoom } from './useKeyboardRoom';
 
 interface NotebookProps {
@@ -66,15 +70,15 @@ interface NotebookProps {
   pipOpen: boolean;
   onShowPip: () => void;
   onBackToVideo: () => void;
+  /** Puts the board of this moment on the page. Null when that did not work. */
+  onBoard: () => Promise<Placed | null>;
+  /** Plays the video from the second of a picture. */
+  onJump: (moment: Moment) => void;
   /** The window of the system for files is closed again. */
   onFilesChosen: () => void;
   onSave: (videoId: string, pages: WhiteboardPage[]) => void;
   onNotify: (text: string, tone?: 'default' | 'success' | 'info') => void;
 }
-
-window.addEventListener('beforeunload', (event) => {
-  if (hasUnsavedNotebook()) event.preventDefault();
-});
 
 const MAX_ZOOM = 4;
 const BAR_MS = 2600;
@@ -88,6 +92,7 @@ const PAPERS: { id: WhiteboardPaperStyle; label: string; icon: React.ReactNode }
 interface Desk {
   tap: (pageId: string, point: InkPoint, hit: PaintAction | null) => void;
   typingKey: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  jump: (moment: Moment) => void;
   dropImages: (pageId: string, files: File[], at: { x: number; y: number }) => void;
 }
 
@@ -100,6 +105,8 @@ const Notebook: React.FC<NotebookProps> = ({
   pipOpen,
   onShowPip,
   onBackToVideo,
+  onBoard,
+  onJump,
   onFilesChosen,
   onSave,
   onNotify,
@@ -166,20 +173,20 @@ const Notebook: React.FC<NotebookProps> = ({
 
   /** Room for text on the right. On an enlarged page the lines end where the screen ends. */
   const roomFor = useCallback(
-    (pageId: string, x: number) => {
+    (pageId: string, place: { x: number; y: number }) => {
       const index = store.get().pages.findIndex((page) => page.id === pageId);
+      const room = textRoom(store.get().pages[index], place);
       const box = desk.current?.querySelectorAll('.page')[index]?.getBoundingClientRect();
-      if (!box || draft.zoom < 1.05) return textWidth(x);
+      if (!box || draft.zoom < 1.05) return room;
       const end = ((desk.current!.getBoundingClientRect().right - box.left) / box.width) * PAGE_W;
-      return Math.min(textWidth(x), Math.max(220, end - x - 30));
+      return Math.min(room, Math.max(220, end - place.x - 30));
     },
     [store, draft]
   );
   /** Shows the cursor without opening the keyboard of a phone. */
   const showCursor = useCallback(
     (page: WhiteboardPage, place: Place | null) => {
-      if (place)
-        store.startTyping({ ...place, pageId: page.id, maxWidth: roomFor(page.id, place.x), quiet: matchMedia('(pointer: coarse)').matches });
+      if (place) store.startTyping({ ...place, pageId: page.id, maxWidth: roomFor(page.id, place), quiet: matchMedia('(pointer: coarse)').matches });
     },
     [store, roomFor]
   );
@@ -283,7 +290,7 @@ const Notebook: React.FC<NotebookProps> = ({
   /* ---------- Typing ---------- */
 
   const pageOf = (id: string) => store.page(id);
-  const typeAt = (page: WhiteboardPage, place: Place) => store.startTyping({ ...place, pageId: page.id, maxWidth: roomFor(page.id, place.x) });
+  const typeAt = (page: WhiteboardPage, place: Place) => store.startTyping({ ...place, pageId: page.id, maxWidth: roomFor(page.id, place) });
 
   const typingKey = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const { typing } = store.get();
@@ -306,7 +313,7 @@ const Notebook: React.FC<NotebookProps> = ({
       const page = pageOf(from.pageId);
       const other = textNear(page, from, direction);
       if (other) {
-        store.editText(page.id, other, textWidth(other.x));
+        store.editText(page.id, other, roomFor(page.id, other));
         return;
       }
       const step = from.lineStep ? RULE_STEP : text.fontSize * 1.32;
@@ -373,6 +380,23 @@ const Notebook: React.FC<NotebookProps> = ({
       store.add(pageId, [action], { pageId, selected: [action.id] });
       place = { x: action.x + 40, y: action.y + 40 };
     }
+  };
+  /** The picture that just arrived is shown for a moment. */
+  const [fresh, setFresh] = useFlash<string>(1600);
+  const showFresh = useCallback(
+    (id: string, behavior: ScrollBehavior) => {
+      setFresh(id);
+      window.setTimeout(() => desk.current?.querySelector('.page-fresh')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior }), 30);
+    },
+    [setFresh]
+  );
+  useEffect(() => {
+    if (draft.fresh) showFresh(draft.fresh, 'auto');
+    draft.fresh = undefined;
+  }, [draft, showFresh]);
+  const addBoard = async () => {
+    const placed = await onBoard();
+    if (placed) showFresh(placed.id, 'smooth');
   };
   useDrawClipboard(store, true, (data) => {
     const images = imagesIn(data);
@@ -453,7 +477,7 @@ const Notebook: React.FC<NotebookProps> = ({
   act.current = {
     tap: (pageId, point, hit) => {
       if (hit?.kind === 'text') {
-        store.editText(pageId, hit, textWidth(hit.x));
+        store.editText(pageId, hit, roomFor(pageId, hit));
         return;
       }
       store.finishTyping();
@@ -461,6 +485,7 @@ const Notebook: React.FC<NotebookProps> = ({
       typeAt(page, placeAt(page, point.x, point.y, store.get().text));
     },
     typingKey,
+    jump: onJump,
     dropImages: (pageId, list, point) => void addImages(list, pageId, point),
   };
 
@@ -496,6 +521,7 @@ const Notebook: React.FC<NotebookProps> = ({
     </PageButtons>
   );
   const actions: RibbonItem[] = [
+    { id: 'board', label: 'Board of this moment', icon: <Camera size={19} />, rank: 1, text: 'Board', strong: true, run: () => void addBoard() },
     { id: 'image', label: 'Add image', icon: <ImagePlus size={19} />, rank: 2, text: 'Add image', run: () => files.current?.click() },
     {
       id: 'paper',
@@ -534,6 +560,7 @@ const Notebook: React.FC<NotebookProps> = ({
               index={index}
               count={pages.length}
               live={index >= near.first && index <= near.last}
+              fresh={fresh !== null && page.actions.some((action) => action.id === fresh) ? fresh : null}
               act={act}
             />
           ))}
@@ -663,11 +690,16 @@ interface NotebookPageProps {
   index: number;
   count: number;
   live: boolean;
+  /** A picture that just arrived. */
+  fresh: string | null;
   act: MutableRefObject<Desk>;
 }
 
-const NotebookPage: React.FC<NotebookPageProps> = memo(({ store, page, index, count, live, act }) => {
+const NotebookPage: React.FC<NotebookPageProps> = memo(({ store, page, index, count, live, fresh, act }) => {
   const { id } = page;
+  // With a pen in the hand, everything on the page is there to draw on
+  const pills = useDraw(store, (s) => (s.tool === 'none' || s.tool === 'select') && !s.copying);
+  const arrived = page.actions.find((action) => action.id === fresh);
   const hooks = useMemo<SheetHooks>(
     () => ({
       onTap: (point, hit) => act.current.tap(id, point, hit),
@@ -698,6 +730,18 @@ const NotebookPage: React.FC<NotebookPageProps> = memo(({ store, page, index, co
       <Sheet store={store} page={page} width={PAGE_W} height={PAGE_H} onPaper live={live} hooks={hooks} label={`Page ${index + 1}`}>
         {live && <Paper kind={page.paperStyle ?? 'lined'} />}
       </Sheet>
+      {live && pills && <TimePills page={page} onJump={(moment) => act.current.jump(moment)} />}
+      {arrived?.kind === 'image' && (
+        <div
+          className="page-fresh"
+          style={{
+            left: `${(arrived.x / PAGE_W) * 100}%`,
+            top: `${(arrived.y / PAGE_H) * 100}%`,
+            width: `${(arrived.w / PAGE_W) * 100}%`,
+            height: `${(arrived.h / PAGE_H) * 100}%`,
+          }}
+        />
+      )}
       <div className="page-tools">
         <button
           type="button"

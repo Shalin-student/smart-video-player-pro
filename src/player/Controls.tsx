@@ -4,6 +4,7 @@ import {
   Bookmark as BookmarkIcon,
   Camera,
   Captions,
+  ImageDown,
   MoreHorizontal,
   Pencil,
   PictureInPicture2,
@@ -58,6 +59,7 @@ interface ControlsProps {
   onNotebook: () => void;
   onWrite: () => void;
   onQuickNote: () => void;
+  onBoard: () => void;
   onSnapshot: () => void;
   onLoop: () => void;
   onPip: () => void;
@@ -108,7 +110,7 @@ export const Controls: React.FC<ControlsProps> = (p) => {
     { label: 'Notebook', hint: 'endless pages', icon: <BookOpen size={19} />, run: p.onNotebook, room: 'medium', testId: 'enter-notebook-mode-btn' },
     { label: 'Write on the video', hint: 'pause in fullscreen', icon: <Pencil size={18} />, run: p.onWrite, room: 'large', testId: 'write-on-video' },
     { label: 'Write a note', hint: 'B', icon: <BookmarkIcon size={19} />, run: p.onQuickNote, room: 'medium' },
-    { label: 'Save picture', hint: 'Shift+S', icon: <Camera size={19} />, run: p.onSnapshot, room: 'large' },
+    { label: 'Board to notebook', hint: 'S', icon: <Camera size={19} />, run: p.onBoard, room: 'medium', testId: 'board-to-notebook' },
     {
       label: `Repeat: ${LOOP_NAMES[p.loopMode]}`,
       hint: 'off, lecture, playlist',
@@ -132,6 +134,7 @@ export const Controls: React.FC<ControlsProps> = (p) => {
     { label: 'Next lecture', icon: <NextIcon size={19} />, run: p.onNext },
     ...(p.volumeLocked ? [] : [{ label: silent ? 'Sound on' : 'Mute', icon: <VolumeIcon size={19} />, run: p.onToggleMute }]),
     ...extras,
+    { label: 'Save picture as a file', icon: <ImageDown size={19} />, run: p.onSnapshot },
   ];
 
   return (

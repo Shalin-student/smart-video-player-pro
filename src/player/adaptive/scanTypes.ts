@@ -6,6 +6,8 @@ export type ScanRequest =
   | { type: 'scan'; file: Blob; from: number; duration: number }
   /** Look at the picture from `from` on, a little ahead of the student. `seen` is known already. */
   | { type: 'look'; file: Blob; from: number; duration: number; seen: SceneSpan[] }
+  /** One picture near each of these moments, whatever the student does. */
+  | { type: 'glance'; file: Blob; times: number[] }
   /** Where the student is now. */
   | { type: 'at'; time: number }
   | { type: 'clock'; on: boolean };
@@ -14,4 +16,6 @@ export type ScanReply =
   | { type: 'tick' }
   | { type: 'plan'; spans: SpeedSpan[]; done: boolean; progress: number }
   | { type: 'scenes'; spans: SceneSpan[] }
+  /** In the order of the moments. Null when a picture cannot be read. */
+  | { type: 'glances'; looks: (Uint8Array | null)[] }
   | { type: 'failed'; reason: 'silent' | 'codec' | 'file'; detail?: string };

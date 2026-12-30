@@ -44,6 +44,14 @@ export const firstPlace = (page: WhiteboardPage, format: TextFormatting) =>
 /** Room for text on the right of a point. */
 export const textWidth = (x: number) => Math.max(60, RIGHT_EDGE - x - 10);
 
+/** The same, but the text also ends in front of a picture that stands next to it. */
+export function textRoom(page: WhiteboardPage, { x, y }: Pick<Place, 'x' | 'y'>): number {
+  let end = RIGHT_EDGE;
+  for (const action of page.actions)
+    if (action.kind === 'image' && action.x > x + 60 && action.y < y + 4 * RULE_STEP && action.y + action.h > y) end = Math.min(end, action.x - 14);
+  return Math.max(60, end - x - 10);
+}
+
 /** The rule below a row, or null when this is not a row of the paper. */
 function ruleOf(place: Pick<Typing, 'y' | 'lineStep'>, format: TextFormatting): number | null {
   if (!place.lineStep) return null;
@@ -157,13 +165,15 @@ export const mayGrow = (pages: WhiteboardPage[]) => pages.length < 2 || pages.sl
 
 /* ---------- Drafts ---------- */
 
-interface Draft {
+export interface Draft {
   store: DrawStore;
   /** What the pages had in them when they were saved last. */
   saved: string;
   /** Where the student was. */
   top: number;
   zoom: number;
+  /** A picture that came from the video. It is shown when the notebook opens the next time. */
+  fresh?: string;
 }
 
 /**
@@ -186,6 +196,19 @@ const isUnsaved = ({ store, saved }: Draft) => {
 
 export const hasUnsavedNotebook = () => [...drafts.values()].some(isUnsaved);
 
+/** The page in the middle of the screen, or the one where the student was last. */
+export const pageOnScreen = ({ store, top }: Draft) => Math.max(0, Math.min(store.get().pages.length - 1, Math.floor(top + 0.42)));
+
+let isGuarded = false;
+/** The browser asks before it closes the app while something is not saved. */
+function guardDrafts(): void {
+  if (isGuarded || typeof window === 'undefined') return;
+  isGuarded = true;
+  window.addEventListener('beforeunload', (event) => {
+    if (hasUnsavedNotebook()) event.preventDefault();
+  });
+}
+
 /** The notebook of a lecture as the student left it, otherwise as it was saved. */
 export function openDraft(videoId: string, savedPages: WhiteboardPage[] = []): Draft {
   const saved = contentOf(savedPages);
@@ -194,8 +217,9 @@ export function openDraft(videoId: string, savedPages: WhiteboardPage[] = []): D
   const pages = savedPages.length > 0 ? savedPages.map(withNormalText) : [createBlankWhiteboardPage('lined')];
   const store = new DrawStore(pages, { color: '#0f172a' });
   store.flow = (written) => flowOver(store, written);
-  const draft = { store, saved, top: 0, zoom: 0 };
+  const draft: Draft = { store, saved, top: 0, zoom: 0 };
   drafts.set(videoId, draft);
+  guardDrafts();
   return draft;
 }
 

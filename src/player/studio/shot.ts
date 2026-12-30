@@ -1,6 +1,7 @@
 import { drawActionOnContext, PaintAction } from '../../lib/pauseCanvas';
 import type { BoundingBox } from '../../lib/pauseCanvas';
 import { VideoFilters } from '../../types/player';
+import { drawVideo } from '../board/frame';
 import { youTubePoster } from '../capture';
 
 /** Width of the drawing in its own units. The height follows the shape of the video. */
@@ -44,24 +45,14 @@ function drawPicture(ctx: CanvasRenderingContext2D, scene: Scene, scale: number)
   const h = frameHeight * scale;
   ctx.fillStyle = '#0a0b10';
   ctx.fillRect(0, 0, w, h);
-  const isVideo = canRead(video);
-  const source = isVideo ? video : canUse(poster) ? poster : null;
-  if (!source) return false;
-  ctx.save();
-  if ('filter' in ctx)
-    ctx.filter = `brightness(${f.brightness}%) contrast(${f.contrast}%) saturate(${f.saturate}%) sepia(${f.sepia}%) invert(${f.invert}%)`;
-  if (isVideo) {
-    ctx.translate(w / 2, h / 2);
-    ctx.scale(((f.flipH ? -1 : 1) * f.zoom) / 100, f.zoom / 100);
-    ctx.rotate((f.rotate * Math.PI) / 180);
-    ctx.drawImage(source, -w / 2, -h / 2, w, h);
-  } else {
-    const image = source as HTMLImageElement;
-    const k = Math.min(w / image.naturalWidth, h / image.naturalHeight);
-    ctx.drawImage(image, (w - image.naturalWidth * k) / 2, (h - image.naturalHeight * k) / 2, image.naturalWidth * k, image.naturalHeight * k);
+  if (canRead(video)) {
+    drawVideo(ctx, video, f, w, h);
+    return true;
   }
-  ctx.restore();
-  return isVideo;
+  if (!canUse(poster)) return false;
+  const k = Math.min(w / poster.naturalWidth, h / poster.naturalHeight);
+  ctx.drawImage(poster, (w - poster.naturalWidth * k) / 2, (h - poster.naturalHeight * k) / 2, poster.naturalWidth * k, poster.naturalHeight * k);
+  return false;
 }
 
 /** The paused picture with everything that is drawn on it, or a part of it. */

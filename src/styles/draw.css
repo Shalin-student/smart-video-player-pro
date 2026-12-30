@@ -410,9 +410,10 @@
 .tool:disabled {
   opacity: 0.32;
 }
-.tool.is-strong {
+.tool.is-strong,
+.tool.is-strong:hover:not(:disabled) {
   background: #22c55e;
-  color: #ffffff;
+  color: #0a0a0a;
   border-color: var(--line);
 }
 .tool:has(> .tool-text) {
