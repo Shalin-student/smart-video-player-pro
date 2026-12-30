@@ -6,9 +6,7 @@ import {
   FlipHorizontal2,
   Layers,
   PanelRightClose,
-  Pause,
   Pencil,
-  Play,
   RotateCcw,
   RotateCw,
   Sliders,
@@ -22,6 +20,7 @@ import { DEFAULT_AUDIO_EQ, DEFAULT_VIDEO_FILTERS } from '../lib/storage';
 import '../styles/study-tools.css';
 import { AudioEqSettings, Bookmark, BookmarkTag, PdfQueueItem, PlayerSettings, VideoFilters } from '../types/player';
 import { formatTime } from '../utils/format';
+import { PauseIcon, PlayIcon } from './icons';
 
 export type StudyTab = 'notes' | 'fx' | 'timer';
 type UpdateSettings = (change: (settings: PlayerSettings) => PlayerSettings) => void;
@@ -325,7 +324,7 @@ const TimerTab: React.FC<{ timer: StudyTimer }> = ({ timer }) => {
       </div>
       <div className="study-two">
         <button type="button" className={`btn ${running ? '' : 'is-yellow'}`} onClick={timer.toggle}>
-          {running ? <Pause size={16} /> : <Play size={16} fill="currentColor" />} {running ? 'Pause' : 'Start'}
+          {running ? <PauseIcon size={16} /> : <PlayIcon size={16} />} {running ? 'Pause' : 'Start'}
         </button>
         <button type="button" className="btn" onClick={timer.reset}>
           <RotateCcw size={16} /> Reset

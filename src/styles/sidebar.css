@@ -47,6 +47,13 @@
 .lectures-progress .meter {
   flex: 1;
 }
+.lectures-progress.has-done > .num {
+  padding: 3px 8px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: calc(var(--radius-sm) / 1.4);
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
 
 .lectures-list {
   position: relative;
@@ -87,6 +94,44 @@
 .lecture.is-active {
   background: var(--blue);
   color: var(--on-blue);
+}
+/* A finished lecture shines like gold */
+.lecture.is-done:not(.is-active) {
+  overflow: hidden;
+  background: linear-gradient(120deg, #fff3b0 0%, #ffd166 48%, #ff9f68 100%);
+  color: #0d0d0d;
+}
+.lecture.is-done:not(.is-active)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.5) 50%, transparent 75%);
+  transform: translateX(-100%);
+  animation: gold 3.6s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes gold {
+  to {
+    transform: translateX(100%);
+  }
+}
+:is([data-theme='obsidian'], [data-theme='oled']) .lecture.is-done:not(.is-active) {
+  border-color: rgba(251, 191, 36, 0.5);
+  background: linear-gradient(120deg, rgba(251, 191, 36, 0.24) 0%, rgba(249, 115, 22, 0.22) 100%);
+  color: #fef3c7;
+}
+:is([data-theme='obsidian'], [data-theme='oled']) .lecture.is-done:not(.is-active)::before {
+  opacity: 0.25;
+}
+.lecture-done {
+  padding: 1px 6px;
+  border-radius: calc(var(--radius-sm) / 2);
+  background: #0d0d0d;
+  color: #ffe033;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 .lecture.is-moving {
   opacity: 0.45;
@@ -197,7 +242,7 @@
   border-top: 1px solid var(--line);
 }
 @media (hover: hover) {
-  .lecture:not(.is-active):hover {
+  .lecture:not(.is-active, .is-done):hover {
     background: var(--hover);
   }
   .lecture-tools {
@@ -260,8 +305,8 @@
   font-weight: 800;
 }
 .rail-list .is-done {
-  background: var(--mint);
-  color: var(--on-tint);
+  background: linear-gradient(120deg, #fff3b0 0%, #ffd166 48%, #ff9f68 100%);
+  color: #0d0d0d;
 }
 .rail-list .is-active {
   background: var(--blue);

@@ -4,27 +4,22 @@ import {
   Bookmark as BookmarkIcon,
   Camera,
   Captions,
-  Maximize,
-  Minimize,
   MoreHorizontal,
-  Pause,
   Pencil,
   PictureInPicture2,
-  Play,
   RectangleHorizontal,
   Repeat,
   Repeat1,
   RotateCcw,
   RotateCw,
   Settings,
-  SkipBack,
-  SkipForward,
   Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { LoopMode } from '../types/player';
 import { PlaybackClock } from './clock';
+import { FullscreenIcon, LeaveFullscreenIcon, NextIcon, PauseIcon, PlayIcon, PreviousIcon } from './icons';
 import { Popover } from './Popover';
 import { SpeedController } from './speed/SpeedController';
 import { formatSpeed, useSpeed } from './speed/useSpeed';
@@ -133,8 +128,8 @@ export const Controls: React.FC<ControlsProps> = (p) => {
     },
   ];
   const more = [
-    { label: 'Previous lecture', icon: <SkipBack size={19} />, run: p.onPrevious },
-    { label: 'Next lecture', icon: <SkipForward size={19} />, run: p.onNext },
+    { label: 'Previous lecture', icon: <PreviousIcon size={19} />, run: p.onPrevious },
+    { label: 'Next lecture', icon: <NextIcon size={19} />, run: p.onNext },
     ...(p.volumeLocked ? [] : [{ label: silent ? 'Sound on' : 'Mute', icon: <VolumeIcon size={19} />, run: p.onToggleMute }]),
     ...extras,
   ];
@@ -145,7 +140,7 @@ export const Controls: React.FC<ControlsProps> = (p) => {
       <div className="controls-row">
         <div className="controls-group">
           <BarButton label={p.playing ? 'Pause' : 'Play'} hint="Space" onClick={p.onTogglePlay} testId="play-button">
-            {p.playing ? <Pause size={21} fill="currentColor" /> : <Play size={21} fill="currentColor" />}
+            {p.playing ? <PauseIcon size={24} /> : <PlayIcon size={24} />}
           </BarButton>
           <BarButton label="Back 10 seconds" hint="J" room="small" onClick={() => p.onSeekBy(-10)}>
             <RotateCcw size={20} />
@@ -156,10 +151,10 @@ export const Controls: React.FC<ControlsProps> = (p) => {
             <span className="bar-ten">10</span>
           </BarButton>
           <BarButton label="Previous lecture" hint="P" room="medium" onClick={p.onPrevious}>
-            <SkipBack size={19} fill="currentColor" />
+            <PreviousIcon size={20} />
           </BarButton>
           <BarButton label="Next lecture" hint="N" room="small" onClick={p.onNext} testId="next-button">
-            <SkipForward size={19} fill="currentColor" />
+            <NextIcon size={20} />
           </BarButton>
           {!p.volumeLocked && (
             <div className="volume room-medium">
@@ -266,7 +261,7 @@ export const Controls: React.FC<ControlsProps> = (p) => {
             onClick={p.onFullscreen}
             testId="fullscreen-button"
           >
-            {p.fullscreen ? <Minimize size={20} /> : <Maximize size={20} />}
+            {p.fullscreen ? <LeaveFullscreenIcon size={24} /> : <FullscreenIcon size={24} />}
           </BarButton>
         </div>
       </div>

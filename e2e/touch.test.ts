@@ -61,15 +61,63 @@ const start = async (device: typeof PHONE): Promise<{ page: Page; fingers: Finge
   return { page, fingers: new Fingers(await context.newCDPSession(page)) };
 };
 const openNotebook = async (page: Page) => {
-  const button = page.getByTestId('enter-notebook-mode-btn').first();
-  if (await button.isVisible()) await button.tap();
-  else {
-    await page.getByRole('button', { name: 'More', exact: true }).tap();
-    await page.getByRole('button', { name: 'Notebook' }).last().tap();
-  }
+  await page.getByTestId('enter-notebook-mode-btn').tap();
   await page.getByTestId('notebook').waitFor();
   await wait(400);
 };
+
+describe('the player on a phone', () => {
+  it('has its buttons on the picture: previous, play, next, captions, notebook, settings and fullscreen', async () => {
+    const { page } = await start(PHONE);
+    const player = page.getByTestId('player-controls');
+    const names = await player.getByRole('button').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label')));
+    expect(names).toEqual(['Notebook', 'Captions', 'Settings', 'Previous lecture', 'Play', 'Next lecture', 'Fullscreen']);
+    expect(await page.getByText(/continue at/i).count()).toBe(0);
+    // Play is in the middle of the picture
+    const [picture, play] = [(await page.locator('.picture').boundingBox())!, (await page.getByTestId('play-button').boundingBox())!];
+    expect(Math.abs(play.x + play.width / 2 - picture.x - picture.width / 2)).toBeLessThan(2);
+    expect(Math.abs(play.y + play.height / 2 - picture.y - picture.height / 2)).toBeLessThan(2);
+
+    await page.getByTestId('play-button').tap();
+    await wait(500);
+    expect((await videoNow(page)).playing).toBe(true);
+    await page.getByTestId('next-button').tap();
+    await wait(900);
+    expect(await videoNow(page)).toMatchObject({ title: '02 Percent', playing: true });
+    expect(await page.locator('.lecture').first().getAttribute('class')).not.toContain('is-done');
+    // The buttons go away by themselves, and a tap brings them back
+    await expect.poll(() => player.getAttribute('class'), { timeout: 5000 }).toContain('is-hidden');
+    await page.locator('.picture').tap({ position: { x: 60, y: 60 } });
+    await expect.poll(() => player.getAttribute('class')).not.toContain('is-hidden');
+    await page.getByTestId('play-button').tap();
+    await wait(300);
+    expect((await videoNow(page)).playing).toBe(false);
+  });
+
+  it('has its settings in a sheet that comes up from the bottom', async () => {
+    const { page } = await start(PHONE);
+    await page.getByTestId('settings-button').tap();
+    const sheet = page.getByRole('dialog', { name: 'Speed and settings' });
+    await sheet.getByRole('button', { name: /^Speed/ }).tap();
+    await sheet.getByTestId('speed-opt-1.5').tap();
+    expect((await videoNow(page)).rate).toBe(1.5);
+    await sheet.getByRole('button', { name: 'Settings', exact: true }).tap();
+    expect(await sheet.getByRole('button', { name: /^Speed/ }).textContent()).toContain('1.5×');
+    await sheet.getByRole('button', { name: /^Captions/ }).tap();
+    await sheet.getByRole('switch', { name: 'Captions' }).waitFor();
+    await sheet.getByRole('button', { name: 'Settings', exact: true }).tap();
+    await sheet.getByRole('button', { name: /^Repeat/ }).tap();
+    expect(await sheet.getByRole('button', { name: /^Repeat/ }).textContent()).toContain('Off');
+    // Without repeat there is nothing before the first lecture
+    expect(await page.getByRole('button', { name: 'Previous lecture' }).isDisabled()).toBe(true);
+    expect(await page.getByRole('button', { name: 'Next lecture' }).isDisabled()).toBe(false);
+    await sheet.getByTestId('smart-adaptive-toggle').tap();
+    expect(await sheet.getByRole('button', { name: /^Speed/ }).textContent()).toContain('Auto');
+    await sheet.getByRole('button', { name: 'Timer' }).tap();
+    await sheet.waitFor({ state: 'detached' });
+    await page.getByRole('complementary', { name: 'Study tools' }).waitFor();
+  });
+});
 
 describe('fingers on the video', () => {
   it('two quick taps jump 10 seconds, a long press plays at 2x', async () => {

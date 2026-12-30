@@ -1,10 +1,23 @@
 import React, { lazy, memo, MutableRefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Flame, Menu, Pencil, Play, Upload, Zap } from 'lucide-react';
+import {
+  BookOpen,
+  Bookmark as BookmarkIcon,
+  Camera,
+  Flame,
+  Menu,
+  NotebookText,
+  Pencil,
+  PictureInPicture2,
+  Sliders,
+  Timer,
+  Upload,
+  Zap,
+} from 'lucide-react';
 import { DigitalClock } from '../components/DigitalClock';
+import { neighbour } from '../app/lectures';
 import { StudyTimer, useTimer } from '../app/StudyTimer';
 import type { RibbonRoom } from '../draw/Ribbon';
 import { bindMediaSessionHandlers, updateMediaSessionMetadata, updateMediaSessionPosition } from '../lib/mediaSession';
-import { rememberWaveform } from '../lib/waveform';
 import {
   Bookmark,
   BookmarkTag,
@@ -26,7 +39,10 @@ import { Captions } from './Captions';
 import { captureFrame, captureYouTubePoster, downloadUrl, fileNamePart, youTubePoster } from './capture';
 import { PlaybackClock } from './clock';
 import { Controls, StageMenu } from './Controls';
-import { useMedia } from './Popover';
+import { PlayIcon } from './icons';
+import { PhoneControls } from './PhoneControls';
+import { PhoneAction, PhoneSettings } from './PhoneSettings';
+import { Popover, useMedia } from './Popover';
 import '../styles/player.css';
 import { cleanSpeed, SpeedController } from './speed/SpeedController';
 import { formatSpeed, useSpeed } from './speed/useSpeed';
@@ -42,7 +58,6 @@ import {
   QuickNoteBox,
   QuickNoteDraft,
   StatsHud,
-  TouchButtons,
 } from './StageParts';
 import type { StudyTab } from './StudySidebar';
 import type { StudioHandle } from './studio/PauseStudio';
@@ -298,7 +313,6 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     cues: track?.cues,
     cueOffset: settings.subtitleStyle.timeOffset,
     getTime: player.getTime,
-    onPeaks: rememberWaveform,
   });
   adaptiveRef.current = adaptive;
 
@@ -528,6 +542,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   };
 
   const smallScreen = useMedia('(max-width: 680px), (max-height: 480px)');
+  /** Fingers, or not much room: the buttons lie on the picture itself. */
+  const phone = useMedia('(hover: none) and (pointer: coarse)') || smallScreen;
 
   /* ---------- Notebook ---------- */
 
@@ -666,6 +682,75 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const ownBookmarks = useMemo(() => props.bookmarks.filter((b) => b.videoId === videoId), [props.bookmarks, videoId]);
   const ownPages = useMemo(() => props.pdfQueue.filter((page) => page.videoId === videoId), [props.pdfQueue, videoId]);
   const showPicture = connected && (isYouTube || Boolean(video?.src));
+
+  /* ---------- Menus: the same parts for computers and phones ---------- */
+
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openTools = (tab: StudyTab) => {
+    setMenu(null);
+    setSidebar(tab);
+    setSidebarStays(true);
+  };
+  const autoPlay = {
+    label: 'Auto-play next',
+    on: settings.autoPlayNext,
+    onChange: (on: boolean) => updateSettings((s) => ({ ...s, autoPlayNext: on })),
+  };
+  const toggles = [
+    { label: 'Ambient glow', on: settings.ambientGlow, onChange: (on: boolean) => updateSettings((s) => ({ ...s, ambientGlow: on })) },
+    { label: 'Repeat a part (A–B)', on: loopBar || range.a !== null, onChange: (on: boolean) => (on ? setLoopBar(true) : clearLoop()) },
+    { label: 'Stats for nerds', on: stats, onChange: setStats },
+  ];
+  const phoneActions: PhoneAction[] = [
+    { label: 'Notebook', icon: <BookOpen size={20} />, run: openNotebook },
+    { label: 'Write on video', icon: <Pencil size={20} />, run: writeOnVideo },
+    { label: 'Quick note', icon: <BookmarkIcon size={20} />, run: openNote },
+    { label: 'Save picture', icon: <Camera size={20} />, run: () => void takeSnapshot() },
+    { label: 'Notes, pages', icon: <NotebookText size={20} />, run: () => openTools('notes') },
+    { label: 'Picture, sound', icon: <Sliders size={20} />, run: () => openTools('fx') },
+    { label: 'Timer', icon: <Timer size={20} />, run: () => openTools('timer') },
+    { label: 'Small window', icon: <PictureInPicture2 size={20} />, run: () => void togglePip() },
+  ].map((action) => ({
+    ...action,
+    run: () => {
+      setMenu(null);
+      action.run();
+    },
+  }));
+  const hasLecture = (by: 1 | -1) => neighbour(playlist, videoId ?? '', by, loopMode === 'playlist') !== null;
+  const timeline = video && (
+    <Timeline
+      clock={clock}
+      video={video}
+      bookmarks={ownBookmarks}
+      abRange={range}
+      showPreview={settings.showThumbPreview}
+      asleep={!controlsShown}
+      onSeek={seek}
+      onSeekBy={seekBy}
+    />
+  );
+  const captionMenu = video && (
+    <CaptionMenu
+      on={captionsOn}
+      tracks={video.subtitleTracks}
+      activeTrackId={track?.id}
+      style={settings.subtitleStyle}
+      onToggle={toggleCaptions}
+      onStyle={(patch) => updateSettings((s) => ({ ...s, subtitleStyle: { ...s.subtitleStyle, ...patch } }))}
+      onPickTrack={(id) => {
+        actions.pickCaptions(video.id, id);
+        setCaptionsWanted(true);
+      }}
+      onLoadFile={() => captionFile.current?.click()}
+      onLoadFolder={() => {
+        setCaptionsWanted(null);
+        setMenu(null);
+        actions.importCaptionFolder();
+      }}
+      onLoadMany={() => captionFiles.current?.click()}
+    />
+  );
 
   /* ---------- Layout ---------- */
 
@@ -832,7 +917,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
             </div>
 
             {!mini && !studioOpen && !inNotebook && (
-              <div className={`stage-title ${controlsShown || !connected ? '' : 'is-hidden'}`}>
+              <div className={`stage-title ${phone ? 'is-phone' : ''} ${controlsShown || !connected ? '' : 'is-hidden'}`}>
                 {connected && <span className="is-cut">{video?.title}</span>}
                 {/* A phone held sideways has no room for the bar above the video */}
                 <button className="btn is-icon is-small stage-menu" onClick={actions.openQuickMenu} aria-label="Open menu">
@@ -906,13 +991,10 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
               </Suspense>
             )}
 
-            {showPicture && !mini && !playing && !player.started && !player.starting && !studioOpen && !inNotebook && !player.error && (
-              <button className="btn is-yellow big-play" onClick={toggle}>
-                <Play size={20} fill="currentColor" /> {clock.time > 1 ? `Continue at ${formatTime(clock.time)}` : 'Play lecture'}
+            {showPicture && !phone && !mini && !playing && !player.started && !player.starting && !studioOpen && !inNotebook && !player.error && (
+              <button className="start-play" onClick={toggle} aria-label="Play lecture">
+                <PlayIcon size={38} />
               </button>
-            )}
-            {showPicture && !mini && !inNotebook && !studioOpen && !note && player.started && controlsShown && done === null && (
-              <TouchButtons playing={playing} onToggle={toggle} onSeekBy={seekBy} />
             )}
             {mayWrite && smallScreen && !studioOpen && player.started && (
               <button className="btn is-small is-yellow write-here" onClick={() => setWriting(true)}>
@@ -957,7 +1039,49 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
               />
             )}
 
-            {video && connected && !mini && !inNotebook && !(studioOpen && studioRoom) && (
+            {video && connected && phone && !mini && !inNotebook && !studioOpen && !note && done === null && (
+              <PhoneControls
+                clock={clock}
+                speed={speed}
+                visible={controlsShown}
+                playing={playing}
+                adaptiveOn={adaptiveOn}
+                captionsOn={captionsOn}
+                fullscreen={screen.active}
+                hasPrevious={hasLecture(-1)}
+                hasNext={hasLecture(1)}
+                timeline={timeline}
+                onTogglePlay={toggle}
+                onPrevious={actions.previous}
+                onNext={actions.next}
+                onNotebook={openNotebook}
+                onCaptions={() => (isYouTube || track ? toggleCaptions() : setMenu('captions'))}
+                onSettings={() => setMenu('more')}
+                onFullscreen={screen.toggle}
+              />
+            )}
+            {video && connected && phone && !mini && menu && (
+              <Popover label="Speed and settings" sheet onClose={closeMenu}>
+                <PhoneSettings
+                  page={menu}
+                  speed={speed}
+                  adaptive={adaptive}
+                  adaptiveOn={adaptiveOn}
+                  isYouTube={isYouTube}
+                  captions={captionsOn ? (track?.label ?? 'On') : 'Off'}
+                  loopMode={loopMode}
+                  autoPlay={autoPlay}
+                  toggles={toggles}
+                  actions={phoneActions}
+                  captionMenu={captionMenu}
+                  onPage={setMenu}
+                  onPick={pickSpeed}
+                  onAdaptive={setAdaptive}
+                  onLoop={changeLoop}
+                />
+              </Popover>
+            )}
+            {video && connected && !phone && !mini && !inNotebook && !(studioOpen && studioRoom) && (
               <Controls
                 clock={clock}
                 speed={speed}
@@ -983,52 +1107,12 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                     onPick={pickSpeed}
                     onAdaptive={setAdaptive}
                     timer={timer}
-                    onTools={(tab) => {
-                      setMenu(null);
-                      setSidebar(tab);
-                      setSidebarStays(true);
-                    }}
-                    toggles={[
-                      { label: 'Auto-play next', on: settings.autoPlayNext, onChange: (on) => updateSettings((s) => ({ ...s, autoPlayNext: on })) },
-                      { label: 'Ambient glow', on: settings.ambientGlow, onChange: (on) => updateSettings((s) => ({ ...s, ambientGlow: on })) },
-                      { label: 'Repeat a part (A–B)', on: loopBar || range.a !== null, onChange: (on) => (on ? setLoopBar(true) : clearLoop()) },
-                      { label: 'Stats for nerds', on: stats, onChange: setStats },
-                    ]}
+                    onTools={openTools}
+                    toggles={[autoPlay, ...toggles]}
                   />
                 }
-                captionMenu={
-                  <CaptionMenu
-                    on={captionsOn}
-                    tracks={video.subtitleTracks}
-                    activeTrackId={track?.id}
-                    style={settings.subtitleStyle}
-                    onToggle={toggleCaptions}
-                    onStyle={(patch) => updateSettings((s) => ({ ...s, subtitleStyle: { ...s.subtitleStyle, ...patch } }))}
-                    onPickTrack={(id) => {
-                      actions.pickCaptions(video.id, id);
-                      setCaptionsWanted(true);
-                    }}
-                    onLoadFile={() => captionFile.current?.click()}
-                    onLoadFolder={() => {
-                      setCaptionsWanted(null);
-                      setMenu(null);
-                      actions.importCaptionFolder();
-                    }}
-                    onLoadMany={() => captionFiles.current?.click()}
-                  />
-                }
-                timeline={
-                  <Timeline
-                    clock={clock}
-                    video={video}
-                    bookmarks={ownBookmarks}
-                    abRange={range}
-                    showPreview={settings.showThumbPreview}
-                    asleep={!controlsShown}
-                    onSeek={seek}
-                    onSeekBy={seekBy}
-                  />
-                }
+                captionMenu={captionMenu}
+                timeline={timeline}
                 onTogglePlay={toggle}
                 onSeekBy={seekBy}
                 onPrevious={actions.previous}

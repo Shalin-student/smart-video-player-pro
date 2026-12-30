@@ -23,20 +23,6 @@ self.onmessage = (event: MessageEvent<ScanRequest>) => {
   if (message.type === 'scan') void scan(job, message);
 };
 
-/** Loudness of the lecture in `count` equal parts, 0-1. */
-function peaksOf(voice: Float32Array, count: number): number[] {
-  const size = voice.length / count;
-  const parts = Array.from({ length: count }, (_, i) => {
-    let sum = 0;
-    const from = Math.floor(i * size);
-    const to = Math.max(from + 1, Math.floor((i + 1) * size));
-    for (let k = from; k < to; k++) sum += voice[k] * voice[k];
-    return Math.sqrt(sum / (to - from));
-  });
-  const top = Math.max(...parts, 1e-6);
-  return parts.map((part) => Math.round(Math.max(0.05, part / top) * 100) / 100);
-}
-
 const rest = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function scan(id: number, request: Extract<ScanRequest, { type: 'scan' }>): Promise<void> {
@@ -124,7 +110,7 @@ async function scan(id: number, request: Extract<ScanRequest, { type: 'scan' }>)
         }
       }
     }
-    if (id === job) reply({ type: 'plan', spans: planFromFrames(voice, hiss), done: true, progress: 1, peaks: peaksOf(voice, 128) });
+    if (id === job) reply({ type: 'plan', spans: planFromFrames(voice, hiss), done: true, progress: 1 });
   } catch (error) {
     if (id === job) reply({ type: 'failed', reason: 'file', detail: String(error) });
   }

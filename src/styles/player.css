@@ -229,6 +229,28 @@
   margin-left: auto;
   pointer-events: auto;
 }
+/* The buttons on the right keep their room. In a very small player the title is only in the list. */
+.stage-title.is-phone {
+  z-index: 11;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding-right: 168px;
+  background: none;
+}
+.is-full .stage-title.is-phone {
+  padding-left: calc(20px + var(--safe-left));
+  padding-right: calc(180px + var(--safe-right));
+}
+.stage-title.is-phone .stage-menu {
+  order: -1;
+  margin: 0;
+}
+@container stage (max-width: 520px) {
+  .stage-title.is-phone > span {
+    display: none;
+  }
+}
 .stage-title.is-hidden .stage-menu {
   pointer-events: none;
 }
@@ -422,6 +444,123 @@
   }
 }
 
+/* ---------- Player on phones and in small windows: round buttons on the picture ---------- */
+
+.phone {
+  position: absolute;
+  z-index: 10;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: calc(var(--radius) - 1px);
+  background: rgba(0, 0, 0, 0.42);
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+.phone.is-hidden {
+  opacity: 0;
+}
+.phone:not(.is-hidden) :is(button, .timeline) {
+  pointer-events: auto;
+}
+.phone-top,
+.phone-bottom {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.phone-top {
+  justify-content: flex-end;
+}
+.phone-bottom {
+  margin-top: auto;
+  padding: 0 12px 4px 14px;
+}
+.phone-bottom .time {
+  padding: 0;
+  font-size: 13px;
+  text-shadow: 0 0 4px #000;
+}
+.phone-bottom .time span {
+  opacity: 0.85;
+}
+.phone-bottom .phone-btn {
+  margin-left: auto;
+}
+.phone-middle {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(24px, 11cqw, 84px);
+}
+.phone-btn,
+.phone-round,
+.start-play {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: var(--bw) solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+.phone-round {
+  width: clamp(48px, 13cqw, 60px);
+  height: clamp(48px, 13cqw, 60px);
+}
+.phone-round.is-play,
+.start-play {
+  width: clamp(66px, 18cqw, 84px);
+  height: clamp(66px, 18cqw, 84px);
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.phone-btn[aria-pressed='true'] {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.phone-round:disabled {
+  opacity: 0.45;
+}
+:is(.phone-btn, .phone-round, .start-play):active {
+  translate: var(--press) var(--press);
+  box-shadow: none;
+}
+.start-play:active {
+  translate: calc(-50% + var(--press)) calc(-50% + var(--press));
+}
+.is-full .phone-top {
+  padding: calc(12px + var(--safe-top)) calc(16px + var(--safe-right)) 8px calc(16px + var(--safe-left));
+}
+.is-full .phone-bottom {
+  padding: 0 calc(16px + var(--safe-right)) 4px calc(20px + var(--safe-left));
+}
+.phone .timeline {
+  height: 30px;
+  margin: 0 14px;
+}
+.phone .timeline-track {
+  height: 7px;
+  margin-bottom: 12px;
+}
+.phone .timeline-thumb {
+  width: 16px;
+  height: 22px;
+}
+.is-full .phone .timeline {
+  height: 36px;
+  margin: 0 calc(20px + var(--safe-right)) calc(6px + var(--safe-bottom)) calc(20px + var(--safe-left));
+}
+
 /* ---------- Seek bar ---------- */
 
 .timeline {
@@ -495,29 +634,6 @@
   border: 2px solid #000;
   background: var(--pink);
 }
-.timeline-waveform {
-  position: absolute;
-  inset: auto 0 16px;
-  height: 18px;
-  display: flex;
-  align-items: flex-end;
-  gap: 1px;
-  pointer-events: none;
-}
-.timeline-waveform span {
-  flex: 1;
-  min-height: 1px;
-  background: rgba(255, 255, 255, 0.42);
-}
-.timeline-waveform span.is-hot {
-  background: #fb7185;
-}
-.timeline-waveform.is-played {
-  clip-path: inset(0 calc(100% - var(--played, 0%)) 0 0);
-}
-.timeline-waveform.is-played span {
-  background: var(--yellow);
-}
 .timeline-peek {
   position: absolute;
   z-index: 2;
@@ -543,9 +659,6 @@
   }
   .timeline-track {
     margin-bottom: 12px;
-  }
-  .timeline-waveform {
-    bottom: 21px;
   }
   .timeline-thumb {
     width: 18px;
@@ -628,6 +741,52 @@
   padding-right: 58px;
 }
 
+.sheet-back-button {
+  justify-self: start;
+}
+.sheet-back-button + .popover-head {
+  padding-right: 0;
+}
+.sheet-rows {
+  display: grid;
+}
+.sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 4px 0;
+  border: 0;
+  border-top: var(--bw-thin) solid var(--line-soft);
+  background: none;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: left;
+}
+.sheet-row:first-child {
+  border-top: 0;
+}
+.sheet-rows .switch-row-text > span {
+  gap: 10px;
+}
+.sheet-rows .switch-row-text svg {
+  width: 20px;
+  height: 20px;
+}
+.sheet-rows .switch-row small {
+  padding-left: 30px;
+}
+.sheet-row-label {
+  flex: 1;
+}
+.sheet-row-value {
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .speed-held {
   padding: 10px 12px;
   border: var(--bw-thin) solid var(--line);
@@ -725,6 +884,9 @@
   grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
   gap: 8px;
 }
+.is-sheet .more-grid {
+  grid-template-columns: repeat(4, 1fr);
+}
 .more-grid button {
   display: grid;
   place-items: center;
@@ -770,46 +932,12 @@
   pointer-events: auto;
 }
 
-.big-play {
+.start-play {
   position: absolute;
   z-index: 5;
   top: 50%;
   left: 50%;
   translate: -50% -50%;
-  min-height: 52px;
-  font-size: 15px;
-}
-.touch-buttons {
-  display: none;
-}
-@media (hover: none) and (pointer: coarse) {
-  .touch-buttons {
-    position: absolute;
-    z-index: 5;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: clamp(22px, 8cqw, 64px);
-    pointer-events: none;
-  }
-  .touch-buttons button {
-    display: grid;
-    place-items: center;
-    width: 52px;
-    height: 52px;
-    border: 3px solid #000;
-    border-radius: var(--radius);
-    background: rgba(10, 10, 10, 0.72);
-    color: #fff;
-    pointer-events: auto;
-  }
-  .touch-buttons .is-play {
-    width: 66px;
-    height: 66px;
-    background: var(--yellow);
-    color: var(--on-yellow);
-  }
 }
 
 .stamp {

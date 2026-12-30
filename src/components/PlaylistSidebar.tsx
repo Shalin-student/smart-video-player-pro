@@ -1,5 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Captions, Check, CheckCircle2, Circle, GripVertical, Home, PanelLeftClose, PanelLeftOpen, Play, Plus, Trash2, Youtube } from 'lucide-react';
+import { Captions, CheckCircle2, Circle, GripVertical, Home, PanelLeftClose, PanelLeftOpen, Play, Plus, Trash2, Youtube } from 'lucide-react';
 import '../styles/sidebar.css';
 import { Playlist, VideoItem } from '../types/player';
 import { formatTime, getVideoDisplayMeta } from '../utils/format';
@@ -42,7 +42,7 @@ const LectureRow = memo<RowProps>(({ video, index, active, missing, removable, m
   const part = video.duration > 0 && !video.completed ? Math.min(100, (video.lastPosition / video.duration) * 100) : 0;
   const captions = video.subtitleTracks.length;
   return (
-    <li className={`lecture ${active ? 'is-active' : ''} ${moving}`} data-lecture={video.id}>
+    <li className={`lecture ${active ? 'is-active' : ''} ${video.completed ? 'is-done' : ''} ${moving}`} data-lecture={video.id}>
       <button
         type="button"
         className="lecture-open"
@@ -55,16 +55,14 @@ const LectureRow = memo<RowProps>(({ video, index, active, missing, removable, m
           onMove(video.id, event.key === 'ArrowUp' ? -1 : 1);
         }}
       >
-        <span className="lecture-num num">
-          {active ? <Play size={13} fill="currentColor" /> : video.completed ? <Check size={14} strokeWidth={3.4} /> : badge}
-        </span>
+        <span className="lecture-num num">{active ? <Play size={13} fill="currentColor" /> : badge}</span>
         <span className="lecture-text">
           <span className="lecture-title">{cleanTitle}</span>
           <span className="lecture-info">
             {video.sourceType === 'youtube' && <Youtube size={13} aria-label="YouTube" />}
             {video.duration > 0 && <span className="num">{formatTime(video.duration)}</span>}
             {captions > 0 && <span className="lecture-tag">CC{captions > 1 ? ` ${captions}` : ''}</span>}
-            {video.completed && <span>Done</span>}
+            {video.completed && <span className="lecture-done">✓ Completed</span>}
             {missing && <span className="lecture-tag is-missing">Not connected</span>}
           </span>
         </span>
@@ -227,7 +225,7 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
             {activePlaylist.name}
           </h2>
         )}
-        <div className="lectures-progress">
+        <div className={`lectures-progress ${done > 0 ? 'has-done' : ''}`}>
           <span className="meter" role="progressbar" aria-label="Finished lectures" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
             <span style={{ width: `${percent}%` }} />
           </span>

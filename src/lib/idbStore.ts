@@ -5,6 +5,7 @@ import { readLocalEpoch, sanitizeAppState } from './storage';
 const IDB_NAME = 'smart-video-player-pro-state';
 const IDB_VERSION = 2;
 const STATE_STORE = 'snapshots';
+/** Not used any more. It stays, so that an older version of the app still finds its database complete. */
 const WAVEFORM_STORE = 'waveforms';
 const STATE_KEY = 'app-state-v2';
 const META_KEY = 'restore-meta';
@@ -470,34 +471,6 @@ export function evaluateVerificationDecision(input: {
     return { action: 'rollback', safetyKey: meta.journal.safetyKey };
   }
   return { action: 'unverified', reason: 'no-safety-copy' };
-}
-
-export async function loadWaveformFromIndexedDb(key: string): Promise<number[] | null> {
-  try {
-    const db = await openStateDb();
-    return await new Promise<number[] | null>((resolve, reject) => {
-      const tx = db.transaction(WAVEFORM_STORE, 'readonly');
-      const req = tx.objectStore(WAVEFORM_STORE).get(key);
-      req.onsuccess = () => resolve((req.result as number[]) ?? null);
-      req.onerror = () => reject(req.error);
-    });
-  } catch {
-    return null;
-  }
-}
-
-export async function saveWaveformToIndexedDb(key: string, peaks: number[]): Promise<void> {
-  try {
-    const db = await openStateDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(WAVEFORM_STORE, 'readwrite');
-      tx.objectStore(WAVEFORM_STORE).put(peaks, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    // ignore
-  }
 }
 
 export async function getBrowserStorageEstimate(): Promise<{ usage: number; quota: number } | null> {

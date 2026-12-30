@@ -10,8 +10,6 @@ import {
   Maximize2,
   Minimize2,
   Minus,
-  Pause,
-  Play,
   RotateCcw,
   RotateCw,
   Scissors,
@@ -23,6 +21,7 @@ import { supportsFileSystemAccess } from '../lib/fsHandles';
 import { VideoItem } from '../types/player';
 import { formatTime } from '../utils/format';
 import { PlaybackClock, useClock } from './clock';
+import { PauseIcon, PlayIcon } from './icons';
 import { useFlash } from './useFlash';
 import { SpeedController } from './speed/SpeedController';
 import { formatSpeed, useSpeed } from './speed/useSpeed';
@@ -38,26 +37,6 @@ export const TimeLabel: React.FC<{ clock: PlaybackClock; asleep: boolean }> = me
     </span>
   );
 });
-
-/* ---------- Large buttons for fingers ---------- */
-
-export const TouchButtons: React.FC<{ playing: boolean; onToggle: () => void; onSeekBy: (seconds: number) => void }> = ({
-  playing,
-  onToggle,
-  onSeekBy,
-}) => (
-  <div className="touch-buttons">
-    <button type="button" onClick={() => onSeekBy(-10)} aria-label="Back 10 seconds">
-      <RotateCcw size={26} />
-    </button>
-    <button type="button" className="is-play" onClick={onToggle} aria-label={playing ? 'Pause' : 'Play'}>
-      {playing ? <Pause size={34} fill="currentColor" /> : <Play size={34} fill="currentColor" />}
-    </button>
-    <button type="button" onClick={() => onSeekBy(10)} aria-label="Forward 10 seconds">
-      <RotateCw size={26} />
-    </button>
-  </div>
-);
 
 /* ---------- Repeat a part (A-B) ---------- */
 
@@ -112,7 +91,7 @@ export const MiniPlayerBar: React.FC<MiniBarProps> = (p) => (
     <GripHorizontal size={14} className="mini-grip" />
     <span className="mini-title is-cut">{p.title}</span>
     <button onClick={p.onTogglePlay} aria-label={p.playing ? 'Pause' : 'Play'}>
-      {p.playing ? <Pause size={16} /> : <Play size={16} />}
+      {p.playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />}
     </button>
     <button className="mini-size" onClick={p.onToggleSize} aria-label={p.size === 'compact' ? 'Larger mini player' : 'Smaller mini player'}>
       {p.size === 'compact' ? <Maximize2 size={15} /> : <Minimize2 size={15} />}
@@ -172,7 +151,12 @@ export const NotebookPip: React.FC<NotebookPipProps> = (p) => {
   );
   const small = p.size === 'minimized';
   const [awake, wake] = useFlash<boolean>(3200);
-  const playButton = button('nb-pip-play-pause', p.playing ? 'Pause' : 'Play', p.playing ? <Pause size={16} /> : <Play size={16} />, p.onTogglePlay);
+  const playButton = button(
+    'nb-pip-play-pause',
+    p.playing ? 'Pause' : 'Play',
+    p.playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />,
+    p.onTogglePlay
+  );
   return (
     <div
       className={`pip ${small ? 'is-small' : ''} ${awake ? 'is-awake' : ''}`}

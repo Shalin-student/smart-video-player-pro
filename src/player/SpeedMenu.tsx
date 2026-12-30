@@ -16,15 +16,18 @@ export interface PlayerToggle {
   onChange: (on: boolean) => void;
 }
 
-interface SpeedMenuProps {
+interface SpeedPickerProps {
   speed: SpeedController;
   adaptive: AdaptiveDriver;
   adaptiveOn: boolean;
   isYouTube: boolean;
-  toggles: PlayerToggle[];
-  timer: StudyTimer;
   onPick: (rate: number) => void;
   onAdaptive: (on: boolean) => void;
+}
+
+interface SpeedMenuProps extends SpeedPickerProps {
+  toggles: PlayerToggle[];
+  timer: StudyTimer;
   onTools: (tab: StudyTab) => void;
 }
 
@@ -50,12 +53,32 @@ function adaptiveText(status: AdaptiveStatus): string {
   }
 }
 
-export const SpeedMenu: React.FC<SpeedMenuProps> = ({ speed, adaptive, adaptiveOn, isYouTube, toggles, timer, onPick, onAdaptive, onTools }) => {
+export const AdaptiveSwitch: React.FC<{ adaptive: AdaptiveDriver; on: boolean; onChange: (on: boolean) => void }> = ({ adaptive, on, onChange }) => {
+  const status = useSyncExternalStore(adaptive.subscribe, adaptive.getStatus);
+  return (
+    <SwitchRow
+      testId="smart-adaptive-toggle"
+      on={on}
+      onChange={onChange}
+      label={
+        <>
+          <Zap size={15} /> Smart Adaptive
+        </>
+      }
+      note={
+        <small data-testid="smart-adaptive-status" aria-live="polite">
+          {adaptiveText(status)}
+        </small>
+      }
+    />
+  );
+};
+
+/** All speeds, and Smart Adaptive. */
+export const SpeedPicker: React.FC<SpeedPickerProps> = ({ speed, adaptive, adaptiveOn, isYouTube, onPick, onAdaptive }) => {
   const rate = useSpeed(speed, (s) => s.rate);
   const manual = useSpeed(speed, (s) => s.manual);
   const heldAt = useSpeed(speed, (s) => s.heldAt);
-  const status = useSyncExternalStore(adaptive.subscribe, adaptive.getStatus);
-  const left = useTimer(timer, (t) => (t.running ? t.remainingSec : null));
   return (
     <>
       <div className="popover-head">
@@ -88,21 +111,16 @@ export const SpeedMenu: React.FC<SpeedMenuProps> = ({ speed, adaptive, adaptiveO
           </button>
         ))}
       </div>
-      <SwitchRow
-        testId="smart-adaptive-toggle"
-        on={adaptiveOn}
-        onChange={onAdaptive}
-        label={
-          <>
-            <Zap size={15} /> Smart Adaptive
-          </>
-        }
-        note={
-          <small data-testid="smart-adaptive-status" aria-live="polite">
-            {adaptiveText(status)}
-          </small>
-        }
-      />
+      <AdaptiveSwitch adaptive={adaptive} on={adaptiveOn} onChange={onAdaptive} />
+    </>
+  );
+};
+
+export const SpeedMenu: React.FC<SpeedMenuProps> = ({ toggles, timer, onTools, ...picker }) => {
+  const left = useTimer(timer, (t) => (t.running ? t.remainingSec : null));
+  return (
+    <>
+      <SpeedPicker {...picker} />
       {toggles.map((toggle) => (
         <SwitchRow key={toggle.label} {...toggle} />
       ))}

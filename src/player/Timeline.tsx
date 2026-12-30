@@ -1,5 +1,4 @@
-import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { extractAudioWaveformPeaks } from '../lib/waveform';
+import React, { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, VideoItem } from '../types/player';
 import { formatTime } from '../utils/format';
 import { PlaybackClock, useClock } from './clock';
@@ -17,21 +16,6 @@ interface TimelineProps {
 }
 
 const percent = (part: number, whole: number) => (whole > 0 ? Math.max(0, Math.min(100, (part / whole) * 100)) : 0);
-
-const Bars: React.FC<{ peaks: number[] | null; heat: number[] | undefined }> = memo(({ peaks, heat }) => {
-  const hot = heat?.some((value) => value >= 2) ? heat : null;
-  if (!peaks && !hot) return null;
-  const bars = peaks ?? hot!;
-  return (
-    <>
-      {bars.map((bar, i) => {
-        const heatHere = hot?.[Math.min(hot.length - 1, Math.floor((i / bars.length) * hot.length))] ?? 0;
-        const height = peaks ? Math.max(14, Math.round(bar * 100)) : heatHere >= 2 ? Math.min(100, heatHere * 18) : 0;
-        return <span key={i} className={heatHere >= 2 ? 'is-hot' : undefined} style={{ height: `${height}%` }} />;
-      })}
-    </>
-  );
-});
 
 /** Seek bar. While the video runs, only a style on this element changes: React does not render it again. */
 export const Timeline: React.FC<TimelineProps> = memo(({ clock, video, bookmarks, abRange, showPreview, asleep, onSeek, onSeekBy }) => {
@@ -58,16 +42,6 @@ export const Timeline: React.FC<TimelineProps> = memo(({ clock, video, bookmarks
   }, [clock, asleep]);
 
   const canRead = video.sourceType === 'local' && Boolean(video.src);
-  const [peaks, setPeaks] = useState<number[] | null>(null);
-  useEffect(() => {
-    setPeaks(null);
-    if (!canRead) return;
-    const stop = new AbortController();
-    void extractAudioWaveformPeaks(video.id, video.src, { durationSec: video.duration, signal: stop.signal }).then(
-      (found) => !stop.signal.aborted && found && setPeaks(found)
-    );
-    return () => stop.abort();
-  }, [canRead, video.id, video.src, video.duration]);
 
   const timeAt = (clientX: number) => {
     const box = bar.current!.getBoundingClientRect();
@@ -151,14 +125,6 @@ export const Timeline: React.FC<TimelineProps> = memo(({ clock, video, bookmarks
             {formatTime(hover.time)}
             {chapter ? ` · ${chapter}` : ''}
           </div>
-        </div>
-      )}
-      <div className="timeline-waveform" aria-hidden="true">
-        <Bars peaks={peaks} heat={video.heatmapBuckets} />
-      </div>
-      {peaks && (
-        <div className="timeline-waveform is-played" aria-hidden="true">
-          <Bars peaks={peaks} heat={undefined} />
         </div>
       )}
       <div className="timeline-track">

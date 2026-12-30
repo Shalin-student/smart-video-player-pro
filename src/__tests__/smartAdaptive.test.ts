@@ -224,7 +224,6 @@ function setup({ known = null as SpeedMap | null, file = new Blob(['sound']) as 
   const workers: FakeWorker[] = [];
   let time = 0;
   const savePlan = vi.fn(async () => {});
-  const onPeaks = vi.fn();
   const driver = new AdaptiveDriver({
     speed,
     getTime: () => time,
@@ -234,13 +233,11 @@ function setup({ known = null as SpeedMap | null, file = new Blob(['sound']) as 
     },
     loadPlan: async () => known,
     savePlan,
-    onPeaks,
   });
   return {
     driver,
     speed,
     savePlan,
-    onPeaks,
     worker: () => workers[workers.length - 1],
     workers,
     open: (cues: SubtitleCue[] = []) => driver.open({ videoId: 'v1', duration: 100, getFile: file ? async () => file : async () => null }, cues, 0),
@@ -279,9 +276,8 @@ describe('AdaptiveDriver', () => {
   it('saves the finished plan and uses it the next time without reading again', async () => {
     const t = setup();
     await t.open();
-    t.worker().say({ type: 'plan', spans: PLAN, done: true, progress: 1, peaks: [0.5] });
+    t.worker().say({ type: 'plan', spans: PLAN, done: true, progress: 1 });
     expect(t.savePlan).toHaveBeenCalledWith('v1', 5, { spans: PLAN });
-    expect(t.onPeaks).toHaveBeenCalledWith('v1', [0.5]);
     expect(t.driver.getStatus()).toEqual({ state: 'ready' });
 
     const again = setup({ known: { spans: PLAN } });

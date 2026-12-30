@@ -16,14 +16,16 @@ export function useMedia(query: string): boolean {
 }
 
 /** Menu above (or below) a button of the player. On a small screen it is a sheet that comes up from the bottom edge. */
-export const Popover: React.FC<{ label: string; wide?: boolean; below?: boolean; onClose: () => void; children: React.ReactNode }> = ({
-  label,
-  wide,
-  below,
-  onClose,
-  children,
-}) => {
-  const small = useMedia(SMALL);
+export const Popover: React.FC<{
+  label: string;
+  wide?: boolean;
+  below?: boolean;
+  /** Always the sheet, also on a large tablet. */
+  sheet?: boolean;
+  onClose: () => void;
+  children: React.ReactNode;
+}> = ({ label, wide, below, sheet = false, onClose, children }) => {
+  const small = useMedia(SMALL) || sheet;
   const [host] = useState(() => document.fullscreenElement ?? document.body);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {

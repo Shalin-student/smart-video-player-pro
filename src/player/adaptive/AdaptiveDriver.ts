@@ -33,8 +33,6 @@ interface AdaptiveDeps {
   createWorker: () => ScanWorker;
   loadPlan: (videoId: string, fileSize: number) => Promise<SpeedMap | null>;
   savePlan: (videoId: string, fileSize: number, map: SpeedMap) => Promise<void>;
-  /** The scan also measures the loudness of the whole lecture. */
-  onPeaks?: (videoId: string, peaks: number[]) => void;
 }
 
 /** After going back, the repeated part plays slowly, but not longer than this (seconds of video). */
@@ -151,7 +149,6 @@ export class AdaptiveDriver {
       if (!message.done) this.setStatus({ state: 'reading', percent: Math.round(message.progress * 100) });
       else if (this.source && this.file && this.sound) {
         void this.deps.savePlan(this.source.videoId, this.file.size, { spans: this.sound });
-        this.deps.onPeaks?.(this.source.videoId, message.peaks);
       }
     } else {
       this.useCaptions(message.reason === 'silent' ? 'no-sound' : 'cannot-read');

@@ -46,8 +46,7 @@ describe('repeat', () => {
     const page = await start();
     await openLecture(page, 'Teacher');
     await loaded(page);
-    const jump = (time: number) =>
-      page.evaluate((to) => void (window.lecture()!.currentTime = to), time);
+    const jump = (time: number) => page.evaluate((to) => void (window.lecture()!.currentTime = to), time);
     await jump(10);
     await wait(200);
     await page.keyboard.press('[');

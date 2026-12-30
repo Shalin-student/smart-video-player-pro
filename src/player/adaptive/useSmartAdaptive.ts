@@ -17,12 +17,11 @@ interface Options {
   cues: SubtitleCue[] | undefined;
   cueOffset: number;
   getTime: () => number;
-  onPeaks: (videoId: string, peaks: number[]) => void;
 }
 
-export function useSmartAdaptive({ on, speed, video, playing, cues = NO_CUES, cueOffset, getTime, onPeaks }: Options): AdaptiveDriver {
+export function useSmartAdaptive({ on, speed, video, playing, cues = NO_CUES, cueOffset, getTime }: Options): AdaptiveDriver {
   const driverRef = useRef<AdaptiveDriver | null>(null);
-  driverRef.current ??= new AdaptiveDriver({ speed, getTime, createWorker, loadPlan, savePlan, onPeaks });
+  driverRef.current ??= new AdaptiveDriver({ speed, getTime, createWorker, loadPlan, savePlan });
   const driver = driverRef.current;
 
   const videoId = video?.id;

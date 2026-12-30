@@ -149,21 +149,55 @@ describe('SpeedWatch', () => {
   }
 
   it('finds the real speed within a few seconds', () => {
-    expect(play(2.5, () => 1, () => 4).results).toEqual([1]);
-    expect(play(5, () => 1, () => 1.25).results).toEqual([1]);
-    expect(play(2.5, () => 3, () => 1).results).toEqual([3]);
+    expect(
+      play(
+        2.5,
+        () => 1,
+        () => 4
+      ).results
+    ).toEqual([1]);
+    expect(
+      play(
+        5,
+        () => 1,
+        () => 1.25
+      ).results
+    ).toEqual([1]);
+    expect(
+      play(
+        2.5,
+        () => 3,
+        () => 1
+      ).results
+    ).toEqual([3]);
   });
 
   it('is content when the video runs as it should, also while the speed changes all the time', () => {
-    expect(play(17, () => 2, () => 2).results).toEqual([null, null]);
+    expect(
+      play(
+        17,
+        () => 2,
+        () => 2
+      ).results
+    ).toEqual([null, null]);
     const wave = (t: number) => 1.4 + 0.4 * Math.sin(t);
     expect(play(17, wave, wave).results).toEqual([null, null]);
     // The browser needs a moment for the first second
-    expect(play(9, (t) => (t < 0.3 ? 0 : 1), () => 1).results).toEqual([null]);
+    expect(
+      play(
+        9,
+        (t) => (t < 0.3 ? 0 : 1),
+        () => 1
+      ).results
+    ).toEqual([null]);
   });
 
   it('starts again after a jump, a pause or a sleeping laptop', () => {
-    const { watch, results } = play(1.5, () => 1, () => 1);
+    const { watch, results } = play(
+      1.5,
+      () => 1,
+      () => 1
+    );
     watch.sample(400, 1_800, 1);
     watch.restart();
     watch.sample(400, 2_000, 1);
