@@ -12,7 +12,7 @@ if errorlevel 1 (
 
 if not exist node_modules (
   echo First start: getting the parts of the app. This takes a minute or two.
-  call npm install
+  call npm install --no-audit --no-fund
   if errorlevel 1 (
     echo That did not work. Check your internet connection and open this file again.
     pause
@@ -20,8 +20,18 @@ if not exist node_modules (
   )
 )
 
+echo Getting the app ready...
+call npx vite build --logLevel warn
+if errorlevel 1 (
+  echo That did not work. Please send a photo of this window.
+  pause
+  exit /b 1
+)
+
 echo.
-echo The app opens in your browser. Use Chrome or Edge, and keep this window open.
-echo Address: http://localhost:5300
-call npm run dev -- --port 5300 --open
+echo The app opens in your browser: http://localhost:5300
+echo Use Chrome or Edge, and keep this window open while you study.
+call npm run preview -- --port 5300 --open
+echo.
+echo The app has stopped. If port 5300 is "already in use", the app is open in another window.
 pause
