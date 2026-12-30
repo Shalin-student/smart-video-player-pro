@@ -86,6 +86,14 @@ const OFFLINE: [string, string][] = [
   ],
 ];
 
+const TOGETHER: [string, string][] = [
+  ['Everybody gets the same video', 'A file that each of you has on your own device, a YouTube video, or a direct link to a video.'],
+  ['One of you opens a room', 'Open the lecture, press the button with the two people in the player, write your name, and press Open a room.'],
+  ['Send the code', 'Eight letters and numbers, or a link with the code in it. Your friends open the link and press Come in.'],
+  ['Press Play', 'The lecture opens on every device and plays at the same second. So do Pause, jumps, the speed and the next lecture.'],
+  ['Pause and draw', 'Go to fullscreen and draw on the picture. The others see the line while it grows, with your name at its end.'],
+];
+
 export const GUIDES: GuidePage[] = [
   {
     path: 'guide/',
@@ -339,6 +347,77 @@ export const GUIDES: GuidePage[] = [
         </ul>
         <p>
           <a href={`${base}draw-on-video/`}>How to draw on the video and take notes</a>
+        </p>
+      </>
+    ),
+  },
+  {
+    path: 'watch-together/',
+    colour: 'yellow',
+    name: 'Watch together',
+    title: 'Watch a video together in sync with friends, without uploading it',
+    description:
+      'Free watch party for study groups: each friend plays their own copy of the file, or YouTube, at the same second. With drawing on the picture and chat.',
+    h1: 'One lecture, many desks, the same second',
+    lead: 'Sharing your screen in a call makes the board blurry, and only one of you can stop the video. Here everybody plays their own copy, and one button works for all.',
+    steps: TOGETHER,
+    questions: [
+      [
+        'Is my video sent over the internet?',
+        'No. Every device plays its own copy. Only small messages travel: play, pause, the second, your drawings and the chat. That is about as much data as a chat needs.',
+      ],
+      [
+        'What if my friend has the file under another name?',
+        'The app finds it by its size and its length too. If it does not find it, your friend chooses the file once. When the two videos are not equally long, the app says so, and you can watch anyway.',
+      ],
+      [
+        'Who can press Pause?',
+        'At first only the person who opened the room. With one click, everybody can. And each of you can always pause just your own video: Play brings you back to the others.',
+      ],
+      ['How many people can come?', 'Eight in one room.'],
+      [
+        'Do we need an account?',
+        'No. A free public helper brings your devices together, and it only sees scrambled text. After that, the devices talk to each other directly, as in a video call. So give the code only to people you know.',
+      ],
+      [
+        'What if the code does not work?',
+        'The network of a school or an office can block it. Then use “Invite with a text”: you send your friend a longer text, for example in WhatsApp, and paste the answer. That way needs no helper at all.',
+      ],
+    ],
+    body: ({ base }) => (
+      <>
+        <Steps steps={TOGETHER} />
+        <h2>Why not just share the screen?</h2>
+        <Table
+          head={['', 'Sharing the screen', 'A room here']}
+          rows={[
+            ['Picture', 'Sent as a video, so small writing gets blurry', 'Your own file, in full quality'],
+            ['Data', 'As much as a video call', 'About as much as a chat'],
+            ['Pause', 'Ask the one who shares', 'One click, if the host allows it'],
+            ['A question', '“The line in the middle, no, further up!”', 'Draw a ring around it'],
+            ['Notes', 'A photo of the screen', 'The drawing goes into the PDF of everybody'],
+          ]}
+        />
+        <h2>How exact is it?</h2>
+        <p>
+          Every guest measures how long a message needs to the host, and knows the exact second of the lecture from that. If a video is a little late,
+          it runs a tiny bit faster until it is there. You do not hear that. In the room you see a scale, like the one for tuning a guitar, with
+          everybody on it.
+        </p>
+        <h2>Three ways to use it</h2>
+        <ul>
+          <li>
+            <b>Doubt hour.</b> One of you has understood it. Pause at every difficult step, and let the others draw what they think comes next.
+          </li>
+          <li>
+            <b>Study date.</b> Agree on one lecture every evening at the same time. It is harder to skip it when somebody is waiting.
+          </li>
+          <li>
+            <b>Test each other.</b> Pause before the solution. Everybody writes the answer on the board, and then you press Play.
+          </li>
+        </ul>
+        <p>
+          <a href={`${base}draw-on-video/`}>What you can draw, and where it is saved</a>
         </p>
       </>
     ),

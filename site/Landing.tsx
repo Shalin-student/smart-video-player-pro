@@ -5,7 +5,7 @@ import { ChapterId, CHAPTERS, clock } from './chapters';
 import { CODE, QUESTIONS } from './facts';
 import { HOUR } from './hour';
 import { Foot, Play, Shot, Top } from './parts';
-import { Board, ClassRoom, HourStrip } from './scenes';
+import { Board, ClassRoom, HourStrip, Pair } from './scenes';
 
 /*
  * The front page. It is a lecture itself: every part is a chapter with a time, and the bar at the bottom plays the page.
@@ -284,6 +284,25 @@ export const Landing: React.FC<LandingProps> = ({ base, files, badge, photo, por
               </div>
               <figcaption>Here</figcaption>
             </figure>
+          </div>
+        </Chapter>
+
+        <Chapter id="together" title="Your friend sits next to you. In another city.">
+          <div className="w-two">
+            <div>
+              <p>
+                Open a room and send the code. Now one Play button works for all of you, <b>at the same second</b>. Every device plays its own file in
+                full quality: only Play, Pause and your drawings travel, never the video.
+              </p>
+              <p>
+                Somebody does not see where the 5 comes from? Pause, and draw a ring around it. The line grows on every screen while you draw. And
+                there is a small chat for everything else.
+              </p>
+              <p>
+                <a href={`${base}watch-together/`}>How to watch together</a>
+              </p>
+            </div>
+            <Pair />
           </div>
         </Chapter>
 

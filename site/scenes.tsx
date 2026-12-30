@@ -199,6 +199,39 @@ export const Board: React.FC<{ className?: string }> = ({ className }) => (
   </svg>
 );
 
+/** Two friends in two cities. The ring that one of them draws grows on both screens, at the same second. */
+export const Pair: React.FC = () => (
+  <figure className="w-pair" aria-hidden="true">
+    {(
+      [
+        ['Asha', 'at home', 'is-laptop'],
+        ['Ravi', 'in the hostel', 'is-phone'],
+      ] as const
+    ).map(([name, place, kind]) => (
+      <div key={name} className={kind}>
+        <div className="w-screen">
+          <Board />
+          <svg viewBox="0 0 720 405" fill="none" strokeLinecap="round">
+            <path
+              className="w-ring"
+              pathLength="1"
+              d="M252 156C196 146 172 196 194 222 218 250 268 236 270 196 271 170 250 150 214 154"
+              stroke="#ff6b81"
+              strokeWidth="9"
+            />
+            <path d="M34 374H686" stroke="#ffffff66" strokeWidth="9" />
+            <path className="w-both" pathLength="1" d="M34 374H686" stroke="#ffe033" strokeWidth="9" />
+          </svg>
+          <b className="w-friend">Asha</b>
+        </div>
+        <p>
+          <b>{name}</b> {place}
+        </p>
+      </div>
+    ))}
+  </figure>
+);
+
 const COLOURS = { write: '#c4b5fd', talk: '#6ee7b7', quiet: '#ffb366' };
 const W = 1200;
 const heightAt = (speed: number) => 158 - ((speed - 1) / 0.8) * 118;

@@ -12,6 +12,7 @@ import {
   Pencil,
   Smartphone,
   Trophy,
+  Users,
 } from 'lucide-react';
 import { SHORTCUTS } from '../player/shortcutList';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
@@ -35,6 +36,10 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
       'Did you move the folder or unplug the disk? Connect it again. Your progress and notes are still there.',
       <>
         <b>A whole YouTube playlist:</b> paste its link. When the teacher uploads new videos, press <b>Add</b> again: the app finds them.
+      </>,
+      <>
+        YouTube plays in the best quality that the video has and your internet can carry. To save data, switch off <b>Best YouTube quality</b> in the
+        settings of the player.
       </>,
     ],
   },
@@ -114,6 +119,21 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
         <b>Taara</b> sits on the star where you go on. After you finish lectures, she runs over the new stars the next time you look.
       </>,
       'The small moons are your notes, pictures and notebook pages. Click a star to open the lecture, or a moon to jump to that moment.',
+    ],
+  },
+  {
+    title: 'Watch together',
+    icon: <Users size={20} />,
+    points: [
+      <>
+        Press the button with the two people in the player, or <b>Watch together</b> in the menu. Open a room, and send the code to your friends.
+      </>,
+      'Each of you needs the same video: as a file, from YouTube, or from a link. Then Play, Pause, jumps and the speed work for all of you at the same second.',
+      'Pause in fullscreen and draw: your friends see the line while it grows. In the end it is in the PDF of everybody.',
+      <>
+        First only you can press Play and Pause. Choose <b>Everybody</b> to share it. A guest can always stop alone, and comes back with Play.
+      </>,
+      'No helper can be reached, for example at school? Use “Invite with a text”.',
     ],
   },
   {

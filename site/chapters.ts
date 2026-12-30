@@ -7,6 +7,7 @@ export const CHAPTERS = [
   { id: 'sky', name: 'Your library is a sky', seconds: 30 },
   { id: 'way', name: 'Jigyasu to GOD', seconds: 45 },
   { id: 'youtube', name: 'YouTube playlists', seconds: 30 },
+  { id: 'together', name: 'Watch together', seconds: 40 },
   { id: 'looks', name: 'Real pictures', seconds: 35 },
   { id: 'more', name: 'The small things', seconds: 40 },
   { id: 'yours', name: 'Only yours', seconds: 25 },

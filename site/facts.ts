@@ -32,6 +32,10 @@ export const QUESTIONS: [question: string, answer: string][] = [
     'Yes. Phones have a player of their own with large buttons, and on tablets you can write on the video with a pen. On Android the app can remember your folder. On an iPhone or iPad you choose the files again after a new start, and your progress stays.',
   ],
   [
+    'Can I watch a lecture together with friends?',
+    'Yes. Open a room and send the code to up to seven friends. Each of you needs the same video: as a file, from YouTube or from a link. Play, pause and jumps happen everywhere at the same second, and everybody can draw on the paused picture. The video itself is never sent.',
+  ],
+  [
     'Can I use it for SSC, UPSC, Banking, Railway, JEE, NEET or college?',
     'Yes. It plays any course that you have as files or as a YouTube playlist, in any language. The study plan spreads the lectures over the days until your exam, and the flashcards come back just before you would forget them.',
   ],
@@ -49,6 +53,7 @@ export const FEATURES = [
   'Drawing, shapes and text on the paused video',
   'Notebook with clickable time stamps and PDF export',
   'YouTube playlists without comments and recommendations',
+  'Watch together: friends play the same lecture at the same second and draw on it',
   'Flashcards with spaced repetition',
   'Study planner, progress, streaks and study timer',
   'Captions in several languages',

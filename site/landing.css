@@ -638,6 +638,159 @@
   letter-spacing: -0.04em;
 }
 
+/* ---------- Together ---------- */
+
+.w-together {
+  background: var(--mint);
+}
+.w-pair {
+  position: relative;
+  aspect-ratio: 760 / 480;
+  container-type: inline-size;
+}
+.w-pair > div {
+  position: absolute;
+}
+.w-pair > .is-laptop {
+  left: 0;
+  top: 0;
+  width: 66%;
+}
+.w-pair > .is-phone {
+  right: 0;
+  bottom: 0;
+  width: 47%;
+}
+.w-screen {
+  position: relative;
+  border: 5px solid var(--ink);
+  background: var(--ink);
+  box-shadow: 8px 8px 0 var(--ink);
+  overflow: hidden;
+}
+.is-laptop .w-screen {
+  rotate: -1.2deg;
+}
+.is-phone .w-screen {
+  border-width: 5px 20px;
+  border-radius: 20px;
+  rotate: 1.4deg;
+}
+.w-screen svg {
+  display: block;
+  width: 100%;
+  font-family: var(--head);
+}
+.w-screen svg + svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+}
+.w-ring,
+.w-both {
+  stroke-dasharray: 1 1;
+}
+.w-both {
+  stroke-dashoffset: 0.62;
+}
+/* The pointer of the friend who draws, with a name */
+.w-friend {
+  position: absolute;
+  left: 39.5%;
+  top: 56%;
+  padding: 0 7px 1px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  font: 800 clamp(11px, 2.3cqw, 17px) / 1.35 var(--head);
+}
+.w-pair p {
+  margin: 16px 0 0;
+  font-size: 16px;
+}
+.w-pair p b {
+  font: 800 clamp(18px, 3.4cqw, 26px) / 1 var(--head);
+}
+.is-phone p {
+  text-align: right;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .w-ring {
+    animation: w-ring 7s ease-in-out infinite;
+  }
+  .w-both {
+    animation: w-both 7s linear infinite;
+  }
+  .w-friend {
+    animation: w-friend 7s ease-in-out infinite;
+  }
+}
+/* The lecture plays, stops for the ring, and goes on */
+@keyframes w-both {
+  0% {
+    stroke-dashoffset: 0.75;
+  }
+  24%,
+  82% {
+    stroke-dashoffset: 0.62;
+  }
+  100% {
+    stroke-dashoffset: 0.52;
+  }
+}
+@keyframes w-ring {
+  0%,
+  32% {
+    stroke-dashoffset: 1;
+  }
+  52%,
+  80% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  84%,
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+@keyframes w-friend {
+  0%,
+  24% {
+    left: 62%;
+    top: 78%;
+    opacity: 0;
+  }
+  32% {
+    left: 35%;
+    top: 39%;
+    opacity: 1;
+  }
+  38% {
+    left: 26%;
+    top: 50%;
+  }
+  46% {
+    left: 37%;
+    top: 54%;
+  }
+  52% {
+    left: 30%;
+    top: 38%;
+  }
+  57%,
+  78% {
+    left: 39.5%;
+    top: 56%;
+    opacity: 1;
+  }
+  84%,
+  100% {
+    left: 62%;
+    top: 78%;
+    opacity: 0;
+  }
+}
+
 /* ---------- YouTube ---------- */
 
 .w-youtube {
