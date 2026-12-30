@@ -62,7 +62,7 @@ export const SHORTCUTS: { title: string; items: Shortcut[] }[] = [
     title: 'Everywhere',
     items: [
       { keys: ['Ctrl', 'K'], does: 'Search lectures, notes and commands' },
-      { keys: ['Alt', '1 … 5'], does: 'Player, Home, Progress, Planner, Guide' },
+      { keys: ['Alt', '1 … 6'], does: 'Player, Home, Progress, Planner, Guide, Rank' },
       { keys: ['?'], does: 'This page', press: ['?'] },
       { keys: ['Space'], does: 'Flashcards: show the answer' },
       { keys: ['1', '…', '4'], does: 'Flashcards: how well you knew it' },

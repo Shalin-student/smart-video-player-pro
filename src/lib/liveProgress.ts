@@ -13,11 +13,11 @@ export const LIVE_MS = 4000;
 export interface LiveProgress {
   epoch: number;
   base: number;
-  videos: Record<string, { lastPosition: number; watchTime: number; heatmapBuckets?: number[] }>;
+  videos: Record<string, Pick<VideoItem, 'lastPosition' | 'watchTime' | 'heatmapBuckets' | 'seen'>>;
   days: Record<string, DailyWatchStats>;
 }
 
-const PLAYBACK_FIELDS = new Set(['lastPosition', 'watchTime', 'heatmapBuckets']);
+const PLAYBACK_FIELDS = new Set(['lastPosition', 'watchTime', 'heatmapBuckets', 'seen']);
 
 function sameExcept(a: object, b: object, skip: (key: string) => boolean): boolean {
   if (a === b) return true;
@@ -73,6 +73,7 @@ export function buildLiveProgress(
       lastPosition: v.lastPosition,
       watchTime: v.watchTime,
       heatmapBuckets: v.heatmapBuckets,
+      seen: v.seen,
     };
   }
   for (const [day, stats] of Object.entries(now.dailyStats)) {

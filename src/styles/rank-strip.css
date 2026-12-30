@@ -1,0 +1,85 @@
+/* Rank, quests and boss in one line: on Home and in My progress */
+
+.rank-strip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 16px;
+  width: 100%;
+  padding: 0 14px 0 0;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+.rank-strip-art {
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  padding: 8px 14px;
+  border-right: var(--bw) solid var(--line);
+  border-radius: calc(var(--radius) - 1px) 0 0 calc(var(--radius) - 1px);
+  background: var(--rank);
+}
+.rank-strip-art svg {
+  width: 72px;
+  height: auto;
+}
+.rank-strip-way {
+  display: grid;
+  gap: 3px;
+  padding: 9px 0;
+  font-size: 13px;
+}
+.rank-strip-way b {
+  font: 800 17px var(--font-head);
+}
+.rank-strip-way .num {
+  font-weight: 800;
+}
+.rank-strip-way .meter > span {
+  background: var(--rank);
+}
+.rank-strip-way small {
+  color: var(--text);
+}
+.rank-strip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.rank-strip-chips .chip {
+  min-height: 32px;
+}
+@media (hover: hover) {
+  .rank-strip:hover {
+    background: var(--hover);
+  }
+}
+@media (max-width: 760px) {
+  .rank-strip {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .rank-strip-art {
+    padding: 8px;
+    grid-row: 1 / span 2;
+  }
+  .rank-strip-art svg {
+    width: 62px;
+  }
+  .rank-strip-chips {
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    gap: 6px;
+    padding-bottom: 10px;
+  }
+  .rank-strip-chips .chip {
+    min-height: 28px;
+    font-size: 11px;
+  }
+  .rank-strip-go {
+    grid-row: 1 / span 2;
+    grid-column: 3;
+  }
+}

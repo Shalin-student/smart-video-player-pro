@@ -45,6 +45,8 @@ const watched = (patch: Partial<WatchProgress> = {}): WatchProgress => ({
   duration: 1000,
   watched: 5,
   speed: 1.5,
+  focus: 5,
+  stretches: [],
   ...patch,
 });
 

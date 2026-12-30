@@ -13,6 +13,8 @@ const VIEWS: Record<string, AppView> = {
   dashboard: 'analytics',
   planning: 'planning',
   planner: 'planning',
+  rank: 'rank',
+  quests: 'rank',
   docs: 'docs',
   guide: 'docs',
   player: 'player',

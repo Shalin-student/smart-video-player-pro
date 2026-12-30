@@ -1,4 +1,4 @@
-/* My progress: numbers, charts, study days, badges, storage */
+/* My progress: numbers, charts, study days, storage */
 
 :root {
   --heat-1: #c9cdff;
@@ -30,14 +30,6 @@
 }
 .scope p {
   flex: 1 1 280px;
-}
-.card-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 12px;
 }
 .progress .card > .card-title {
   margin-bottom: 12px;
@@ -123,12 +115,6 @@
 
 /* ---------- Bars ---------- */
 
-.readout {
-  min-height: 22px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
 .chart-plot {
   position: relative;
   height: 210px;
@@ -330,7 +316,7 @@
   box-shadow: inset 0 0 0 1px var(--muted);
 }
 
-/* ---------- Playlists, repeated parts, badges ---------- */
+/* ---------- Playlists, repeated parts ---------- */
 
 .course-rows,
 .moment-rows {
@@ -373,78 +359,6 @@
   .moment-rows button:hover {
     background: var(--hover);
   }
-}
-
-.badges {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
-  gap: 12px;
-}
-.badge {
-  display: flex;
-  gap: 12px;
-  padding: 12px;
-  border: var(--bw-thin) solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-}
-.badge > div {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: baseline;
-  gap: 3px 8px;
-}
-.badge b {
-  font: 800 15px var(--font-head);
-}
-.badge p {
-  grid-column: 1 / -1;
-  font-size: 12px;
-}
-.badge .meter {
-  height: 10px;
-}
-.badge small {
-  font-size: 11px;
-}
-.badge-tier {
-  justify-self: end;
-  font-size: 11px;
-  font-weight: 800;
-}
-.badge-icon {
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border: var(--bw-thin) solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--sunken);
-}
-.badge.tier-0 {
-  background: var(--sunken);
-}
-.badge.tier-0 .badge-icon {
-  color: var(--muted);
-}
-.badge.tier-1 .badge-icon {
-  background: var(--orange);
-  color: var(--on-tint);
-}
-.badge.tier-2 .badge-icon {
-  background: #cfd4dc;
-  color: #0a0a0a;
-}
-.badge.tier-3 .badge-icon {
-  background: var(--yellow);
-  color: var(--on-yellow);
-}
-.badge.tier-4 .badge-icon {
-  background: #7dd3fc;
-  color: #0a0a0a;
 }
 
 /* ---------- Storage ---------- */

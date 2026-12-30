@@ -9,6 +9,7 @@ import {
   SubtitleStyle,
   VideoFilters,
 } from '../types/player';
+import { readGame, readSeen } from '../game/read';
 import { toLocalDateKey } from '../utils/format';
 
 const STORAGE_KEY = 'smart-video-player-pro:v2';
@@ -194,6 +195,7 @@ export function sanitizeAppState(
           ...v,
           subtitleTracks: Array.isArray(v.subtitleTracks) ? v.subtitleTracks : [],
           chapters: Array.isArray(v.chapters) ? v.chapters : [],
+          ...(v.seen === undefined ? {} : { seen: readSeen(v.seen) }),
           src:
             markBlobsEphemeral && v.sourceType === 'local' && typeof v.src === 'string' && v.src.startsWith('blob:')
               ? ''
@@ -250,10 +252,12 @@ export function sanitizeAppState(
       ? DEFAULT_HUB_CUSTOMIZATION.hubSubtitle
       : rawHubSubtitle;
 
+  const game = readGame(parsed.game);
   return {
     playlists,
     activePlaylistId,
     activeVideoId,
+    ...(game ? { game } : {}),
     bookmarks: cleanBookmarks,
     pdfQueue: cleanPdfQueue,
     flashcards: cleanFlashcards,
@@ -350,10 +354,12 @@ export function saveAppState(state: PlayerAppState, sessionEpoch: number, savedA
 /** Minimum focused watch time in a single day required to count as a streak day (50 minutes). */
 export const STREAK_MIN_SECONDS = 50 * 60;
 
+/** Days in a row with enough study. A day that a shield has saved does not count, but it does not break the row either. */
 export function calculateStreaks(
   dailyStats: Record<string, DailyWatchStats>,
   minSeconds: number = STREAK_MIN_SECONDS,
-  today: Date = new Date()
+  today: Date = new Date(),
+  frozen: readonly string[] = []
 ): {
   current: number;
   best: number;
@@ -364,6 +370,8 @@ export function calculateStreaks(
   const todayKey = toLocalDateKey(today);
   const todaySeconds = dailyStats[todayKey]?.seconds ?? 0;
   const todayQualified = todaySeconds >= minSeconds;
+  const saved = new Set(frozen);
+  const counts = (key: string) => (dailyStats[key]?.seconds ?? 0) >= minSeconds;
 
   let current = 0;
   const cursor = new Date(today);
@@ -372,29 +380,25 @@ export function calculateStreaks(
   }
   while (true) {
     const key = toLocalDateKey(cursor);
-    if ((dailyStats[key]?.seconds ?? 0) >= minSeconds) {
-      current++;
-      cursor.setDate(cursor.getDate() - 1);
-    } else {
-      break;
-    }
+    if (counts(key)) current++;
+    else if (!saved.has(key)) break;
+    cursor.setDate(cursor.getDate() - 1);
   }
 
-  const activeDates = Object.values(dailyStats)
-    .filter((d) => d.seconds >= minSeconds)
-    .map((d) => d.date)
-    .sort();
+  const activeDates = [
+    ...Object.values(dailyStats)
+      .filter((d) => d.seconds >= minSeconds)
+      .map((d) => d.date),
+    ...frozen.filter((key) => !counts(key)),
+  ].sort();
 
   let best = current;
   let run = 0;
   let prevTime = 0;
   for (const dateStr of activeDates) {
     const t = new Date(`${dateStr}T00:00:00`).getTime();
-    if (prevTime && Math.round((t - prevTime) / 86400000) === 1) {
-      run++;
-    } else {
-      run = 1;
-    }
+    if (!prevTime || Math.round((t - prevTime) / 86400000) !== 1) run = 0;
+    if (counts(dateStr)) run++;
     if (run > best) best = run;
     prevTime = t;
   }

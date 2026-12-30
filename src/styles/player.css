@@ -25,8 +25,13 @@
 .player-top > :last-child {
   justify-self: end;
 }
+.player-top-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
 .streak {
-  justify-self: start;
   min-height: 40px;
   font-size: 17px;
   font-weight: 800;
@@ -1072,17 +1077,44 @@
   display: block;
   font: 800 clamp(15px, 2.4cqw, 22px) / 1.2 var(--font-head);
 }
+.done-gain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.done-gain b {
+  padding: 2px 9px;
+  border: 2px solid #000;
+  background: #ffffff;
+  color: #0a0a0a;
+  font-size: clamp(13px, 1.8cqw, 17px);
+  animation: gain 0.5s 0.35s cubic-bezier(0.3, 1.8, 0.5, 1) backwards;
+}
+.done-gain b:last-child {
+  animation-delay: 0.55s;
+}
+@keyframes gain {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.5);
+  }
+}
+.done-petal.is-rising {
+  top: auto;
+  bottom: -30px;
+  animation-name: petal-up;
+}
+@keyframes petal-up {
+  to {
+    transform: translate(var(--drift), -100cqw);
+    opacity: 0.2;
+  }
+}
 .done-petal {
   position: absolute;
   top: -30px;
-  color: var(--yellow);
   animation: petal 2s ease-in forwards;
-}
-.done-petal:nth-child(3n) {
-  color: var(--pink);
-}
-.done-petal:nth-child(3n + 1) {
-  color: var(--mint);
 }
 @keyframes petal {
   to {

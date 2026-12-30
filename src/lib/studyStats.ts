@@ -1,5 +1,5 @@
 import { DailyWatchStats, Playlist } from '../types/player';
-import { formatDurationHuman, toLocalDateKey } from '../utils/format';
+import { toLocalDateKey } from '../utils/format';
 import { parseLocalDateKey } from './playlistAnalytics';
 import { STREAK_MIN_SECONDS } from './storage';
 
@@ -176,57 +176,4 @@ export function hardMoments(playlists: Playlist[], limit = 5): HardMoment[] {
       found.push({ playlistId: playlist.id, videoId: video.id, title: video.title, time, times: Math.round(most / 2) });
     }
   return found.sort((a, b) => b.times - a.times).slice(0, limit);
-}
-
-export type BadgeTier = 0 | 1 | 2 | 3 | 4;
-export const TIER_NAMES = ['Not yet', 'Bronze', 'Silver', 'Gold', 'Diamond'];
-
-export interface Badge {
-  id: 'streak' | 'hours' | 'finished' | 'goal' | 'notes' | 'saved' | 'days' | 'course';
-  title: string;
-  about: string;
-  tier: BadgeTier;
-  now: string;
-  /** What the next step needs, or null at the top. */
-  next: string | null;
-  percent: number;
-}
-
-export interface BadgeFacts {
-  bestStreak: number;
-  studySeconds: number;
-  finishedLectures: number;
-  goalDays: number;
-  notes: number;
-  savedSeconds: number;
-  studyDays: number;
-  coursePercent: number;
-}
-
-export function studyBadges(facts: BadgeFacts): Badge[] {
-  const badge = (id: Badge['id'], title: string, about: string, value: number, steps: number[], text: (n: number) => string): Badge => {
-    const tier = steps.filter((step) => value >= step).length as BadgeTier;
-    const goal: number | undefined = steps[tier];
-    return {
-      id,
-      title,
-      about,
-      tier,
-      now: text(value),
-      next: goal === undefined ? null : text(goal),
-      percent: goal === undefined ? 100 : Math.min(100, Math.floor((value / goal) * 100)),
-    };
-  };
-  const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
-  const time = (seconds: number) => formatDurationHuman(seconds);
-  return [
-    badge('streak', 'On a roll', 'Your longest streak', facts.bestStreak, [3, 7, 21, 60], days),
-    badge('hours', 'Deep work', 'Total study time', facts.studySeconds, [2 * 3600, 15 * 3600, 50 * 3600, 150 * 3600], time),
-    badge('finished', 'Finisher', 'Finished lectures', facts.finishedLectures, [1, 10, 35, 100], String),
-    badge('goal', 'Goal getter', 'Days with your daily goal reached', facts.goalDays, [1, 10, 30, 100], days),
-    badge('notes', 'Note taker', 'Notes, drawings and flashcards', facts.notes, [3, 15, 45, 120], String),
-    badge('saved', 'Time saver', 'Time won by watching faster', facts.savedSeconds, [30 * 60, 3 * 3600, 10 * 3600, 30 * 3600], time),
-    badge('days', 'Regular', 'Days with study', facts.studyDays, [5, 15, 45, 120], days),
-    badge('course', 'Course done', 'Finished part of all lectures', facts.coursePercent, [25, 50, 75, 100], (n) => `${n}%`),
-  ];
 }

@@ -1,3 +1,5 @@
+import { HonestWatch, Stretch } from '../game/honest';
+
 export interface WatchProgress {
   videoId: string;
   position: number;
@@ -6,6 +8,9 @@ export interface WatchProgress {
   watched: number;
   /** Mean speed during those seconds. */
   speed: number;
+  /** Seconds of honest study among them, and the parts of the lecture that were really watched. */
+  focus: number;
+  stretches: Stretch[];
 }
 
 /** While a lecture plays, progress is reported this often. Pausing, jumping and leaving report at once. */
@@ -23,11 +28,15 @@ export class WatchRecorder {
   private lastTick: number | null = null;
   private lastReport = 0;
   private changed = false;
+  private readonly honest: HonestWatch;
 
   constructor(
     private readonly report: (progress: WatchProgress) => void,
-    private readonly now: () => number = () => performance.now()
-  ) {}
+    private readonly now: () => number = () => performance.now(),
+    isThere?: () => boolean
+  ) {
+    this.honest = new HonestWatch(isThere);
+  }
 
   /** Another lecture is open. The old one is reported first. */
   open(videoId: string | null): void {
@@ -37,6 +46,7 @@ export class WatchRecorder {
     this.duration = 0;
     this.lastTick = null;
     this.lastReport = this.now();
+    this.honest.open();
   }
 
   tick(position: number, duration: number, speed: number, playing: boolean): void {
@@ -45,16 +55,11 @@ export class WatchRecorder {
     if (position !== this.position || duration !== this.duration) this.changed = true;
     this.position = position;
     this.duration = duration;
-    if (playing) {
-      if (this.lastTick !== null) {
-        const gap = Math.min(MAX_GAP_MS, now - this.lastTick);
-        this.watchedMs += gap;
-        this.speedSum += gap * speed;
-      }
-      this.lastTick = now;
-    } else {
-      this.lastTick = null;
-    }
+    const gap = playing && this.lastTick !== null ? Math.min(MAX_GAP_MS, now - this.lastTick) : 0;
+    this.watchedMs += gap;
+    this.speedSum += gap * speed;
+    this.honest.tick(position, speed, gap);
+    this.lastTick = playing ? now : null;
     if (now - this.lastReport >= REPORT_EVERY_MS) this.flush();
   }
 
@@ -66,6 +71,6 @@ export class WatchRecorder {
     this.speedSum = 0;
     this.changed = false;
     this.lastReport = this.now();
-    this.report({ videoId, position, duration, watched: watchedMs / 1000, speed });
+    this.report({ videoId, position, duration, watched: watchedMs / 1000, speed, ...this.honest.take() });
   }
 }

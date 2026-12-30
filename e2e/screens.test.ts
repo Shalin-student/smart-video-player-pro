@@ -14,7 +14,8 @@ const SCREENS = {
   computer: { viewport: { width: 1536, height: 864 } },
   'very wide': { viewport: { width: 2560, height: 1080 } },
 };
-const VIEWS = ['home', 'player', 'analytics', 'planning', 'docs'];
+const VIEWS = ['home', 'player', 'analytics', 'planning', 'docs', 'rank'];
+const RANK_TABS = ['rank', 'store', 'friends', 'cards'];
 
 /** Everything that sticks out of the screen, except in areas that scroll by themselves. */
 const outside = (page: Page) =>
@@ -59,6 +60,12 @@ describe('every screen fits', () => {
           await wait(view === 'home' ? 700 : 450);
           expect([view, await outside(page)]).toEqual([view, []]);
           if ('hasTouch' in device) expect([view, await tooSmall(page)]).toEqual([view, []]);
+        }
+        for (const tab of RANK_TABS) {
+          await page.getByTestId(`rank-tab-${tab}`).click();
+          await wait(200);
+          expect([tab, await outside(page)]).toEqual([tab, []]);
+          if ('hasTouch' in device) expect([tab, await tooSmall(page)]).toEqual([tab, []]);
         }
         await page.evaluate(() => (window.location.hash = 'home'));
         await wait(300);

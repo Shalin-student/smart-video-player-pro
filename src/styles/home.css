@@ -251,6 +251,19 @@
   height: 100%;
   object-fit: cover;
 }
+.playlist-level {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 3px 9px;
+  border: var(--bw-thin) solid #0a0a0a;
+  border-radius: var(--radius-sm);
+  background: var(--lavender);
+  color: #0a0a0a;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
+}
 .playlist-tools {
   position: absolute;
   top: 10px;

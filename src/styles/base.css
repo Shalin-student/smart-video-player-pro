@@ -285,6 +285,10 @@ p {
   --btn: var(--lavender);
   --btn-ink: var(--on-tint);
 }
+.btn.is-pink {
+  --btn: var(--pink);
+  --btn-ink: var(--on-tint);
+}
 .btn.is-ink {
   --btn: #0a0a0a;
   --btn-ink: #ffffff;
@@ -364,6 +368,22 @@ p {
   align-items: center;
   gap: 9px;
   font: 800 clamp(15px, 1.2vw, 18px) / 1.2 var(--font-head);
+  color: var(--ink);
+}
+/* A title with something on the right side */
+.card-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+/* What the chart below says about the chosen point */
+.readout {
+  min-height: 22px;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--ink);
 }
 

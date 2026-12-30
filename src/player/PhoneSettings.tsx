@@ -26,6 +26,7 @@ interface PhoneSettingsProps {
   toggles: PlayerToggle[];
   actions: PhoneAction[];
   captionMenu: React.ReactNode;
+  monkSwitch: React.ReactNode;
   onPage: (page: StageMenu) => void;
   onPick: (rate: number) => void;
   onAdaptive: (on: boolean) => void;
@@ -106,6 +107,7 @@ export const PhoneSettings: React.FC<PhoneSettingsProps> = (p) => {
         ))}
       </div>
       <div className="sheet-rows">
+        {p.monkSwitch}
         {p.toggles.map((toggle) => (
           <SwitchRow key={toggle.label} {...toggle} />
         ))}

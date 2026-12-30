@@ -1,4 +1,5 @@
 import { MutableRefObject, RefCallback, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { isSomebodyThere } from '../game/honest';
 import { VideoItem } from '../types/player';
 import { PlaybackClock } from './clock';
 import { Media, plainEmbedMedia, videoMedia } from './media';
@@ -88,7 +89,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
   const [starting, setStarting] = useState(false);
   const [started, setStarted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [recorder] = useState(() => new WatchRecorder((progress) => latest.current.onProgress(progress)));
+  const [recorder] = useState(() => new WatchRecorder((progress) => latest.current.onProgress(progress), undefined, isSomebodyThere));
   const [watch] = useState(() => new SpeedWatch((real) => speed.measured(real)));
 
   const videoId = video?.id;

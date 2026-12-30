@@ -28,6 +28,7 @@ interface SpeedPickerProps {
 interface SpeedMenuProps extends SpeedPickerProps {
   toggles: PlayerToggle[];
   timer: StudyTimer;
+  monkSwitch: React.ReactNode;
   onTools: (tab: StudyTab) => void;
 }
 
@@ -124,11 +125,12 @@ export const SpeedPicker: React.FC<SpeedPickerProps> = ({ speed, adaptive, adapt
   );
 };
 
-export const SpeedMenu: React.FC<SpeedMenuProps> = ({ toggles, timer, onTools, ...picker }) => {
+export const SpeedMenu: React.FC<SpeedMenuProps> = ({ toggles, timer, monkSwitch, onTools, ...picker }) => {
   const left = useTimer(timer, (t) => (t.running ? t.remainingSec : null));
   return (
     <>
       <SpeedPicker {...picker} />
+      {monkSwitch}
       {toggles.map((toggle) => (
         <SwitchRow key={toggle.label} {...toggle} />
       ))}

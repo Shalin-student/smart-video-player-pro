@@ -1,0 +1,31 @@
+/* Focus Wrapped: choose a card, see it, save it */
+
+.wrapped {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--gap);
+}
+.wrapped-choose {
+  display: grid;
+  gap: 14px;
+}
+.wrapped-choose .card-title {
+  margin: 0;
+}
+.wrapped-picture {
+  display: block;
+  justify-self: center;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
+  box-shadow: var(--shadow);
+}
+.wrapped-picture.is-square {
+  max-width: 560px;
+}
+@media (max-width: 900px) {
+  .wrapped {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

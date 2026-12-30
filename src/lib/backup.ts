@@ -35,6 +35,8 @@ import {
   DEFAULT_VIDEO_FILTERS,
   sanitizeAppState,
 } from './storage';
+import { readGame, readHonestDay, readSeen } from '../game/read';
+import type { GameState } from '../game/types';
 import { generateId } from '../utils/format';
 
 export const BACKUP_FORMAT = 'smart-video-player-pro.backup' as const;
@@ -113,6 +115,8 @@ export const VIDEO_FIELD_POLICY = {
   notesMarkdown: 'include',
   notebookSnapshots: 'transform',
   whiteboardPages: 'transform',
+  seen: 'transform',
+  earned: 'include',
   addedAt: 'transform',
   fileSize: 'transform',
   isEphemeral: 'exclude',
@@ -182,6 +186,7 @@ export const DAILY_STATS_FIELD_POLICY = {
   speedSum: 'transform',
   speedSamples: 'transform',
   byPlaylist: 'transform',
+  honest: 'transform',
 } as const satisfies Record<keyof DailyWatchStats, FieldPolicy>;
 
 export const SETTINGS_FIELD_POLICY = {
@@ -235,6 +240,8 @@ export interface BackupData {
   dailyStats: Record<string, DailyWatchStats>;
   studyPlan: StudyPlanItem[];
   settings: BackupSettings;
+  /** Missing in backups from older versions. */
+  game?: GameState;
 }
 
 export interface BackupSummary {
@@ -626,6 +633,9 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
       if (Array.isArray(v.heatmapBuckets)) {
         outVideo.heatmapBuckets = v.heatmapBuckets.map((n) => safeNonNegNumber(n, 0));
       }
+      const seen = readSeen(v.seen);
+      if (seen) outVideo.seen = seen;
+      if (v.earned === true) outVideo.earned = true;
       if (typeof v.notesMarkdown === 'string') {
         outVideo.notesMarkdown = v.notesMarkdown;
       }
@@ -798,6 +808,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
               sessions: sess,
               speedSum: spSum,
               speedSamples: spSamples,
+              ...(typeof plStat.focus === 'number' ? { focus: safeNonNegNumber(plStat.focus, 0) } : {}),
             };
           }
         }
@@ -811,6 +822,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
         speedSum: safeNonNegNumber(val.speedSum, 0),
         speedSamples: safeNonNegNumber(val.speedSamples, 0),
         ...(cleanByPlaylist ? { byPlaylist: cleanByPlaylist } : {}),
+        ...withHonest(val.honest),
       };
     }
   }
@@ -844,7 +856,17 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
     dailyStats,
     studyPlan,
     settings: sanitizeExportSettings(state.settings),
+    ...withGame(state.game),
   };
+}
+
+function withHonest(raw: unknown): Pick<DailyWatchStats, 'honest'> {
+  const honest = readHonestDay(raw);
+  return honest ? { honest } : {};
+}
+function withGame(raw: unknown): Pick<BackupData, 'game'> {
+  const game = readGame(raw);
+  return game ? { game } : {};
 }
 
 export function summarizeBackup(data: Pick<BackupData, 'playlists' | 'bookmarks' | 'pdfQueue' | 'flashcards' | 'dailyStats' | 'studyPlan'>): BackupSummary {
@@ -1394,6 +1416,9 @@ function validateAndRepairData(
       if (Array.isArray(vObj.heatmapBuckets)) {
         outVideo.heatmapBuckets = vObj.heatmapBuckets.map((n) => safeNonNegNumber(n, 0));
       }
+      const seen = readSeen(vObj.seen);
+      if (seen) outVideo.seen = seen;
+      if (vObj.earned === true) outVideo.earned = true;
       if (typeof vObj.notesMarkdown === 'string') {
         outVideo.notesMarkdown = vObj.notesMarkdown;
       }
@@ -1730,6 +1755,7 @@ function validateAndRepairData(
           sessions: rawPlVal.sessions as number,
           speedSum: rawPlVal.speedSum as number,
           speedSamples: rawPlVal.speedSamples as number,
+          ...(typeof rawPlVal.focus === 'number' ? { focus: safeNonNegNumber(rawPlVal.focus, 0) } : {}),
         };
       }
       if (Object.keys(mapped).length > 0) cleanByPlaylist = mapped;
@@ -1742,6 +1768,7 @@ function validateAndRepairData(
       speedSum: val.speedSum as number,
       speedSamples: val.speedSamples as number,
       ...(cleanByPlaylist ? { byPlaylist: cleanByPlaylist } : {}),
+      ...withHonest(val.honest),
     };
   }
 
@@ -1759,6 +1786,7 @@ function validateAndRepairData(
       dailyStats,
       studyPlan,
       settings,
+      ...withGame(rawData.game),
     },
     repairs,
   };
@@ -2023,6 +2051,7 @@ export function buildCandidateState(
       ...data.settings,
       profile: mergedProfile,
     },
+    ...(data.game ? { game: data.game } : {}),
   };
 
   const expectedPlaylistCount = candidate.playlists.length;

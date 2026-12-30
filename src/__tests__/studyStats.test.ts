@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DayStats, hardMoments, levelOf, monthDays, studyBadges, studyTrend, timeAxis, weekdayMeans, yearWeeks } from '../lib/studyStats';
+import { DayStats, hardMoments, levelOf, monthDays, studyTrend, timeAxis, weekdayMeans, yearWeeks } from '../lib/studyStats';
 import { Playlist } from '../types/player';
 
 const MIN = 60;
@@ -66,7 +66,7 @@ describe('charts', () => {
   });
 });
 
-describe('what was hard and what was reached', () => {
+describe('what was hard', () => {
   it('names the parts that were played again, the most repeated one first', () => {
     const lecture = (id: string, heatmapBuckets?: number[], duration = 1000) => ({ id, title: id, duration, heatmapBuckets });
     const playlist = {
@@ -77,14 +77,5 @@ describe('what was hard and what was reached', () => {
       { playlistId: 'p', videoId: 'b', title: 'b', time: 750, times: 5 },
       { playlistId: 'p', videoId: 'a', title: 'a', time: 250, times: 3 },
     ]);
-  });
-
-  it('gives a badge exactly at its step and says what comes next', () => {
-    const none = { bestStreak: 0, studySeconds: 0, finishedLectures: 0, goalDays: 0, notes: 0, savedSeconds: 0, studyDays: 0, coursePercent: 0 };
-    const badge = (facts: Partial<typeof none>, id: string) => studyBadges({ ...none, ...facts }).find((b) => b.id === id)!;
-    expect(studyBadges(none).every((b) => b.tier === 0 && b.percent === 0)).toBe(true);
-    expect(badge({ bestStreak: 6 }, 'streak')).toMatchObject({ tier: 1, next: '7 days', percent: 85 });
-    expect(badge({ bestStreak: 7 }, 'streak')).toMatchObject({ tier: 2, next: '21 days' });
-    expect(badge({ coursePercent: 100 }, 'course')).toMatchObject({ tier: 4, next: null, percent: 100 });
   });
 });

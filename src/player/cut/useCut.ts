@@ -39,6 +39,7 @@ interface Options {
   seek: (time: number) => void;
   filters: VideoFilters;
   notebookOpen: boolean;
+  onPlaced: () => void;
   onMessage: (text: string) => void;
 }
 
@@ -69,7 +70,8 @@ export function useCut(options: Options) {
     async (now: Job, picture: Picture) => {
       const { video, notebookOpen, onMessage } = latest.current;
       const placed = video && (await load()).toNotebook(video, picture, now.time, notebookOpen);
-      if (!placed) onMessage('The notebook has 100 pages. More do not fit.');
+      if (placed) latest.current.onPlaced();
+      else onMessage('The notebook has 100 pages. More do not fit.');
       end(placed);
     },
     [end]

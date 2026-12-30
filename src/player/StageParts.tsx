@@ -17,6 +17,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { PartySignIcon } from '../components/rank/PartySignIcon';
+import type { Party } from '../game/parties';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
 import { VideoItem } from '../types/player';
 import { formatTime } from '../utils/format';
@@ -257,7 +259,6 @@ export const QuickNoteBox: React.FC<{
 /* ---------- Finished lecture ---------- */
 
 const PETALS = Array.from({ length: 22 }, (_, i) => ({
-  symbol: ['✿', '★', '✦', '●'][i % 4],
   style: {
     left: `${4 + ((i * 37) % 92)}%`,
     fontSize: `${16 + ((i * 7) % 16)}px`,
@@ -268,18 +269,41 @@ const PETALS = Array.from({ length: 22 }, (_, i) => ({
   } as React.CSSProperties,
 }));
 
-export const LectureDone: React.FC<{ title: string }> = ({ title }) => (
+interface LectureDoneProps {
+  title: string;
+  /** What it gave, when it was really watched. */
+  gain?: { rating?: number; xp?: number };
+  /** How much of it was watched, when that was too little. */
+  part?: number;
+  party: Party;
+}
+
+export const LectureDone: React.FC<LectureDoneProps> = ({ title, gain, part, party }) => (
   <div className="done" role="status">
-    {PETALS.map((petal, i) => (
-      <span key={i} className="done-petal" style={petal.style} aria-hidden="true">
-        {petal.symbol}
-      </span>
-    ))}
-    <div className="done-card">
+    {PETALS.map((petal, i) => {
+      const sign = party.signs[i % party.signs.length];
+      return (
+        <span
+          key={i}
+          className={`done-petal ${party.rises ? 'is-rising' : ''}`}
+          style={{ ...petal.style, color: party.colors[i % party.colors.length] }}
+          aria-hidden="true"
+        >
+          <PartySignIcon sign={sign} />
+        </span>
+      );
+    })}
+    <div className="done-card" data-testid="lecture-done">
       <Trophy size={28} />
       <div>
         <small>Lecture complete</small>
         <strong>{title}</strong>
+        {gain && (
+          <span className="done-gain num">
+            <b>+{gain.rating} rating</b> <b>+{gain.xp} XP</b>
+          </span>
+        )}
+        {!gain && part !== undefined && <span>You saw {Math.round(part * 100)}% of it. From 80% on it gives rating.</span>}
       </div>
     </div>
   </div>

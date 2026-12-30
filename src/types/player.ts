@@ -1,3 +1,4 @@
+import type { GameState, HonestDay } from '../game/types';
 import type { PaintAction } from '../lib/pauseCanvas';
 
 export type ThemeMode = 'obsidian' | 'alabaster' | 'neobrutalism' | 'oled';
@@ -14,7 +15,7 @@ export interface WhiteboardPage {
   updatedAt: string;
 }
 
-export type AppView = 'home' | 'player' | 'analytics' | 'planning' | 'docs';
+export type AppView = 'home' | 'player' | 'analytics' | 'planning' | 'rank' | 'docs';
 
 export type VideoSourceType = 'demo' | 'local' | 'url' | 'youtube';
 
@@ -96,6 +97,10 @@ export interface VideoItem {
   notesMarkdown?: string; // Per-lesson rich Markdown notebook content
   notebookSnapshots?: { id: string; time: number; url: string }[]; // Persisted per-lesson notebook snapshots
   whiteboardPages?: WhiteboardPage[]; // Multi-page Fullscreen Whiteboard Notebook (persisted to IndexedDB on Export PDF)
+  /** The parts that were really watched, in seconds: [from, to]. */
+  seen?: [number, number][];
+  /** It was really watched to its end and has given its rating. That happens only once. */
+  earned?: boolean;
   addedAt: string;
   fileSize?: number;
   isEphemeral?: boolean;
@@ -126,6 +131,8 @@ export interface PlaylistDayStats {
   sessions: number;
   speedSum: number;
   speedSamples: number;
+  /** Seconds of honest study in this playlist. */
+  focus?: number;
 }
 
 export interface DailyWatchStats {
@@ -137,6 +144,8 @@ export interface DailyWatchStats {
   speedSamples: number;
   /** Per-playlist daily breakdown — tracked automatically for every playlist from its start date */
   byPlaylist?: Record<string, PlaylistDayStats>;
+  /** What this day was worth for the rating. */
+  honest?: HonestDay;
 }
 
 export type PlanStatus = 'scheduled' | 'in_progress' | 'completed' | 'missed';
@@ -237,4 +246,6 @@ export interface PlayerAppState {
   dailyStats: Record<string, DailyWatchStats>;
   studyPlan: StudyPlanItem[];
   settings: PlayerSettings;
+  /** Rating, quests and rewards. Missing in libraries from older versions, then it is made from their history. */
+  game?: GameState;
 }

@@ -1,0 +1,29 @@
+/* Monk Mode: its switch in the menus, and its time above the video */
+
+.monk-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.monk-chip {
+  min-height: 34px;
+  background: linear-gradient(90deg, var(--mint) var(--part), var(--card) var(--part));
+  color: var(--ink);
+}
+[data-theme='neobrutalism'] .monk-chip {
+  color: #0a0a0a;
+}
+/* A phone has only room for the time */
+@media (max-width: 680px) {
+  .player-top-left:has(.monk-chip) .streak,
+  .monk-chip .monk-of,
+  .monk-chip svg {
+    display: none;
+  }
+}

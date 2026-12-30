@@ -45,6 +45,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
       ['Repeat flashcards', 'cards review', p.onOpenCards],
       ['My playlists', 'home library', () => p.onNavigate('home')],
       ['My progress', 'analytics dashboard heatmap storage backup', () => p.onNavigate('analytics')],
+      ['Rank and quests', 'rating elo level badges milestones boss medals store friends share card monk', () => p.onNavigate('rank')],
       ['Study plan', 'planner schedule calendar', () => p.onNavigate('planning')],
       ['Guide and shortcuts', 'help docs keys', () => p.onNavigate('docs')],
       ...[1, 1.25, 1.5, 1.75, 2].map((rate): [string, string, () => void] => [`Speed ${rate}×`, 'playback fast slow', () => p.onSetSpeed(rate)]),

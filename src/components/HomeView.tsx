@@ -19,11 +19,14 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { skillOf } from '../game/skills';
+import type { GameState } from '../game/types';
 import { calculateStreaks } from '../lib/storage';
 import '../styles/home.css';
 import { AppView, Bookmark, DailyWatchStats, HubCustomization, Playlist, StudioProfile, VideoItem } from '../types/player';
 import { formatDurationHuman, formatTime, getVideoDisplayMeta } from '../utils/format';
 import { DigitalClock } from './DigitalClock';
+import { RankStrip } from './rank/RankStrip';
 import { Select } from './Select';
 
 type HomeFilter = 'all' | 'local' | 'in_progress' | 'notes';
@@ -35,6 +38,7 @@ interface HomeViewProps {
   activeVideoId: string;
   bookmarks: Bookmark[];
   dailyStats: Record<string, DailyWatchStats>;
+  game: GameState | undefined;
   dailyGoalMinutes: number;
   profile: StudioProfile;
   hub: HubCustomization;
@@ -90,7 +94,10 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
   const [dropping, setDropping] = useState(false);
   useEffect(() => setLimit(PAGE_SIZE), [query, filter, sort]);
 
-  const streaks = useMemo(() => calculateStreaks(p.dailyStats), [p.dailyStats]);
+  const { dailyStats, game } = p;
+  const frozen = game?.frozen;
+  const streaks = useMemo(() => calculateStreaks(dailyStats, undefined, undefined, frozen), [dailyStats, frozen]);
+  const levels = useMemo(() => new Map(playlists.map((pl) => [pl.id, skillOf(pl, dailyStats).level])), [playlists, dailyStats]);
   const minutes = Math.floor(streaks.todaySeconds / 60);
   const goal = p.dailyGoalMinutes > 0 ? Math.min(100, Math.round((minutes / p.dailyGoalMinutes) * 100)) : 0;
   const next = useMemo(() => findContinue(playlists, p.activePlaylistId, p.activeVideoId), [playlists, p.activePlaylistId, p.activeVideoId]);
@@ -194,6 +201,8 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
           </button>
         </div>
 
+        {game && <RankStrip game={game} dailyStats={dailyStats} onOpen={() => p.onNavigate('rank')} />}
+
         {hub.showContinueBanner && next && (
           <div className="continue card">
             <div className="continue-text">
@@ -242,7 +251,7 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
 
         <div className={`playlists ${hub.cardDensity === 'compact' ? 'is-compact' : ''}`}>
           {shown.slice(0, limit).map((pl) => (
-            <PlaylistCard key={pl.id} playlist={pl} {...p} />
+            <PlaylistCard key={pl.id} playlist={pl} level={levels.get(pl.id) ?? 1} {...p} />
           ))}
           {!query && filter === 'all' && (
             <button
@@ -292,9 +301,12 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
   );
 };
 
-type CardProps = { playlist: Playlist } & Pick<HomeViewProps, 'onOpenVideo' | 'onOpenPlaylistAnalytics' | 'onEditPlaylist' | 'onDeletePlaylist'>;
+type CardProps = { playlist: Playlist; level: number } & Pick<
+  HomeViewProps,
+  'onOpenVideo' | 'onOpenPlaylistAnalytics' | 'onEditPlaylist' | 'onDeletePlaylist'
+>;
 
-const PlaylistCard: React.FC<CardProps> = ({ playlist: pl, onOpenVideo, onOpenPlaylistAnalytics, onEditPlaylist, onDeletePlaylist }) => {
+const PlaylistCard: React.FC<CardProps> = ({ playlist: pl, level, onOpenVideo, onOpenPlaylistAnalytics, onEditPlaylist, onDeletePlaylist }) => {
   const { videos } = pl;
   const done = videos.filter((v) => v.completed).length;
   const percent = Math.round(doneShare(pl) * 100);
@@ -326,6 +338,9 @@ const PlaylistCard: React.FC<CardProps> = ({ playlist: pl, onOpenVideo, onOpenPl
           <Play size={34} fill="currentColor" />
         )}
       </button>
+      <span className="playlist-level" title="Grows with every minute and every finished lecture">
+        Level <b className="num">{level}</b>
+      </span>
       <div className="playlist-tools">
         {tool('Progress', <BarChart3 size={16} />, () => onOpenPlaylistAnalytics(pl.id))}
         {tool('Edit', <ImageIcon size={16} />, () => onEditPlaylist(pl.id))}

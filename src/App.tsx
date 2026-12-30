@@ -4,8 +4,9 @@ import { exportLectureNotes } from './app/exportNotes';
 import { addReplay, applyProgress, deletePlaylist, neighbour, openLecture, patchPlaylist, patchVideo, toggleComplete } from './app/lectures';
 import { QuickMenu, THEMES } from './app/QuickMenu';
 import { hashFor, readRoute } from './app/routes';
+import { Cheers } from './app/Cheers';
 import { StudyTimer, useTimer } from './app/StudyTimer';
-import { Confetti, ToastStack, ToastStore } from './app/toasts';
+import { Confetti, ToastStack, ToastStore, Tone } from './app/toasts';
 import { useLibrary } from './app/useLibrary';
 import { useLocalFiles } from './app/useLocalFiles';
 import { useUndoRemove } from './app/useUndoRemove';
@@ -14,6 +15,9 @@ import { HomeView } from './components/HomeView';
 import { PlaylistSidebar } from './components/PlaylistSidebar';
 import { TabNotice } from './components/TabNotice';
 import { UndoBar } from './components/UndoBar';
+import { marked, monkEnded, noted, openDay, readNews, reviewed, studied, withoutHistory } from './game/engine';
+import { itemOf } from './game/items';
+import { MonkMode, useMonk } from './game/MonkMode';
 import { deleteDirectoryHandle, supportsFileSystemAccess } from './lib/fsHandles';
 import { deleteVideoAssets } from './lib/mediaVault';
 import { reorderArray } from './lib/miniPlayer';
@@ -24,13 +28,14 @@ import { currentPlan } from './lib/studyPlan';
 import { useDrag } from './player/useDrag';
 import type { LoopRange, StartRequest } from './player/usePlayback';
 import type { StageActions, StageController } from './player/VideoStage';
-import { AppView, LoopMode, PlayerSettings, ThemeMode } from './types/player';
+import { AppView, Flashcard, LoopMode, PlayerSettings, ThemeMode } from './types/player';
 import { generateId, toLocalDateKey } from './utils/format';
 
 // Every screen is its own small file: the app starts fast and loads the rest when it is needed
 const VideoStage = lazy(() => import('./player/VideoStage').then((m) => ({ default: m.VideoStage })));
 const ProgressView = lazy(() => import('./components/progress/ProgressView').then((m) => ({ default: m.ProgressView })));
 const BackupRestorePanel = lazy(() => import('./components/BackupRestorePanel').then((m) => ({ default: m.BackupRestorePanel })));
+const RankView = lazy(() => import('./components/rank/RankView').then((m) => ({ default: m.RankView })));
 const PlanningView = lazy(() => import('./components/PlanningView').then((m) => ({ default: m.PlanningView })));
 const Guide = lazy(() => import('./components/Guide').then((m) => ({ default: m.Guide })));
 const ImportModal = lazy(() => import('./components/ImportModal').then((m) => ({ default: m.ImportModal })));
@@ -45,12 +50,20 @@ const ReconnectDialog = lazy(() => import('./components/ReconnectDialog').then((
 
 const NO_RANGE: LoopRange = { a: null, b: null };
 const LOOP_ORDER: LoopMode[] = ['off', 'single', 'playlist'];
-const VIEW_KEYS: Record<string, AppView> = { '1': 'player', '2': 'home', '3': 'analytics', '4': 'planning', '5': 'docs' };
+const VIEW_KEYS: Record<string, AppView> = { '1': 'player', '2': 'home', '3': 'analytics', '4': 'planning', '5': 'docs', '6': 'rank' };
 const isDemo = (playlist: { id: string }) => playlist.id.startsWith('pl-stress-');
 
 export function App() {
   const [toasts] = useState(() => new ToastStore());
-  const notify = toasts.show;
+  const isPlaying = useRef(false);
+  const monkRef = useRef<MonkMode | null>(null);
+  const notify = useCallback(
+    (text: string, tone?: Tone) => {
+      // In Monk Mode, nothing comes up while a lecture plays
+      if (!(monkRef.current?.get().on && isPlaying.current)) toasts.show(text, tone);
+    },
+    [toasts]
+  );
 
   /* ---------- Player, library and files ---------- */
 
@@ -73,6 +86,30 @@ export function App() {
       })
   );
   const onBreak = useTimer(timer, (t) => t.breakMinutes !== null);
+
+  /* ---------- Rating and quests ---------- */
+
+  const [monk] = useState(
+    () =>
+      new MonkMode((minutes, how) => {
+        update((s) => monkEnded(s, minutes, how === 'pure', new Date()));
+        if (how === 'away') notify('Your Monk session ended, because you left the lecture. A new one starts now.', 'info');
+        else if (how === 'pause') notify('Your Monk session ended after a long pause. A new one starts now.', 'info');
+      })
+  );
+  monkRef.current = monk;
+  const [playing, setPlaying] = useState(false);
+  /** A lecture is over and no other one follows by itself. */
+  const [resting, setResting] = useState(false);
+  // A new day starts at midnight, also while the app is open. A backup of an older version has no game yet
+  const hasGame = state.game !== undefined;
+  useEffect(() => {
+    if (!isHydrated) return;
+    const look = () => update((s) => openDay(s, new Date()));
+    look();
+    const timer = window.setInterval(look, 30_000);
+    return () => window.clearInterval(timer);
+  }, [isHydrated, hasGame, update]);
 
   /* ---------- Which screen is open ---------- */
 
@@ -119,6 +156,12 @@ export function App() {
     [playlist, state.activeVideoId]
   );
   const playerView = view === 'player' && Boolean(playlist);
+  useEffect(() => {
+    const look = () => monk.setAway(!playerView || document.visibilityState === 'hidden');
+    look();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [monk, playerView]);
 
   // The player starts with its first use and then stays: the video goes on in the mini player
   const [playerUsed, setPlayerUsed] = useState(false);
@@ -141,6 +184,16 @@ export function App() {
   const [signInOpen, setSignInOpen] = useState(() => Boolean(settings.profile.pinEnabled && settings.profile.pinCode));
   const [analyticsId, setAnalyticsId] = useState('all');
   const [theater, setTheater] = useState(false);
+  // Monk Mode takes the list of lectures away, and gives it back at the end
+  const monkOn = useMonk(monk, (m) => m.on);
+  const wide = useRef(theater);
+  wide.current = theater;
+  useEffect(() => {
+    if (!monkOn) return;
+    const before = wide.current;
+    setTheater(true);
+    return () => setTheater(before);
+  }, [monkOn]);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [loopMode, setLoopMode] = useState<LoopMode>('playlist');
   const [range, setRange] = useState<LoopRange>(NO_RANGE);
@@ -190,13 +243,15 @@ export function App() {
 
   const loopRef = useRef(loopMode);
   loopRef.current = loopMode;
+  /** Opens the lecture before or after this one. False when there is none. */
   const step = useCallback(
-    (by: 1 | -1) => {
+    (by: 1 | -1): boolean => {
       const { playlists, activePlaylistId, activeVideoId } = latest.current;
       const current = playlists.find((p) => p.id === activePlaylistId);
       const next = neighbour(current, activeVideoId, by, loopRef.current === 'playlist');
       if (current && next) open(current.id, next, { play: true, stay: viewRef.current !== 'player' });
       else notify(by === 1 ? 'This is the last lecture of the playlist.' : 'This is the first lecture of the playlist.', 'info');
+      return Boolean(current && next);
     },
     [latest, open, notify]
   );
@@ -208,11 +263,12 @@ export function App() {
 
   const complete = useCallback(
     (videoId: string) => {
-      const wasDone = latest.current.playlists.some((p) => p.videos.some((v) => v.id === videoId && v.completed));
-      update((s) => toggleComplete(s, videoId, toLocalDateKey()));
+      const find = () => latest.current.playlists.flatMap((p) => p.videos).find((v) => v.id === videoId);
+      const wasDone = find()?.completed;
+      update((s) => marked(toggleComplete(s, videoId, toLocalDateKey()), videoId, new Date()));
       if (wasDone) return;
       setBurst((n) => n + 1);
-      notify('Lecture finished. Well done!', 'success');
+      notify(find()?.earned ? 'Lecture finished. Well done!' : 'Marked as finished. Rating comes only from really watching it.', 'success');
     },
     [latest, update, notify]
   );
@@ -226,21 +282,35 @@ export function App() {
       toggleTheater: () => setTheater((on) => !on),
       cycleLoop: () => setLoopMode((mode) => LOOP_ORDER[(LOOP_ORDER.indexOf(mode) + 1) % LOOP_ORDER.length]),
       setRange,
-      progress: (progress) => update((s) => applyProgress(s, progress, toLocalDateKey())),
-      playing: (playing) => playing && setMiniOpen(true),
-      ended: () => latest.current.settings.autoPlayNext && step(1),
+      progress: (progress) => {
+        update((s) => studied(applyProgress(s, progress, toLocalDateKey()), progress, new Date()));
+        monk.add(progress.focus);
+      },
+      playing: (now) => {
+        isPlaying.current = now;
+        setPlaying(now);
+        monk.setPlaying(now);
+        if (!now) return;
+        setMiniOpen(true);
+        setResting(false);
+      },
+      ended: () => setResting(!(latest.current.settings.autoPlayNext && step(1))),
       replayed: (videoId, time, duration) => update((s) => addReplay(s, videoId, time, duration)),
-      next: () => step(1),
-      previous: () => step(-1),
+      next: () => void step(1),
+      previous: () => void step(-1),
       toggleComplete: complete,
       addBookmark: (note) =>
-        update((s) => ({
-          ...s,
-          bookmarks: [
-            { ...note, id: generateId('bm'), videoId: s.activeVideoId, playlistId: s.activePlaylistId, createdAt: new Date().toISOString() },
-            ...s.bookmarks,
-          ],
-        })),
+        update((s) => {
+          const bookmark = {
+            ...note,
+            id: generateId('bm'),
+            videoId: s.activeVideoId,
+            playlistId: s.activePlaylistId,
+            createdAt: new Date().toISOString(),
+          };
+          return noted({ ...s, bookmarks: [bookmark, ...s.bookmarks] }, 1, new Date());
+        }),
+      captured: () => update((s) => noted(s, 1, new Date())),
       updateBookmark: (id, patch) => update((s) => ({ ...s, bookmarks: s.bookmarks.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
       deleteBookmark: (id) => update((s) => ({ ...s, bookmarks: s.bookmarks.filter((b) => b.id !== id) })),
       makeCard: ({ videoId, playlistId, timestamp, title, note, thumbnail }) => {
@@ -249,19 +319,16 @@ export function App() {
       },
       queuePages: (pages) =>
         pages.length > 0 &&
-        update((s) => ({
-          ...s,
-          pdfQueue: [
-            ...s.pdfQueue,
-            ...pages.map((page) => ({
-              ...page,
-              id: generateId('pdfq'),
-              videoId: s.activeVideoId,
-              playlistId: s.activePlaylistId,
-              createdAt: new Date().toISOString(),
-            })),
-          ],
-        })),
+        update((s) => {
+          const more = pages.map((page) => ({
+            ...page,
+            id: generateId('pdfq'),
+            videoId: s.activeVideoId,
+            playlistId: s.activePlaylistId,
+            createdAt: new Date().toISOString(),
+          }));
+          return noted({ ...s, pdfQueue: [...s.pdfQueue, ...more] }, pages.length, new Date());
+        }),
       deletePage: (id) => update((s) => ({ ...s, pdfQueue: s.pdfQueue.filter((page) => page.id !== id) })),
       exportPdf: (pages) =>
         void exportLectureNotes(latest.current, pages).then(
@@ -326,6 +393,7 @@ export function App() {
     drag,
     resetDrag,
     notify,
+    monk,
   ]);
 
   const removePlaylist = useCallback(
@@ -345,6 +413,15 @@ export function App() {
   );
 
   /* ---------- Theme, install, keyboard ---------- */
+
+  // A palette from the store changes the colours of the Neobrutalism look
+  const palette = settings.theme === 'neobrutalism' ? itemOf(state.game?.wears.palette)?.colors : undefined;
+  useEffect(() => {
+    const { style } = document.documentElement;
+    for (const [name, color] of Object.entries(palette ?? {})) style.setProperty(`--${name}`, color);
+    if (palette) style.setProperty('--sunken', palette.canvas);
+    return () => ['sunken', ...Object.keys(palette ?? {})].forEach((name) => style.removeProperty(`--${name}`));
+  }, [palette]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
@@ -389,7 +466,8 @@ export function App() {
     [state.studyPlan, state.playlists, today]
   );
   const dueCards = useMemo(() => state.flashcards.filter((card) => isFlashcardDue(card)).length, [state.flashcards]);
-  const streak = useMemo(() => calculateStreaks(state.dailyStats).current, [state.dailyStats]);
+  const frozen = state.game?.frozen;
+  const streak = useMemo(() => calculateStreaks(state.dailyStats, undefined, undefined, frozen).current, [state.dailyStats, frozen]);
   const editing = editingId ? state.playlists.find((p) => p.id === editingId) : undefined;
   const windowOpen =
     locked ||
@@ -496,6 +574,8 @@ export function App() {
               loopMode={loopMode}
               range={range}
               timer={timer}
+              monk={monk}
+              game={state.game}
               shortcutsOff={windowOpen}
               reconnecting={files.reconnecting}
               start={start}
@@ -514,6 +594,7 @@ export function App() {
             activeVideoId={state.activeVideoId}
             bookmarks={state.bookmarks}
             dailyStats={state.dailyStats}
+            game={state.game}
             dailyGoalMinutes={settings.dailyGoalMinutes}
             profile={settings.profile}
             hub={settings.hub}
@@ -545,10 +626,11 @@ export function App() {
               state={state}
               scope={analyticsId}
               onScope={setAnalyticsId}
+              onOpenRank={() => go('rank')}
               onGoal={(dailyGoalMinutes) => updateSettings((s) => ({ ...s, dailyGoalMinutes }))}
               onOpenVideo={(playlistId, videoId, at) => open(playlistId, videoId, { at, play: true })}
               onClearNotes={() => update((s) => ({ ...s, bookmarks: [], pdfQueue: [] }))}
-              onClearHistory={() => update((s) => ({ ...s, dailyStats: {} }))}
+              onClearHistory={() => update(withoutHistory)}
               onClearCopies={files.clearCopies}
               onReset={async () => {
                 const done = await library.resetLibrary();
@@ -600,6 +682,25 @@ export function App() {
               }}
               onToggleDone={complete}
               onOpenVideo={(playlistId, videoId) => open(playlistId, videoId, { play: true })}
+              onGoHome={goHome}
+              onOpenQuickMenu={openMenu}
+            />
+          </main>
+        )}
+
+        {view === 'rank' && (
+          <main>
+            <RankView
+              state={state}
+              update={update}
+              monk={monk}
+              onStudy={(minutes) => {
+                if (minutes) monk.start(minutes);
+                if (playlist && video) open(playlist.id, video.id, { play: true });
+                else setImportTarget('new');
+              }}
+              onOpenVideo={(playlistId, videoId) => open(playlistId, videoId, { play: true })}
+              onNotify={notify}
               onGoHome={goHome}
               onOpenQuickMenu={openMenu}
             />
@@ -698,16 +799,17 @@ export function App() {
             draft={cards === 'open' ? null : cards}
             current={video && playlist ? { playlistId: playlist.id, videoId: video.id } : null}
             onSave={({ id, ...card }) => {
-              update((s) => ({
-                ...s,
-                flashcards: id
-                  ? s.flashcards.map((c) => (c.id === id ? { ...c, ...card } : c))
-                  : [{ ...card, id: generateId('fc'), status: 'new', reviews: 0, createdAt: new Date().toISOString() }, ...s.flashcards],
-              }));
+              update((s) => {
+                if (id) return { ...s, flashcards: s.flashcards.map((c) => (c.id === id ? { ...c, ...card } : c)) };
+                const fresh: Flashcard = { ...card, id: generateId('fc'), status: 'new', reviews: 0, createdAt: new Date().toISOString() };
+                return noted({ ...s, flashcards: [fresh, ...s.flashcards] }, 1, new Date());
+              });
               notify(id ? 'Card changed.' : 'Card saved. You will see it when it is time to repeat it.', 'success');
             }}
             onDelete={(id) => update((s) => ({ ...s, flashcards: s.flashcards.filter((c) => c.id !== id) }))}
-            onGrade={(id, grade) => update((s) => ({ ...s, flashcards: s.flashcards.map((c) => (c.id === id ? scheduleSm2Card(c, grade) : c)) }))}
+            onGrade={(id, grade) =>
+              update((s) => reviewed({ ...s, flashcards: s.flashcards.map((c) => (c.id === id ? scheduleSm2Card(c, grade) : c)) }, new Date()))
+            }
             onOpenVideo={(playlistId, videoId, at) => {
               setCards(null);
               open(playlistId, videoId, { at, play: true });
@@ -741,6 +843,14 @@ export function App() {
       </Suspense>
 
       <Confetti burst={burst} />
+      {/* Never over a lecture: only when one is over, or on the other pages */}
+      <Cheers
+        news={state.game?.news ?? []}
+        rating={state.game?.rating ?? 0}
+        isQuiet={playing || windowOpen || !isHydrated || (playerView && !resting)}
+        onRead={(until) => update((s) => readNews(s, until))}
+        onOpenRank={view === 'rank' ? undefined : () => go('rank')}
+      />
       <ToastStack store={toasts}>
         {removal.item && <UndoBar item={removal.item} more={removal.more} onUndo={() => removal.undo(removal.item!)} onTimeOver={removal.timeOver} />}
       </ToastStack>

@@ -17,6 +17,10 @@ import { DigitalClock } from '../components/DigitalClock';
 import { neighbour } from '../app/lectures';
 import { StudyTimer, useTimer } from '../app/StudyTimer';
 import type { RibbonRoom } from '../draw/Ribbon';
+import { coverage } from '../game/honest';
+import type { MonkMode } from '../game/MonkMode';
+import { partyOf } from '../game/parties';
+import type { GameState } from '../game/types';
 import type { Moment } from '../lib/pauseCanvas';
 import { bindMediaSessionHandlers, updateMediaSessionMetadata, updateMediaSessionPosition } from '../lib/mediaSession';
 import {
@@ -47,6 +51,7 @@ import { Popover, useMedia } from './Popover';
 import '../styles/player.css';
 import { cleanSpeed, SpeedController } from './speed/SpeedController';
 import { formatSpeed, useSpeed } from './speed/useSpeed';
+import { MonkChip, MonkSwitch } from './MonkSwitch';
 import { heldText, SpeedMenu } from './SpeedMenu';
 import {
   ConnectVideoCard,
@@ -109,6 +114,8 @@ export interface StageActions {
   next: () => void;
   previous: () => void;
   toggleComplete: (videoId: string) => void;
+  /** A picture of the lecture was put into the notebook. */
+  captured: () => void;
   addBookmark: (note: { timestamp: number; title: string; note: string; tag: BookmarkTag; thumbnail?: string }) => void;
   updateBookmark: (id: string, patch: { title: string; note: string; tag: BookmarkTag }) => void;
   deleteBookmark: (id: string) => void;
@@ -154,6 +161,8 @@ interface VideoStageProps {
   loopMode: LoopMode;
   range: LoopRange;
   timer: StudyTimer;
+  monk: MonkMode;
+  game: GameState | undefined;
   shortcutsOff: boolean;
   reconnecting: boolean;
   start: MutableRefObject<StartRequest | null>;
@@ -205,7 +214,7 @@ function useDelayed(value: boolean, ms: number): boolean {
 }
 
 export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
-  const { playlist, video, settings, mini, theater, loopMode, range, timer, actions, controller, start } = props;
+  const { playlist, video, settings, mini, theater, loopMode, range, timer, monk, game, actions, controller, start } = props;
   const stage = useRef<HTMLDivElement | null>(null);
   const picture = useRef<HTMLDivElement | null>(null);
   const glow = useRef<HTMLDivElement | null>(null);
@@ -564,6 +573,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     seek,
     filters: settings.filters,
     notebookOpen: inNotebook,
+    onPlaced: actions.captured,
     onMessage: inNotebook ? (text) => notify(text, 'info') : say,
   });
   const cutting = cut.step !== null;
@@ -753,6 +763,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
       action.run();
     },
   }));
+  const monkSwitch = <MonkSwitch monk={monk} iron={game?.iron ?? 0} />;
   const hasLecture = (by: 1 | -1) => neighbour(playlist, videoId ?? '', by, loopMode === 'playlist') !== null;
   const timeline = video && (
     <Timeline
@@ -811,9 +822,12 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
       {!mini && (
         <div className="player-top">
-          <span className="chip is-yellow streak" title="Study streak in days">
-            <Flame size={16} fill="currentColor" /> <span className="num">{props.streak}</span>
-          </span>
+          <div className="player-top-left">
+            <span className="chip is-yellow streak" title="Study streak in days">
+              <Flame size={16} fill="currentColor" /> <span className="num">{props.streak}</span>
+            </span>
+            <MonkChip monk={monk} />
+          </div>
           <DigitalClock variant="compact" />
           <button className="btn is-icon is-small" onClick={actions.openQuickMenu} aria-label="Open menu">
             <Menu size={18} strokeWidth={2.4} />
@@ -1044,7 +1058,14 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 {stamp.text}
               </div>
             )}
-            {done && !mini && <LectureDone title={done} />}
+            {done && !mini && video && (
+              <LectureDone
+                title={done}
+                gain={game?.news.find((news) => news.kind === 'gain' && news.title === done)}
+                part={video.completed && !video.earned ? coverage(video.seen, video.duration) : undefined}
+                party={partyOf(game?.wears.party)}
+              />
+            )}
             {clip.recording && !mini && <div className="osd is-recording">● Recording clip…</div>}
             {osd && !mini && <div className="osd">{osd}</div>}
             {holding && !mini && (
@@ -1112,6 +1133,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   toggles={toggles}
                   actions={phoneActions}
                   captionMenu={captionMenu}
+                  monkSwitch={monkSwitch}
                   onPage={setMenu}
                   onPick={pickSpeed}
                   onAdaptive={setAdaptive}
@@ -1145,6 +1167,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                     onPick={pickSpeed}
                     onAdaptive={setAdaptive}
                     timer={timer}
+                    monkSwitch={monkSwitch}
                     onTools={openTools}
                     toggles={[autoPlay, ...toggles]}
                   />

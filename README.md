@@ -20,13 +20,14 @@ Built with React 19, TypeScript, Vite, WebCodecs, the Web Audio API, the File Sy
 4. [Pause Studio: write on the video](#4-pause-studio-write-on-the-video)
 5. [Notebook](#5-notebook)
 6. [Remember and plan](#6-remember-and-plan)
-7. [Phones, tablets and big screens](#7-phones-tablets-and-big-screens)
-8. [Your data is safe](#8-your-data-is-safe)
-9. [Keyboard](#9-keyboard)
-10. [Privacy and limits](#10-privacy-and-limits)
-11. [For developers](#11-for-developers)
-12. [New in version 3](#12-new-in-version-3)
-13. [Go back to version 2](#13-go-back-to-version-2)
+7. [Rank and quests](#7-rank-and-quests)
+8. [Phones, tablets and big screens](#8-phones-tablets-and-big-screens)
+9. [Your data is safe](#9-your-data-is-safe)
+10. [Keyboard](#10-keyboard)
+11. [Privacy and limits](#11-privacy-and-limits)
+12. [For developers](#12-for-developers)
+13. [New in version 3](#13-new-in-version-3)
+14. [Go back to version 2](#14-go-back-to-version-2)
 
 ## 1. Your lectures
 
@@ -106,10 +107,30 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 - **Notes:** press `B` while a lecture plays. The note keeps the second and a picture of the video.
 - **Flashcards:** turn a note into a card with one click. Cards come back just before you would forget them (SM-2 method).
 - **Study plan:** spread a whole playlist over your study days, by lectures a day or by a date on which you want to be finished. Lectures that you missed can be moved with one click.
-- **My progress:** all playlists together or each one alone, from the day it was added. Study time, month and year calendar, time saved by speed, the parts you repeated most, badges.
+- **My progress:** all playlists together or each one alone, from the day it was added. Study time, month and year calendar, time saved by speed, and the parts you repeated most.
 - **Honest numbers:** a day counts for the streak from 50 minutes on. A finish date is shown only after 30 minutes of study in that playlist.
 
-## 7. Phones, tablets and big screens
+## 7. Rank and quests
+
+![Rank and quests of today](docs/rank.webp)
+
+A game around your real study, made to make you curious for the next lecture. Open it with `Alt + 6`, or with the rank on the Home page.
+
+- **A rating without an end.** As in chess and on Codeforces, every lecture is an opponent, and long ones are stronger. You climb from *Newbie* to *Legendary Grandmaster*, and then from star to star: ★1, ★2, ★3 … A graph shows every day. What you studied in version 2 counts from the start.
+- **Only real watching counts.** A lecture gives rating once, when at least 80 % of it was really played. Jumping to the end, ticking it off, a loop, another tab or an empty chair give nothing. *Focus integrity* shows how much of today was real.
+- **Three new quests every day,** made from your own playlists and your usual pace. All three open a surprise box.
+- **A boss every week.** Every honest minute is one hit. It is a bit stronger than your last weeks. Beating it gives a **streak shield**, which saves your streak on a day off by itself, and the **medal of this month**, which can never be won later.
+- **Combo.** Focus blocks of 25 minutes and finished lectures in a row raise all points to 1.5×, 2× and 3×.
+- **Monk Mode** hides the list of lectures and all messages. A session of 25, 50 or 90 minutes without leaving the lecture gives double points and makes your *Iron Focus* streak longer.
+- **Ghost race.** You run against yesterday and against your best day, at the same time of the clock.
+- **Records, playlist levels and twelve milestones** that always have a next step.
+- **Store.** XP buy colours for the whole app, parties for a finished lecture, frames and titles. They cost no money, and your rating stays when you spend XP. Some colours are sold only in one month of the year.
+- **Focus Wrapped.** Your week, month, year or a playlist as a picture for a story or a post. Playlist names and your own name can be left out. It is made on your device.
+- **Friends without a server.** Copy your code of the week and send it in any chat. Pasted codes make a leaderboard and a head-to-head view that only you see.
+
+Nothing of this ever comes over a playing lecture. What you won is shown between two lectures or on the other pages. A week without study costs a few points, but never a rank that you have reached.
+
+## 8. Phones, tablets and big screens
 
 ![Home, player, drawing and notebook on a phone](docs/phones.webp)
 
@@ -128,7 +149,7 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 
 Four looks can be chosen: **Neobrutalism** (standard), **Obsidian**, **Alabaster** and **OLED**.
 
-## 8. Your data is safe
+## 9. Your data is safe
 
 - **Backup** in one file with a checksum. Before a restore you see what is inside, a safety copy is made, and the restore can be undone. A damaged file is refused.
 - **Two tabs** cannot overwrite each other. Only one of them saves, and you choose which.
@@ -136,7 +157,7 @@ Four looks can be chosen: **Neobrutalism** (standard), **Obsidian**, **Alabaster
 - **Notebook pages** are stored only when you press *Save & PDF*.
 - **If the app ever stops with an error**, that screen can still save a backup.
 
-## 9. Keyboard
+## 10. Keyboard
 
 These keys do nothing while you type or draw.
 
@@ -158,20 +179,21 @@ These keys do nothing while you type or draw.
 | `Shift + S` | Save the picture as a file |
 | `D` | Technical details of the video |
 | `Ctrl + K` | Search lectures, notes and commands |
-| `Alt + 1` … `5` | Player, Home, Progress, Planner, Guide |
+| `Alt + 1` … `6` | Player, Home, Progress, Planner, Guide, Rank |
 | `?` | The guide with all keys, also those for drawing |
 
-## 10. Privacy and limits
+## 11. Privacy and limits
 
 - Videos, notes, playlists and progress stay on your device. There is no server, no tracking and no advertising.
 - The app itself loads everything from its own address, also the fonts. Only YouTube videos and links that you add are loaded from their websites.
 - A backup is a readable file. Keep it for yourself. Your PIN and profile photo are never in it.
+- A code for friends holds your name, rating, study time of this week and streak. Everybody who has it can read it. A changed number is found, but it cannot stop somebody who changes the app itself.
 - The PIN keeps curious people away. It does not encrypt your data.
 - YouTube allows at most 2×, and some videos may not be shown on other websites.
 - YouTube hides its picture from other apps. To cut something out of it, the browser asks once whether the app may see its own tab. Without that, the notebook gets the title picture with the time.
 - A browser can play only the formats that it knows. Some `.mkv` files have sound or video that no browser can play.
 
-## 11. For developers
+## 12. For developers
 
 Needs Node.js 20.12 or newer.
 
@@ -210,6 +232,7 @@ src/
 │   └── studio/              Pause Studio
 ├── draw/                Drawing kit of Pause Studio and Notebook
 ├── notebook/            Notebook pages
+├── game/                Rating, quests, boss, store, cards: rules without any screen
 ├── components/          Home, progress, planner, flashcards, windows
 ├── lib/                 Storage, backup, folders, captions, PDF, statistics
 ├── styles/              One style sheet for each part, base.css for all
@@ -219,21 +242,23 @@ e2e/                     Tests in a real Chrome
 docs/                    Pictures of this page
 ```
 
-Four ideas that keep it fast and reliable:
+Five ideas that keep it fast and reliable:
 
 - **One owner for the speed.** Hold, Smart Adaptive and your own choice are three wishes to one `SpeedController`, in this order. Nothing else touches `playbackRate`.
 - **The clock lives outside React.** Time, speed and drawings are small stores. A playing video does not render the page again.
 - **Finished lines are never drawn again.** New ink goes on a small layer of its own, so a full page is as fast as an empty one.
+- **The game is made of plain functions** from one library to the next. It adds a few kilobytes to the library, and all of it is in the backup.
 - **Each screen is loaded when it is needed**, with its own styles.
 
 The other `.md` files in this folder describe version 2.
 
-## 12. New in version 3
+## 13. New in version 3
 
 - Playback speed, Next and Auto-play were rebuilt and are covered by tests in a real browser.
 - Smart Adaptive looks and listens ahead in the file: slower while the teacher writes, faster when he looks at the class.
 - Capture any part of the video for the notebook, with a time that leads back to that second.
 - Whole YouTube playlists can be added at once.
+- Rank and quests: an endless rating, daily quests, a weekly boss, Monk Mode, a store, share cards and codes for friends.
 - Phones have a player of their own, with large buttons on the picture.
 - Phones and tablets are supported. Version 2 only showed a notice there.
 - Pause Studio and Notebook share one new drawing kit with pen pressure, palm rejection and zoom.
@@ -245,7 +270,7 @@ The clock, your library and your backups are the same as in version 2.
 
 The face finder is [pico](https://github.com/nenadmarkus/pico) by Nenad Markuš (MIT license, see `public/licenses/pico.txt`).
 
-## 13. Go back to version 2
+## 14. Go back to version 2
 
 Both versions read the same library, so you can switch in both directions and keep your progress. The last commit of version 2 is `9468f19`.
 

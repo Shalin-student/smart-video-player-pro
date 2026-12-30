@@ -18,6 +18,7 @@ import {
   videoNow,
   wait,
 } from './app';
+import type { PlayerAppState } from '../src/types/player';
 import { studentLibrary } from './library';
 
 let app: App;
@@ -165,7 +166,11 @@ describe('nothing gets lost', () => {
     expect(after.playlists.map((p) => [p.name, p.videos.length, p.videos.filter((v) => v.completed).length])).toEqual(
       before.playlists.map((p) => [p.name, p.videos.length, p.videos.filter((v) => v.completed).length])
     );
-    expect(after.dailyStats).toEqual(before.dailyStats);
+    const times = (state: PlayerAppState) => Object.values(state.dailyStats).map((day) => [day.date, day.seconds, day.videosCompleted]);
+    expect(times(after)).toEqual(times(before));
+    const { game } = (JSON.parse(text) as { data: PlayerAppState }).data;
+    expect(game!.rating).toBeGreaterThan(1200);
+    expect(after.game).toMatchObject({ me: game!.me, rating: game!.rating, xp: game!.xp, history: game!.history });
     expect(after.bookmarks.map((b) => b.note)).toEqual(before.bookmarks.map((b) => b.note));
     expect(after.flashcards).toHaveLength(before.flashcards.length);
     expect(after.studyPlan).toHaveLength(before.studyPlan.length);

@@ -1,29 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import {
-  Award,
-  BarChart3,
-  BookOpen,
-  Calendar,
-  CheckCircle2,
-  Clock,
-  Crown,
-  Flame,
-  ListVideo,
-  Pencil,
-  Play,
-  RotateCcw,
-  Target,
-  Zap,
-} from 'lucide-react';
+import { BarChart3, Calendar, CheckCircle2, Clock, Flame, ListVideo, Pencil, Play, RotateCcw, Target } from 'lucide-react';
 import { averageSpeed, computeCourseEtaAndTimeSaved } from '../../lib/lectureIntelligence';
 import { extractPlaylistDailyStats, getPlaylistTimelineMeta } from '../../lib/playlistAnalytics';
 import { calculateStreaks, STREAK_MIN_SECONDS } from '../../lib/storage';
-import { Badge, hardMoments, studyBadges, studyTrend, TIER_NAMES, TrendRange, weekdayMeans } from '../../lib/studyStats';
+import { hardMoments, studyTrend, TrendRange, weekdayMeans } from '../../lib/studyStats';
 import '../../styles/progress.css';
 import { PlayerAppState } from '../../types/player';
 import { formatDurationHuman, formatTime } from '../../utils/format';
 import { count } from '../dates';
 import { PageHead } from '../PageHead';
+import { RankStrip } from '../rank/RankStrip';
 import { Select } from '../Select';
 import { BarChart } from './BarChart';
 import { StoragePanel } from './StoragePanel';
@@ -40,6 +26,7 @@ interface ProgressViewProps {
   onClearHistory: () => void;
   onClearCopies: () => Promise<void>;
   onReset: () => Promise<boolean>;
+  onOpenRank: () => void;
   onGoHome: () => void;
   onOpenQuickMenu: () => void;
   backup: React.ReactNode;
@@ -62,7 +49,8 @@ export const ProgressView: React.FC<ProgressViewProps> = (p) => {
   const shown = useMemo(() => (playlist ? [playlist] : playlists), [playlist, playlists]);
   const stats = useMemo(() => (playlist ? extractPlaylistDailyStats(playlist.id, state.dailyStats) : state.dailyStats), [playlist, state.dailyStats]);
   const timeline = useMemo(() => (playlist ? getPlaylistTimelineMeta(playlist, stats) : null), [playlist, stats]);
-  const streaks = useMemo(() => calculateStreaks(stats), [stats]);
+  const frozen = state.game?.frozen;
+  const streaks = useMemo(() => calculateStreaks(stats, undefined, undefined, playlist ? undefined : frozen), [stats, playlist, frozen]);
   const course = useMemo(() => computeCourseEtaAndTimeSaved(shown, stats), [shown, stats]);
   const moments = useMemo(() => hardMoments(shown), [shown]);
 
@@ -75,32 +63,6 @@ export const ProgressView: React.FC<ProgressViewProps> = (p) => {
   const today = Math.floor(streaks.todaySeconds / 60);
   const missing = Math.ceil((STREAK_MIN_SECONDS - streaks.todaySeconds) / 60);
   const speed = averageSpeed(days);
-
-  const badges = useMemo(() => {
-    const mine = <T extends { playlistId: string }>(list: T[]) => (playlist ? list.filter((item) => item.playlistId === playlist.id) : list).length;
-    return studyBadges({
-      bestStreak: streaks.best,
-      studySeconds,
-      finishedLectures: finished,
-      goalDays: Object.values(stats).filter((day) => day.seconds >= goal * 60).length,
-      notes: mine(state.bookmarks) + mine(state.pdfQueue) + mine(state.flashcards),
-      savedSeconds: course.timeSavedSeconds,
-      studyDays: Object.values(stats).filter((day) => day.seconds > 0).length,
-      coursePercent: percent,
-    });
-  }, [
-    playlist,
-    stats,
-    streaks.best,
-    studySeconds,
-    finished,
-    goal,
-    state.bookmarks,
-    state.pdfQueue,
-    state.flashcards,
-    course.timeSavedSeconds,
-    percent,
-  ]);
 
   const trend = useMemo(() => studyTrend(stats, range), [stats, range]);
   const weekdays = useMemo(() => weekdayMeans(stats), [stats]);
@@ -137,6 +99,8 @@ export const ProgressView: React.FC<ProgressViewProps> = (p) => {
             )}
           </div>
         )}
+
+        {state.game && !playlist && <RankStrip game={state.game} dailyStats={state.dailyStats} onOpen={p.onOpenRank} />}
 
         <div className="stats">
           <div className="stat card is-yellow">
@@ -280,22 +244,6 @@ export const ProgressView: React.FC<ProgressViewProps> = (p) => {
           </section>
         </div>
 
-        <section className="card card-pad">
-          <div className="card-bar">
-            <h2 className="card-title">
-              <Award size={20} /> Badges
-            </h2>
-            <span className="chip">
-              {badges.filter((badge) => badge.tier > 0).length} of {badges.length}
-            </span>
-          </div>
-          <div className="badges">
-            {badges.map((badge) => (
-              <BadgeRow key={badge.id} badge={badge} />
-            ))}
-          </div>
-        </section>
-
         <div className="progress-two is-even">
           {p.backup}
           <StoragePanel
@@ -348,32 +296,3 @@ const GoalField: React.FC<{ goal: number; onGoal: (minutes: number) => void }> =
     </form>
   );
 };
-
-const ICONS: Record<Badge['id'], React.ReactNode> = {
-  streak: <Flame size={20} />,
-  hours: <Clock size={20} />,
-  finished: <CheckCircle2 size={20} />,
-  goal: <Target size={20} />,
-  notes: <BookOpen size={20} />,
-  saved: <Zap size={20} />,
-  days: <Calendar size={20} />,
-  course: <Crown size={20} />,
-};
-
-const BadgeRow: React.FC<{ badge: Badge }> = ({ badge }) => (
-  <div className={`badge tier-${badge.tier}`}>
-    <span className="badge-icon">{ICONS[badge.id]}</span>
-    <div>
-      <b>{badge.title}</b>
-      <span className="badge-tier">{TIER_NAMES[badge.tier]}</span>
-      <p>{badge.about}</p>
-      <span className="meter">
-        <span style={{ width: `${badge.percent}%` }} />
-      </span>
-      <small className="num">
-        {badge.now}
-        {badge.next && ` of ${badge.next}`}
-      </small>
-    </div>
-  </div>
-);
