@@ -59,7 +59,8 @@ const maths = (count: number) => ({
     ),
   },
 });
-const lectures = (page: Page) => page.locator('.lecture-title').allInnerTexts();
+// Not innerText: newer browsers give no text for lectures that are scrolled out of the list
+const lectures = (page: Page) => page.locator('.lecture-title').allTextContents();
 
 it('adds a whole YouTube playlist at once, with all titles, and later only the new videos', async () => {
   const lists = maths(12);

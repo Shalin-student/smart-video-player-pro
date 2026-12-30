@@ -14,6 +14,28 @@ export function stopScreen(): void {
   screen = null;
 }
 
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** A sign on this tab. The stream shows it too, so the app knows that it sees itself and not another window. */
+const MARK = 'smart-video-player-pro';
+interface Marks {
+  setCaptureHandleConfig?: (config: { handle: string; permittedOrigins: string[] }) => void;
+}
+interface MarkedTrack {
+  getCaptureHandle?: () => { handle?: string } | null;
+}
+
+const isShaped = (video: HTMLVideoElement) => Math.abs(video.videoWidth / video.videoHeight - window.innerWidth / window.innerHeight) < 0.03;
+
+/**
+ * At the start the browser puts a bar over the page ("This tab is shared"). The page gets lower, and its pictures follow
+ * a moment later. Before that, everything would be cut out at the wrong place.
+ */
+async function hasShapeOfPage(video: HTMLVideoElement, ms: number): Promise<boolean> {
+  for (const end = performance.now() + ms; performance.now() < end; await pause(80)) if (isShaped(video)) return true;
+  return isShaped(video);
+}
+
 /** Asks for this tab. Returns false when the student says no, or chooses something else. */
 export async function shareScreen(): Promise<boolean> {
   if (screen) return true;
@@ -27,6 +49,7 @@ export async function shareScreen(): Promise<boolean> {
   };
   let stream: MediaStream;
   try {
+    (navigator.mediaDevices as Marks).setCaptureHandleConfig?.({ handle: MARK, permittedOrigins: [window.location.origin] });
     stream = await navigator.mediaDevices.getDisplayMedia(wish as DisplayMediaStreamOptions);
   } catch {
     return false;
@@ -36,10 +59,10 @@ export async function shareScreen(): Promise<boolean> {
   video.muted = true;
   video.playsInline = true;
   video.srcObject = stream;
-  await video.play().catch(() => {});
-  // Another window has another shape than this page
-  const same = Math.abs(video.videoWidth / video.videoHeight - window.innerWidth / window.innerHeight) < 0.03;
-  if (!same) {
+  await Promise.race([video.play().catch(() => {}), pause(4000)]);
+  const { getCaptureHandle } = track as MarkedTrack;
+  const isThisTab = getCaptureHandle ? getCaptureHandle.call(track)?.handle === MARK : await hasShapeOfPage(video, 2500);
+  if (!isThisTab || video.videoWidth === 0) {
     track.stop();
     return false;
   }
@@ -47,8 +70,6 @@ export async function shareScreen(): Promise<boolean> {
   track.addEventListener('ended', () => (screen = null));
   return true;
 }
-
-const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** The next picture that shows the page as it is now. A page that does not change sends no new pictures. */
 async function nextPicture(video: HTMLVideoElement): Promise<void> {
@@ -66,15 +87,18 @@ export async function grabScreen(part: HTMLElement): Promise<HTMLCanvasElement |
   dataset.photographed = '';
   try {
     await nextPicture(video);
+    await hasShapeOfPage(video, 2500);
     const box = part.getBoundingClientRect();
-    const scale = video.videoWidth / window.innerWidth;
+    // When the shape is still another one, the browser has put black bars on two sides
+    const scale = Math.min(video.videoWidth / window.innerWidth, video.videoHeight / window.innerHeight);
     if (!(scale > 0) || box.width < 40) return null;
+    const left = (video.videoWidth - window.innerWidth * scale) / 2 + box.left * scale;
+    const top = (video.videoHeight - window.innerHeight * scale) / 2 + box.top * scale;
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(box.width * scale);
     canvas.height = Math.round(box.height * scale);
-    canvas
-      .getContext('2d', { alpha: false })!
-      .drawImage(video, box.left * scale, box.top * scale, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
+    const context = canvas.getContext('2d', { alpha: false })!;
+    context.drawImage(video, left, top, canvas.width, canvas.height, 0, 0, canvas.width, canvas.height);
     return canvas;
   } finally {
     delete dataset.photographed;
