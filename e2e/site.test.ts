@@ -66,6 +66,18 @@ describe('front page', () => {
 
     const board = page.getByLabel('Draw here with your finger, pen or mouse');
     await board.scrollIntoViewIfNeeded();
+    // This page scrolls softly: wait until the board stands still
+    let place = NaN;
+    await expect
+      .poll(
+        async () => {
+          const last = place;
+          place = (await board.boundingBox())!.y;
+          return place === last;
+        },
+        { interval: 200 }
+      )
+      .toBe(true);
     const box = (await board.boundingBox())!;
     await page.mouse.move(box.x + 60, box.y + 60);
     await page.mouse.down();

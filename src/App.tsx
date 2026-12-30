@@ -168,11 +168,6 @@ export function App() {
   const goHome = useCallback(() => go('home'), [go]);
 
   useEffect(() => {
-    const hash = hashFor(view, state.activePlaylistId, state.activeVideoId);
-    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
-  }, [view, state.activePlaylistId, state.activeVideoId]);
-
-  useEffect(() => {
     const onHashChange = () => {
       const route = readRoute();
       setView(route.view);
@@ -183,8 +178,15 @@ export function App() {
       if (videoId) update((s) => (s.activeVideoId === videoId && s.activePlaylistId === playlist.id ? s : openLecture(s, playlist.id, videoId)));
     };
     window.addEventListener('hashchange', onHashChange);
+    // The address was changed while the app was starting
+    if (readRoute().view !== viewRef.current) onHashChange();
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [latest, update]);
+
+  useEffect(() => {
+    const hash = hashFor(view, state.activePlaylistId, state.activeVideoId);
+    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
+  }, [view, state.activePlaylistId, state.activeVideoId]);
 
   const playlist = useMemo(
     () => state.playlists.find((p) => p.id === state.activePlaylistId) ?? state.playlists[0],

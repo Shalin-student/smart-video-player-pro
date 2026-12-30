@@ -324,6 +324,22 @@ describe('Knowledge Universe', () => {
     expect((await savedVideos(page)).length).toBe(3);
   });
 
+  it('opens when its address comes while the app is still starting', async () => {
+    app = await openApp({
+      files: [],
+      before: () => {
+        const look = new MutationObserver(() => {
+          if (!document.getElementById('root')?.querySelector('header')) return;
+          look.disconnect();
+          window.location.hash = 'universe';
+        });
+        look.observe(document, { childList: true, subtree: true });
+      },
+    });
+    await app.page.getByTestId('universe').waitFor({ timeout: 8000 });
+    expect(await app.page.evaluate(() => window.location.hash)).toBe('#universe');
+  });
+
   it('is an invitation as long as the library is empty', async () => {
     app = await openApp({ files: [] });
     const { page } = app;

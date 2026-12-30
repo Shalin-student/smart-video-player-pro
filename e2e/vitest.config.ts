@@ -9,6 +9,7 @@ export default defineConfig({
     globalSetup: ['./server.ts'],
     testTimeout: 60_000,
     hookTimeout: 60_000,
+    expect: { poll: { timeout: 10_000 } },
     fileParallelism: false,
     retry: process.env.CI ? 2 : 0,
   },
