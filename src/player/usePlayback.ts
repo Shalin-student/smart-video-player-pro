@@ -2,7 +2,9 @@ import { MutableRefObject, RefCallback, RefObject, useCallback, useEffect, useLa
 import { VideoItem } from '../types/player';
 import { PlaybackClock } from './clock';
 import { Media, plainEmbedMedia, videoMedia } from './media';
+import { originals } from './speed/originals';
 import { SpeedController } from './speed/SpeedController';
+import { SpeedWatch } from './speed/SpeedWatch';
 import { connectVideo } from './speed/targets';
 import { useYouTubePlayer } from './useYouTubePlayer';
 import { WatchProgress, WatchRecorder } from './WatchRecorder';
@@ -44,7 +46,7 @@ export interface Playback {
   bindVideo: RefCallback<HTMLVideoElement>;
   videoEvents: Pick<
     React.VideoHTMLAttributes<HTMLVideoElement>,
-    'onLoadedMetadata' | 'onTimeUpdate' | 'onProgress' | 'onPlay' | 'onPause' | 'onEnded' | 'onError'
+    'onLoadedMetadata' | 'onTimeUpdate' | 'onProgress' | 'onPlay' | 'onPause' | 'onWaiting' | 'onEnded' | 'onError'
   >;
   youTubeHost: RefObject<HTMLDivElement | null>;
   bindEmbed: RefCallback<HTMLIFrameElement>;
@@ -87,6 +89,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
   const [started, setStarted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [recorder] = useState(() => new WatchRecorder((progress) => latest.current.onProgress(progress)));
+  const [watch] = useState(() => new SpeedWatch((real) => speed.measured(real)));
 
   const videoId = video?.id;
   const src = video?.src;
@@ -129,11 +132,12 @@ export function usePlayback(options: PlaybackOptions): Playback {
       const end = target.getDuration() || clock.duration;
       const time = Math.max(0, end > 0 ? Math.min(end, to) : to);
       target.seek(time);
+      watch.restart();
       clock.set({ time });
       recorder.tick(time, end, speed.wanted(), target.isPlaying());
       latest.current.onSeeked(from, time);
     },
-    [clock, recorder, speed]
+    [clock, recorder, speed, watch]
   );
 
   const onTime = useCallback(
@@ -144,6 +148,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       const isPlaying = target?.isPlaying() ?? false;
       clock.set({ time, duration, buffered: buffered ?? clock.buffered });
       recorder.tick(time, duration, speed.wanted(), isPlaying);
+      if (isPlaying) watch.sample(time, performance.now(), speed.wanted());
       if (!isPlaying || !opened) return;
       if (loop.a !== null && loop.b !== null) return;
       if (skipIntro > 0 && !skipped.current.intro && time < skipIntro && duration > skipIntro + 2) {
@@ -159,12 +164,13 @@ export function usePlayback(options: PlaybackOptions): Playback {
         onEnded();
       }
     },
-    [clock, recorder, speed, seek]
+    [clock, recorder, speed, seek, watch]
   );
 
   const onPlaying = useCallback(
     (now: boolean) => {
       setPlaying(now);
+      watch.restart();
       if (now) {
         setStarted(true);
         setStarting(false);
@@ -173,7 +179,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       recorder.tick(media.current?.getTime() ?? clock.time, clock.duration, speed.wanted(), now);
       if (!now) recorder.flush();
     },
-    [clock, recorder, speed]
+    [clock, recorder, speed, watch]
   );
 
   const finished = useCallback(() => {
@@ -266,8 +272,8 @@ export function usePlayback(options: PlaybackOptions): Playback {
     const el = videoRef.current;
     if (el && (!src || last.src === src)) {
       // Without a new address the browser would just go on with the last lecture
-      el.pause();
-      el.load();
+      originals.pause(el);
+      originals.load(el);
     } else if (el?.error) loadFailed(el);
     else if (el && el.readyState >= 1) metadataReady(el); // a small file can be faster than React: then its event was missed
   }, [videoId, src, clock, recorder, metadataReady, loadFailed]);
@@ -284,10 +290,11 @@ export function usePlayback(options: PlaybackOptions): Playback {
       },
       onPlay: () => onPlaying(true),
       onPause: () => onPlaying(false),
+      onWaiting: () => watch.restart(),
       onEnded: finished,
       onError: ({ currentTarget }) => loadFailed(currentTarget),
     }),
-    [metadataReady, loadFailed, onTime, onPlaying, finished, clock]
+    [metadataReady, loadFailed, onTime, onPlaying, finished, clock, watch]
   );
 
   /* ---------- YouTube ---------- */
@@ -301,8 +308,9 @@ export function usePlayback(options: PlaybackOptions): Playback {
       if (title && title !== opened.title && /^(youtube|watch|video|lesson)/i.test(opened.title.trim())) onTitle(opened.id, title);
       loaded(opened, player.getDuration() || opened.duration);
     },
-    onGone: () => {
-      media.current = null;
+    onGone: (player) => {
+      // The <video> of the next lecture can be there already
+      if (media.current === player) media.current = null;
     },
     onTime,
     onPlaying,

@@ -1,4 +1,5 @@
 import type { YTPlayerInstance } from '../../lib/youtubeBridge';
+import { distrustThisPage, originals } from './originals';
 import { cleanSpeed, SpeedController, SpeedTarget } from './SpeedController';
 
 type PitchVideo = HTMLVideoElement & { webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
@@ -11,11 +12,11 @@ export function connectVideo(controller: SpeedController, el: HTMLVideoElement):
   if ('mozPreservesPitch' in pitched) pitched.mozPreservesPitch = true;
 
   const target: SpeedTarget = {
-    read: () => el.playbackRate,
-    write: (rate) => {
-      // The browser goes back to the default speed whenever it loads a new file
-      el.defaultPlaybackRate = rate;
-      el.playbackRate = rate;
+    read: () => originals.rate(el),
+    write: (rate) => originals.setRate(el, rate),
+    force: (rate) => {
+      distrustThisPage();
+      originals.setRate(el, rate);
     },
     fit: cleanSpeed,
   };
@@ -23,7 +24,7 @@ export function connectVideo(controller: SpeedController, el: HTMLVideoElement):
   const events = ['ratechange', 'loadedmetadata', 'play', 'playing'] as const;
   events.forEach((name) => el.addEventListener(name, check));
   controller.attach(target);
-  el.defaultPlaybackRate = controller.wanted();
+  originals.setRate(el, controller.wanted());
   return () => {
     events.forEach((name) => el.removeEventListener(name, check));
     controller.detach(target);

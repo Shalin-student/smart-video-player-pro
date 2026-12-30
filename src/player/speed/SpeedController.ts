@@ -20,6 +20,8 @@ export interface SpeedSnapshot {
   rate: number;
   manual: number;
   adaptiveOn: boolean;
+  /** Something in the browser holds the video at this speed instead. Null: the video runs as it should. */
+  heldAt: number | null;
 }
 
 /** A player whose speed can be set: a <video> element or the YouTube player. */
@@ -27,6 +29,8 @@ export interface SpeedTarget {
   /** Speed the player really has, or null while it is not ready. */
   read(): number | null;
   write(rate: number): void;
+  /** The last try when the video runs at another speed than it says. */
+  force?(rate: number): void;
   /** Nearest speed this player can do. */
   fit(rate: number): number;
 }
@@ -45,6 +49,8 @@ export function decideSpeed(s: SpeedInputs): { mode: SpeedMode; rate: number } {
 
 const FIGHT_WINDOW_MS = 2000;
 const FIGHT_LIMIT = 6;
+/** So many measurements in a row must be wrong before the student hears about it. */
+const MISS_LIMIT = 2;
 
 /**
  * The only place in the app that sets the speed of a video.
@@ -59,10 +65,11 @@ export class SpeedController {
   private readonly listeners = new Set<() => void>();
   private corrections: number[] = [];
   private givenUp = false;
+  private misses = 0;
+  private heldAt: number | null = null;
 
   constructor(
     manual = 1,
-    private readonly onOutsideControl: () => void = () => {},
     private readonly now: () => number = () => performance.now()
   ) {
     this.inputs = { manual: cleanSpeed(manual), adaptiveOn: false, adaptiveRate: null, hold: false, recording: false };
@@ -73,6 +80,8 @@ export class SpeedController {
     this.target = target;
     this.corrections = [];
     this.givenUp = false;
+    this.misses = 0;
+    this.setHeldAt(null);
     this.write();
   }
 
@@ -110,10 +119,22 @@ export class SpeedController {
     if (this.corrections.length > FIGHT_LIMIT) {
       // A browser extension keeps changing the speed. Tell the student instead of flickering.
       this.givenUp = true;
-      this.onOutsideControl();
+      this.setHeldAt(actual);
       return;
     }
     this.write();
+  }
+
+  /** The measured speed of the video when it is not the wanted one, or null when everything is right. */
+  measured(real: number | null): void {
+    if (real === null) {
+      this.misses = 0;
+      this.setHeldAt(null);
+      return;
+    }
+    this.misses += 1;
+    if (this.misses >= MISS_LIMIT) this.setHeldAt(real);
+    else this.target?.force?.(this.wanted());
   }
 
   /** Speed the player should have now. */
@@ -135,15 +156,26 @@ export class SpeedController {
     this.inputs = { ...this.inputs, ...patch };
     this.givenUp = false;
     this.write();
+    this.publish();
+  }
+
+  private setHeldAt(real: number | null): void {
+    if (real === this.heldAt) return;
+    this.heldAt = real;
+    this.publish();
+  }
+
+  private publish(): void {
     const next = this.makeSnapshot();
     const last = this.snapshot;
-    if (next.mode === last.mode && next.rate === last.rate && next.manual === last.manual && next.adaptiveOn === last.adaptiveOn) return;
+    if ((Object.keys(next) as (keyof SpeedSnapshot)[]).every((key) => next[key] === last[key])) return;
     this.snapshot = next;
     this.listeners.forEach((listener) => listener());
   }
 
   private makeSnapshot(): SpeedSnapshot {
-    return { ...decideSpeed(this.inputs), manual: this.inputs.manual, adaptiveOn: this.inputs.adaptiveOn };
+    const { manual, adaptiveOn } = this.inputs;
+    return { ...decideSpeed(this.inputs), manual, adaptiveOn, heldAt: this.heldAt };
   }
 
   private write(): void {

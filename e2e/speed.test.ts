@@ -68,7 +68,7 @@ describe('the chosen speed stays', () => {
     await openLecture(page, 'Teacher');
     await pickSpeed(page, 1.25);
     await page.evaluate(() => {
-      document.querySelector('video')!.playbackRate = 1;
+      window.lecture()!.playbackRate = 1;
     });
     await wait(200);
     expect((await videoNow(page)).rate).toBe(1.25);

@@ -1,5 +1,5 @@
 import React, { useSyncExternalStore } from 'react';
-import { Bookmark, Sliders, Timer, Zap } from 'lucide-react';
+import { Bookmark, Sliders, Timer, TriangleAlert, Zap } from 'lucide-react';
 import { StudyTimer, useTimer } from '../app/StudyTimer';
 import { SwitchRow } from '../components/SwitchRow';
 import { formatTime } from '../utils/format';
@@ -28,6 +28,9 @@ interface SpeedMenuProps {
   onTools: (tab: StudyTab) => void;
 }
 
+/** The speed is right in the player, but the video really runs at another one. */
+export const heldText = (real: number) => `Something in this browser holds the video at ${formatSpeed(real)}.`;
+
 function adaptiveText(status: AdaptiveStatus): string {
   switch (status.state) {
     case 'off':
@@ -50,6 +53,7 @@ function adaptiveText(status: AdaptiveStatus): string {
 export const SpeedMenu: React.FC<SpeedMenuProps> = ({ speed, adaptive, adaptiveOn, isYouTube, toggles, timer, onPick, onAdaptive, onTools }) => {
   const rate = useSpeed(speed, (s) => s.rate);
   const manual = useSpeed(speed, (s) => s.manual);
+  const heldAt = useSpeed(speed, (s) => s.heldAt);
   const status = useSyncExternalStore(adaptive.subscribe, adaptive.getStatus);
   const left = useTimer(timer, (t) => (t.running ? t.remainingSec : null));
   return (
@@ -58,6 +62,17 @@ export const SpeedMenu: React.FC<SpeedMenuProps> = ({ speed, adaptive, adaptiveO
         <span>Speed</span>
         <span className="num">{formatSpeed(rate)}</span>
       </div>
+      {heldAt !== null && (
+        <div className="speed-held" role="alert" data-testid="speed-held">
+          <strong>
+            <TriangleAlert size={16} /> {heldText(heldAt)}
+          </strong>
+          <p>
+            Mostly it is a browser extension for video speed. Click the puzzle piece at the top right of the browser, switch that extension off for
+            this page and load the page again.
+          </p>
+        </div>
+      )}
       <div className="speed-grid">
         {SPEED_OPTIONS.map((option) => (
           <button

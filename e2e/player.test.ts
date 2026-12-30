@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addFolder, type App, isFullscreen, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, savedVideos, VIDEO, videoNow, wait } from './app';
+import { addFolder, type App, isFullscreen, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, savedVideos, videoNow, wait } from './app';
 
 let app: App;
 afterEach(async () => {
@@ -47,7 +47,7 @@ describe('repeat', () => {
     await openLecture(page, 'Teacher');
     await loaded(page);
     const jump = (time: number) =>
-      page.evaluate(({ selector, to }) => void (document.querySelector<HTMLVideoElement>(selector)!.currentTime = to), { selector: VIDEO, to: time });
+      page.evaluate((to) => void (window.lecture()!.currentTime = to), time);
     await jump(10);
     await wait(200);
     await page.keyboard.press('[');
@@ -70,10 +70,10 @@ describe('repeat', () => {
 it('the wheel changes brightness on the left, volume on the right and over its button', async () => {
   const page = await start();
   const now = () =>
-    page.evaluate((selector) => {
-      const el = document.querySelector<HTMLVideoElement>(selector)!;
+    page.evaluate(() => {
+      const el = window.lecture()!;
       return { volume: Math.round(el.volume * 100), brightness: Number(/brightness\(([\d.]+)/.exec(getComputedStyle(el).filter)?.[1] ?? 1) };
-    }, VIDEO);
+    });
   const before = await now();
   const box = (await page.locator('.stage').boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.4);
@@ -103,7 +103,7 @@ it('picture and sound settings work and leave the speed alone', async () => {
   await expect
     .poll(() => page.locator('.study-bars span').evaluateAll((bars) => bars.some((bar) => bar.getBoundingClientRect().height > 8)), { timeout: 8000 })
     .toBe(true);
-  expect(await page.locator(VIDEO).evaluate((el) => getComputedStyle(el).filter)).toContain('contrast(1.35)');
+  expect(await page.evaluate(() => getComputedStyle(window.lecture()!).filter)).toContain('contrast(1.35)');
   expect(await videoNow(page)).toMatchObject({ rate: 1.5, playing: true });
   await tools.getByRole('button', { name: 'Close study tools' }).click();
   await page.keyboard.press('p');

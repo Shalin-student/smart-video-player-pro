@@ -5,9 +5,16 @@ import { chromium, type BrowserContext, type BrowserContextOptions, type Page } 
 import { inject } from 'vitest';
 import type { PlayerAppState, VideoItem } from '../src/types/player';
 import { CHROME } from './chrome';
+import { replaceYouTube } from './youtube';
+
+declare global {
+  interface Window {
+    /** The <video> of the open lecture. The app keeps it in a closed box, so the tests take note when it is made. */
+    lecture: () => HTMLVideoElement | null;
+  }
+}
 
 export const FILES = ['01 Ratio.mp4', '02 Percent.mp4', '03 Teacher.mp4'];
-export const VIDEO = 'video.video-el';
 
 export interface App {
   page: Page;
@@ -37,15 +44,24 @@ export async function openApp({ files = FILES, library, before, viewport = { wid
     ...device,
     acceptDownloads: true,
   });
+  await replaceYouTube(context);
   const page = context.pages()[0] ?? (await context.newPage());
   const errors: string[] = [];
   page.on('console', (message) => {
     if (message.type() === 'error' && !/ERR_|Failed to load resource/.test(message.text())) errors.push(message.text());
   });
   page.on('pageerror', (error) => errors.push(error.message));
-  await page.addInitScript(() => {
+  await context.addInitScript(() => {
+    const videos: HTMLVideoElement[] = [];
+    const create = document.createElement;
+    document.createElement = ((...args: Parameters<Document['createElement']>) => {
+      const made = create.apply(document, args);
+      if (made instanceof HTMLVideoElement) videos.push(made);
+      return made;
+    }) as Document['createElement'];
     Object.assign(window, {
       showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths'),
+      lecture: () => videos.filter((el) => el.isConnected && el.getRootNode() !== document).pop() ?? null,
     });
   });
   if (before) await page.addInitScript(before);
@@ -93,7 +109,7 @@ export async function addFolder(page: Page): Promise<void> {
 }
 
 export async function loaded(page: Page): Promise<void> {
-  await page.waitForFunction((selector) => (document.querySelector<HTMLVideoElement>(selector)?.readyState ?? 0) >= 2, VIDEO);
+  await page.waitForFunction(() => (window.lecture()?.readyState ?? 0) >= 2);
 }
 
 export interface VideoNow {
@@ -104,28 +120,38 @@ export interface VideoNow {
 }
 
 export function videoNow(page: Page): Promise<VideoNow> {
-  return page.evaluate((selector) => {
-    const el = document.querySelector<HTMLVideoElement>(selector);
+  return page.evaluate(() => {
+    const el = window.lecture();
     return {
       time: el?.currentTime ?? -1,
       rate: el?.playbackRate ?? 0,
       playing: Boolean(el && !el.paused && !el.ended),
       title: navigator.mediaSession.metadata?.title ?? '',
     };
-  }, VIDEO);
+  });
 }
 
 /** Writes down the speed 50 times per second while the video plays. Returns a function that gives the list. */
 export async function recordSpeed(page: Page): Promise<() => Promise<{ time: number; rate: number }[]>> {
-  await page.evaluate((selector) => {
+  await page.evaluate(() => {
     const list: { time: number; rate: number }[] = [];
     Object.assign(window, { __speeds: list });
     setInterval(() => {
-      const el = document.querySelector<HTMLVideoElement>(selector);
+      const el = window.lecture();
       if (el && !el.paused) list.push({ time: el.currentTime, rate: el.playbackRate });
     }, 20);
-  }, VIDEO);
+  });
   return () => page.evaluate(() => (window as unknown as { __speeds: { time: number; rate: number }[] }).__speeds.splice(0));
+}
+
+/** How many seconds of video go by in one second: not what the player says, but what the student hears. */
+export function realSpeed(page: Page, ms = 1500): Promise<number> {
+  return page.evaluate(async (time) => {
+    const el = window.lecture()!;
+    const from = { video: el.currentTime, clock: performance.now() };
+    await new Promise((done) => setTimeout(done, time));
+    return ((el.currentTime - from.video) * 1000) / (performance.now() - from.clock);
+  }, ms);
 }
 
 /** Is the player as large as the screen? It must use the fullscreen of the system wherever there is one, and else fill the window. */
@@ -164,13 +190,13 @@ export async function openNotebook(page: Page): Promise<void> {
 
 /** The place of the picture itself on the screen, without the black bars next to it. */
 export function pictureBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
-  return page.evaluate((selector) => {
-    const el = document.querySelector<HTMLVideoElement>(selector)!;
+  return page.evaluate(() => {
+    const el = window.lecture()!;
     const box = el.getBoundingClientRect();
     const scale = Math.min(box.width / el.videoWidth, box.height / el.videoHeight);
     const [width, height] = [el.videoWidth * scale, el.videoHeight * scale];
     return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
-  }, VIDEO);
+  });
 }
 
 export type Point = [number, number];

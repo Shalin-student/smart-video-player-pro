@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanSpeed, decideSpeed, SpeedController, SpeedTarget } from '../player/speed/SpeedController';
+import { SpeedWatch } from '../player/speed/SpeedWatch';
 import { snapYouTubePlaybackRate } from '../player/speed/targets';
 
 /** A player that can be changed from outside, like a <video> element. */
@@ -106,8 +107,7 @@ describe('SpeedController', () => {
 
   it('gives up and says so when something else fights for the speed', () => {
     let now = 0;
-    const onOutsideControl = vi.fn();
-    const speed = new SpeedController(1.5, onOutsideControl, () => now);
+    const speed = new SpeedController(1.5, () => now);
     const player = fakePlayer();
     speed.attach(player);
     for (let i = 0; i < 30; i++) {
@@ -115,10 +115,62 @@ describe('SpeedController', () => {
       player.rate = 3;
       speed.check();
     }
-    expect(onOutsideControl).toHaveBeenCalledTimes(1);
+    expect(speed.getSnapshot().heldAt).toBe(3);
     expect(player.rate).toBe(3);
     speed.setManual(1.25); // the student tries again
     expect(player.rate).toBe(1.25);
+  });
+
+  it('first tries again when the measured speed is wrong, then tells the student', () => {
+    const speed = new SpeedController(2);
+    const force = vi.fn();
+    speed.attach({ ...fakePlayer(), force });
+    speed.measured(1);
+    expect(force).toHaveBeenCalledWith(2);
+    expect(speed.getSnapshot().heldAt).toBeNull();
+    speed.measured(1);
+    expect(speed.getSnapshot().heldAt).toBe(1);
+    speed.measured(null);
+    expect(speed.getSnapshot().heldAt).toBeNull();
+  });
+});
+
+describe('SpeedWatch', () => {
+  /** Plays for `seconds`, with 4 samples per second. `real` is what the video does, `wanted` what it should do. */
+  function play(seconds: number, real: (t: number) => number, wanted: (t: number) => number) {
+    const results: (number | null)[] = [];
+    const watch = new SpeedWatch((result) => results.push(result));
+    let video = 0;
+    for (let t = 0; t <= seconds; t += 0.25) {
+      watch.sample(video, t * 1000, wanted(t));
+      video += real(t) * 0.25;
+    }
+    return { results, watch, video };
+  }
+
+  it('finds the real speed within a few seconds', () => {
+    expect(play(2.5, () => 1, () => 4).results).toEqual([1]);
+    expect(play(5, () => 1, () => 1.25).results).toEqual([1]);
+    expect(play(2.5, () => 3, () => 1).results).toEqual([3]);
+  });
+
+  it('is content when the video runs as it should, also while the speed changes all the time', () => {
+    expect(play(17, () => 2, () => 2).results).toEqual([null, null]);
+    const wave = (t: number) => 1.4 + 0.4 * Math.sin(t);
+    expect(play(17, wave, wave).results).toEqual([null, null]);
+    // The browser needs a moment for the first second
+    expect(play(9, (t) => (t < 0.3 ? 0 : 1), () => 1).results).toEqual([null]);
+  });
+
+  it('starts again after a jump, a pause or a sleeping laptop', () => {
+    const { watch, results } = play(1.5, () => 1, () => 1);
+    watch.sample(400, 1_800, 1);
+    watch.restart();
+    watch.sample(400, 2_000, 1);
+    watch.sample(400.25, 60_000, 1);
+    watch.sample(20, 60_250, 1);
+    for (let t = 0.25; t <= 2.5; t += 0.25) watch.sample(20 + t, 60_250 + t * 1000, 1);
+    expect(results).toEqual([]);
   });
 });
 

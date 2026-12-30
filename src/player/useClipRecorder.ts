@@ -1,6 +1,7 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { formatTime } from '../utils/format';
 import { downloadUrl, fileNamePart } from './capture';
+import { originals } from './speed/originals';
 import { SpeedController } from './speed/SpeedController';
 
 type CapturableVideo = HTMLVideoElement & { captureStream?: () => MediaStream };
@@ -46,7 +47,7 @@ export function useClipRecorder(video: RefObject<HTMLVideoElement | null>, speed
           say('Clip downloaded');
         };
         if (recorder.state !== 'inactive') recorder.stop();
-        el.pause();
+        originals.pause(el);
         speed.setRecording(false);
         setRecording(false);
       };
@@ -58,7 +59,7 @@ export function useClipRecorder(video: RefObject<HTMLVideoElement | null>, speed
       say(`Recording ${formatTime(a)} to ${formatTime(b)}…`);
       el.currentTime = a;
       recorder.start(200);
-      void el.play().catch(() => stop.current?.(false));
+      void originals.play(el).catch(() => stop.current?.(false));
     },
     [video, speed, say]
   );

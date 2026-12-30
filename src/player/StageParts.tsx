@@ -382,7 +382,7 @@ export const StatsHud: React.FC<{
   onClose: () => void;
 }> = ({ clock, speed, video, source, boost, onClose }) => {
   const time = useClock(clock, (c) => formatTime(c.time, true));
-  const rate = useSpeed(speed, (s) => `${formatSpeed(s.rate)} (${s.mode})`);
+  const rate = useSpeed(speed, (s) => `${formatSpeed(s.heldAt ?? s.rate)} (${s.heldAt === null ? s.mode : 'held by the browser'})`);
   const [picture, setPicture] = useState({ size: '-', dropped: 0, total: 0, buffered: 0 });
   useEffect(() => {
     const read = () => {

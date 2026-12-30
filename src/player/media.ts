@@ -1,4 +1,5 @@
 import type { YTPlayerInstance } from '../lib/youtubeBridge';
+import { originals } from './speed/originals';
 
 /** One way to control a video, no matter if it is a file on the disk or a YouTube video. */
 export interface Media {
@@ -22,8 +23,8 @@ const quietly = <T>(run: () => T, otherwise: T): T => {
 
 export function videoMedia(el: HTMLVideoElement): Media {
   return {
-    play: () => el.play(),
-    pause: () => el.pause(),
+    play: () => originals.play(el),
+    pause: () => originals.pause(el),
     isPlaying: () => !el.paused && !el.ended,
     getTime: () => el.currentTime,
     getDuration: () => (Number.isFinite(el.duration) ? el.duration : 0),

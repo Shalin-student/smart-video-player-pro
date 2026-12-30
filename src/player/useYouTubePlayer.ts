@@ -7,7 +7,7 @@ import { connectYouTube } from './speed/targets';
 
 interface Events {
   onReady: (media: Media, title?: string) => void;
-  onGone: () => void;
+  onGone: (media: Media) => void;
   onTime: (time: number, duration: number, buffered: number) => void;
   onPlaying: (playing: boolean) => void;
   onEnded: () => void;
@@ -35,6 +35,7 @@ export function useYouTubePlayer(
     let gone = false;
     let poll = 0;
     let disconnect: (() => void) | null = null;
+    let media: Media | null = null;
 
     void loadYouTubeIframeApi().then((YT) => {
       if (gone) return;
@@ -65,13 +66,14 @@ export function useYouTubePlayer(
           onReady: ({ target }) => {
             if (gone) return;
             player.current = target;
-            const media = youTubeMedia(target);
+            const own = youTubeMedia(target);
+            media = own;
             disconnect = connectYouTube(speed, target);
-            latest.current.onReady(media, target.getVideoData?.()?.title?.trim());
+            latest.current.onReady(own, target.getVideoData?.()?.title?.trim());
             poll = window.setInterval(() => {
-              const duration = media.getDuration();
-              latest.current.onTime(media.getTime(), duration, duration * (target.getVideoLoadedFraction?.() ?? 0));
-              if (media.isPlaying()) speed.check();
+              const duration = own.getDuration();
+              latest.current.onTime(own.getTime(), duration, duration * (target.getVideoLoadedFraction?.() ?? 0));
+              if (own.isPlaying()) speed.check();
             }, 250);
           },
           onPlaybackRateChange: () => speed.check(),
@@ -102,7 +104,7 @@ export function useYouTubePlayer(
         // already gone
       }
       player.current = null;
-      latest.current.onGone();
+      if (media) latest.current.onGone(media);
     };
   }, [youtubeId, video?.id, host, speed]);
 

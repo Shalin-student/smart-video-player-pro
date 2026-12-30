@@ -29,8 +29,8 @@ import { Controls, StageMenu } from './Controls';
 import { useMedia } from './Popover';
 import '../styles/player.css';
 import { cleanSpeed, SpeedController } from './speed/SpeedController';
-import { formatSpeed } from './speed/useSpeed';
-import { SpeedMenu } from './SpeedMenu';
+import { formatSpeed, useSpeed } from './speed/useSpeed';
+import { heldText, SpeedMenu } from './SpeedMenu';
 import {
   ConnectVideoCard,
   LectureDone,
@@ -56,6 +56,7 @@ import { useFullscreen } from './useFullscreen';
 import { LoopRange, StartRequest, usePlayback } from './usePlayback';
 import { PlayerActions, usePlayerShortcuts } from './usePlayerShortcuts';
 import { useStageGestures } from './useStageGestures';
+import { IN_BOX, VideoBox } from './VideoBox';
 import { WatchProgress } from './WatchRecorder';
 
 const loadStudio = () => import('./studio/PauseStudio');
@@ -230,13 +231,12 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const [clock] = useState(() => new PlaybackClock());
-  const [speed] = useState(
-    () =>
-      new SpeedController(settings.playbackRate, () =>
-        notifyRef.current('A browser extension keeps changing the speed. Turn it off for this page.', 'info')
-      )
-  );
+  const [speed] = useState(() => new SpeedController(settings.playbackRate));
   useEffect(() => speed.setManual(settings.playbackRate), [speed, settings.playbackRate]);
+  const speedHeld = useSpeed(speed, (s) => s.heldAt !== null);
+  useEffect(() => {
+    if (speedHeld) notifyRef.current(`${heldText(speed.getSnapshot().heldAt!)} Open the speed menu to see what helps.`, 'info');
+  }, [speedHeld, speed]);
   const adaptiveOn = settings.audioEq.silenceSkip;
 
   const nextTimer = useRef(0);
@@ -662,7 +662,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     [play, player.pause, previous, next, seekBy, seek]
   );
 
-  const videoStyle = useMemo(() => filterStyle(settings.filters), [settings.filters]);
+  const videoStyle = useMemo(() => ({ ...IN_BOX, ...filterStyle(settings.filters) }), [settings.filters]);
   const ownBookmarks = useMemo(() => props.bookmarks.filter((b) => b.videoId === videoId), [props.bookmarks, videoId]);
   const ownPages = useMemo(() => props.pdfQueue.filter((page) => page.videoId === videoId), [props.pdfQueue, videoId]);
   const showPicture = connected && (isYouTube || Boolean(video?.src));
@@ -778,16 +778,16 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
               )}
 
               {video && !isYouTube && (
-                <video
-                  key={isWebLink ? 'link' : 'file'}
-                  ref={player.bindVideo}
-                  className="video-el"
-                  data-picture
-                  style={showPicture ? videoStyle : { display: 'none' }}
-                  src={video.src || undefined}
-                  playsInline
-                  {...player.videoEvents}
-                />
+                <VideoBox hidden={!showPicture}>
+                  <video
+                    key={isWebLink ? 'link' : 'file'}
+                    ref={player.bindVideo}
+                    style={videoStyle}
+                    src={video.src || undefined}
+                    playsInline
+                    {...player.videoEvents}
+                  />
+                </VideoBox>
               )}
               {connected && !isYouTube && !video?.src && <div className="stage-wait">Opening your video…</div>}
 
