@@ -112,7 +112,8 @@ Pause in fullscreen, and the drawing tools come by themselves. No tool is chosen
 
 | Browser | Your folder is remembered |
 | --- | --- |
-| Chrome, Edge, Brave and other Chromium browsers on a computer | Yes |
+| Chrome, Edge and most other Chromium browsers on a computer | Yes |
+| Brave | Only after you switch on *File System Access API* in `brave://flags` |
 | Chrome on Android | Yes, in current versions |
 | Firefox, Safari, all browsers on iPhone and iPad | No. Choose the files again after a new start. Progress and notes stay |
 
@@ -173,6 +174,8 @@ npm run test:browser   # tests in a real Chrome, with real lectures
 npm run build          # types and production build
 npm run preview        # look at the build
 ```
+
+On Windows, a double-click on `start.bat` does the first two steps and opens the app at `http://localhost:5300`.
 
 The browser tests use the Chrome of your computer. If it is not found, set `CHROME_PATH`.
 
@@ -243,14 +246,16 @@ Or on GitHub: *Branches → v3 → bin symbol*.
 
 **Version 3 was merged with a pull request.** Open that pull request on GitHub, press **Revert**, and merge the new pull request. The website goes back to version 2 by itself.
 
-**To try version 3 before you decide:**
+**To try version 3 before you decide** (Windows, with Git and Node.js):
 
-```bash
-git fetch
-git switch v3
-npm install
-npm run dev                    # then open http://localhost:5199
-```
+1. Press the Windows key, type `cmd` and press `Enter`.
+2. Paste this line and press `Enter`. It makes a separate copy on your desktop.
+
+   ```bat
+   cd %USERPROFILE%\Desktop && git clone -b v3 https://github.com/Shalin-student/smart-video-player-pro video-player-v3 && video-player-v3\start.bat
+   ```
+
+3. The app opens at `http://localhost:5300`. Use Chrome or Edge. Next time, double-click `start.bat` in the folder `video-player-v3`. When you are done, you can delete that folder.
 
 On `localhost` the app has a library of its own, separate from the website. To take yours with you, download a backup on the website (*See my progress → Download Backup*) and open it in version 3 (*See my progress → Restore a backup*). It works the same way back.
 

@@ -30,3 +30,37 @@ jobs:
         run: npm test
       - name: Tests in a real Chrome
         run: npm run test:browser
+
+  # The same on Windows, where the app is started with a double-click on start.bat
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Start the app with start.bat
+        shell: pwsh
+        env:
+          BROWSER: none
+        run: |
+          $window = Start-Process cmd -ArgumentList '/c', 'start.bat' -PassThru -NoNewWindow
+          $page = $null
+          foreach ($try in 1..90) {
+            Start-Sleep 2
+            try { $page = Invoke-WebRequest http://localhost:5300/src/App.tsx; break } catch {}
+          }
+          taskkill /T /F /PID $window.Id
+          if ($null -eq $page) { throw 'The app did not start.' }
+          Write-Host "The app answers: $($page.StatusCode)"
+          exit 0
+      - name: Types and build
+        run: npm run build
+      - name: Unit tests
+        run: npm test
+      - name: Playing lectures in Chrome
+        run: npm run test:browser -- speed
