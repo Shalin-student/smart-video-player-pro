@@ -46,7 +46,11 @@ async function readDropped(data: DataTransfer): Promise<{ files: File[]; folder?
   const walk = async (entry: FileSystemEntry): Promise<void> => {
     if (entry.isFile) {
       const file = await new Promise<File | null>((done) => (entry as FileSystemFileEntry).file(done, () => done(null)));
-      if (file) files.push(file);
+      if (!file) return;
+      // As in a chosen folder, the file knows its place in the course
+      const path = entry.fullPath.replace(/^\//, '');
+      if (path.includes('/')) Object.defineProperty(file, 'webkitRelativePath', { value: path });
+      files.push(file);
       return;
     }
     const reader = (entry as FileSystemDirectoryEntry).createReader();

@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, inject, it } from 'vitest';
 import { addFolder, type App, leaveFullscreen, loaded, openApp, openNotebook, videoNow, wait } from './app';
 
 let app: App;
@@ -27,5 +27,24 @@ it('works without internet, also the parts that were never opened, and leaves ot
   await page.keyboard.press('Alt+4');
   await page.getByRole('heading', { name: 'Study plan' }).waitFor();
   expect(await page.evaluate(() => caches.keys())).toContain('another-app-v1');
+
+  // A page that needs internet leads back into the app
+  await page.goto(`${inject('url')}guide/`);
+  await page.getByRole('heading', { name: 'My playlists' }).waitFor();
+  expect(new URL(page.url()).pathname).toBe(new URL(inject('url')).pathname);
   expect(app.errors).toEqual([]);
+});
+
+it('saves only what the app needs: no pictures of the front page and no pages for search engines', async () => {
+  app = await openApp();
+  const { page } = app;
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  const saved = await page.evaluate(async () => {
+    const [name] = (await caches.keys()).filter((key) => key.startsWith('smart-video-player-pro-'));
+    return (await (await caches.open(name)).keys()).map((request) => new URL(request.url).pathname);
+  });
+  expect(saved.some((path) => path.endsWith('/index.html'))).toBe(true);
+  expect(saved.filter((path) => /pictures|licenses|guide|sitemap|robots|llms|404/.test(path))).toEqual([]);
 });

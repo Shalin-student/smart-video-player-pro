@@ -101,3 +101,21 @@ describe('the videos of the student', () => {
     expect((await videoNow(page)).time).toBeGreaterThan(4);
   });
 });
+
+it('shows the folders of a course as chapters, each one with its lectures in the right order', async () => {
+  app = await openApp({ files: ['Ch 10 Test/01 Ratio.mp4', 'Ch 2 Percent/01 Ratio.mp4', 'Ch 1 Ratio/02 Percent.mp4', 'Ch 1 Ratio/01 Ratio.mp4'] });
+  const { page } = app;
+  await addFolder(page);
+  const rows = () =>
+    page
+      .locator('.lectures-list > li')
+      .evaluateAll((all) =>
+        all.map(
+          (row) => row.querySelector('.lecture-title, b')?.textContent + (row.querySelector('b') ? ` ${row.querySelector('.num')?.textContent}` : '')
+        )
+      );
+  expect(await rows()).toEqual(['Ch 1 Ratio 0/2', 'Ratio', 'Percent', 'Ch 2 Percent 0/1', 'Ratio', 'Ch 10 Test 0/1', 'Ratio']);
+  await page.keyboard.press('x');
+  await expect.poll(rows).toContain('Ch 1 Ratio 1/2');
+  expect(app.errors).toEqual([]);
+});

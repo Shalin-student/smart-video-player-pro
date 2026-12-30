@@ -3,6 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+import { earlyApp, site } from './site/plugin';
+
+/** Pages and pictures for search engines and new visitors. The app works without them, so nobody has to save them. */
+const isForVisitors = (file: string) => /^(pictures|licenses)\/|\.(xml|txt)$/.test(file) || (file.endsWith('.html') && file !== 'index.html');
 
 /** Writes sw.js with the list of all files of this version, so that the whole app works without internet. */
 function serviceWorker(): Plugin {
@@ -20,7 +24,9 @@ function serviceWorker(): Plugin {
         const extra = readdirSync(publicDir, { recursive: true, withFileTypes: true })
           .filter((entry) => entry.isFile())
           .map((entry) => relative(publicDir, join(entry.parentPath, entry.name)).split(sep).join('/'));
-        const files = [...new Set([...Object.keys(bundle), 'index.html', ...extra])].filter((file) => !file.endsWith('.map')).sort();
+        const files = [...new Set([...Object.keys(bundle), 'index.html', ...extra])]
+          .filter((file) => !file.endsWith('.map') && !isForVisitors(file))
+          .sort();
         const hash = createHash('sha256');
         for (const file of files) {
           const part = bundle[file];
@@ -39,7 +45,9 @@ function serviceWorker(): Plugin {
 
 export default defineConfig({
   base: process.env.VITE_BASE_PATH || '/',
-  plugins: [react(), serviceWorker()],
+  plugins: [react(), site(), earlyApp(), serviceWorker()],
+  // Small fonts stay files of their own: inside of the styles, everybody would load them. The public pages need the portrait as a file
+  build: { assetsInlineLimit: (file) => (/\.woff2$|\/shalin-small\.webp$/.test(file.replaceAll('\\', '/')) ? false : undefined) },
   // Used only inside a worker, where Vite would find it late and reload the page while developing
   optimizeDeps: { include: ['mediabunny'] },
   server: {

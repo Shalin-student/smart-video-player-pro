@@ -127,3 +127,35 @@ export function deletePlaylist(state: PlayerAppState, playlistId: string): Playe
     studyPlan: other(state.studyPlan),
   };
 }
+
+export interface CourseChapter {
+  name: string;
+  done: number;
+  all: number;
+}
+
+const FOLDER_NAMES: Record<string, string> = { 'Local Imports': 'Single files', Videos: 'Links' };
+
+/**
+ * The folders of a course are its chapters. They are found by their first lecture. A playlist has none when all lectures come from
+ * one folder, or when the student has mixed them.
+ */
+export function chaptersOf(videos: VideoItem[]): Map<string, CourseChapter> {
+  const chapters = new Map<string, CourseChapter>();
+  const seen = new Set<string>();
+  let now: CourseChapter | undefined;
+  let folder: string | null = null;
+  for (const video of videos) {
+    const place = video.folder || 'Videos';
+    if (place !== folder || !now) {
+      if (seen.has(place)) return new Map();
+      folder = place;
+      seen.add(folder);
+      now = { name: FOLDER_NAMES[folder] ?? folder.split(/\s*\/\s*/).join(' › '), done: 0, all: 0 };
+      chapters.set(video.id, now);
+    }
+    now.all++;
+    if (video.completed) now.done++;
+  }
+  return chapters.size > 1 ? chapters : new Map();
+}

@@ -72,7 +72,7 @@ export const RankCard: React.FC<{ state: Playing }> = ({ state }) => {
           </small>
           {rank.nextRank.id !== rank.id && (
             <span className="rank-coming">
-              <Badge rank={rank.nextRank} isLocked />
+              <Badge rank={rank.nextRank} isLocked isSmall />
               <small>
                 Next: <b>{rank.nextRank.name}</b>
                 <br />

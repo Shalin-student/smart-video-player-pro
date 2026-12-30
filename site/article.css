@@ -1,0 +1,350 @@
+/* A page that answers one question: a sheet of paper on a coloured desk, with the time of every part in its margin. */
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 86px;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: #f5f0e4;
+}
+.g.is-yellow {
+  --tint: var(--yellow);
+}
+.g.is-mint {
+  --tint: var(--mint);
+}
+.g.is-pink {
+  --tint: var(--pink);
+}
+.g.is-lavender {
+  --tint: var(--lavender);
+}
+.g.is-orange {
+  --tint: var(--orange);
+}
+
+/* ---------- The beginning ---------- */
+
+.g-head {
+  padding: clamp(22px, 3vw, 44px) var(--page) clamp(120px, 13vw, 190px);
+  border-bottom: 4px solid var(--ink);
+  background: var(--tint);
+}
+.g-head > div {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.g-head ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 15px;
+}
+.g-head li + li::before {
+  content: '›';
+  margin-right: 10px;
+}
+.w .g-head h1 {
+  max-width: 17ch;
+  margin: clamp(18px, 2.4vw, 32px) 0 18px;
+  font-size: clamp(38px, 5.6vw, 86px);
+}
+.g-head .w-lead {
+  font-weight: 600;
+}
+
+/* ---------- The paper, and the list next to it ---------- */
+
+.g-desk {
+  display: grid;
+  grid-template-columns: 270px minmax(0, 860px);
+  justify-content: center;
+  align-items: start;
+  gap: clamp(20px, 3vw, 46px);
+  padding: 0 var(--page) clamp(56px, 7vw, 104px);
+}
+.g-list {
+  position: sticky;
+  top: 86px;
+  margin-top: 34px;
+  border: 4px solid var(--ink);
+  background: #fff;
+  box-shadow: 6px 6px 0 var(--ink);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.g-list > p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  background: var(--ink);
+  color: var(--yellow);
+}
+.g-list li + li {
+  border-top: 2px solid var(--ink);
+}
+.w .g-list a {
+  display: flex;
+  gap: 10px;
+  padding: 9px 12px 10px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.g-list a:hover {
+  background: var(--tint);
+}
+.g-list a > .w-mono {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.g-paper {
+  position: relative;
+  margin-top: clamp(-120px, -8vw, -70px);
+  padding: clamp(26px, 4vw, 58px) clamp(18px, 4.4vw, 66px) clamp(30px, 4vw, 60px) clamp(84px, 10.4vw, 138px);
+  border: 4px solid var(--ink);
+  background: linear-gradient(90deg, transparent calc(var(--line) - 3px), #ff9d9d calc(var(--line) - 3px) var(--line), transparent var(--line)) #fff;
+  box-shadow: 10px 10px 0 var(--ink);
+  --line: clamp(68px, 8.6vw, 114px);
+}
+.g-paper section + section {
+  margin-top: clamp(38px, 4.4vw, 62px);
+}
+.w .g-time {
+  position: absolute;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: calc(var(--line) - 3px);
+  padding: 5px 8px 6px;
+  border: 3px solid var(--ink);
+  background: var(--yellow);
+  font: 700 13px/1 var(--mono);
+  text-decoration: none;
+  translate: calc(-100% - 8px) 6px;
+}
+.g-time svg {
+  width: 11px;
+  height: 11px;
+}
+.w .g-paper h2 {
+  max-width: 20ch;
+  margin: 0 0 16px;
+  font-size: clamp(28px, 3.3vw, 46px);
+  line-height: 1.02;
+  letter-spacing: -0.028em;
+}
+.w .g-paper h3 {
+  margin: 26px 0 6px;
+  font: 800 clamp(19px, 1.7vw, 24px) / 1.2 var(--head);
+  letter-spacing: -0.012em;
+}
+.w .g-paper h2 + div > h3:first-child {
+  margin-top: 0;
+}
+.w .g-paper :is(p, ul, ol) + :is(p, ul, ol),
+.w .g-paper .g-table + p {
+  margin-top: 14px;
+}
+.w .g-paper :is(ul, ol):not(.g-steps) {
+  padding-left: 1.25em;
+}
+.w .g-paper ul {
+  list-style: square;
+}
+.w .g-paper ol:not(.g-steps) {
+  list-style: decimal;
+}
+.g-paper li + li {
+  margin-top: 8px;
+}
+.g-paper li::marker {
+  font-weight: 800;
+}
+.g-paper img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 28px 0;
+  border: 4px solid var(--ink);
+}
+.g-paper kbd {
+  display: inline-block;
+  min-width: 1.9em;
+  padding: 2px 7px 3px;
+  border: 2px solid var(--ink);
+  border-bottom-width: 4px;
+  background: #fff;
+  font: 700 0.82em/1.25 var(--mono);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* Steps count down the page like the numbers in the list of lectures */
+.g-steps {
+  counter-reset: step;
+}
+.g-steps li {
+  position: relative;
+  display: grid;
+  min-height: 62px;
+  padding: 2px 0 18px 82px;
+  counter-increment: step;
+}
+.g-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 4px solid var(--ink);
+  background: var(--tint);
+  font: 800 30px/1 var(--head);
+}
+.g-steps li:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 26px;
+  top: 56px;
+  bottom: -8px;
+  width: 4px;
+  background: var(--ink);
+}
+.w .g-paper .g-steps h3 {
+  margin: 0 0 4px;
+}
+
+/* ---------- Tables ---------- */
+
+.g-table {
+  overflow-x: auto;
+  margin: 18px 0;
+  border: 4px solid var(--ink);
+}
+.g-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.g-table :is(th, td) {
+  padding: 10px 14px 11px;
+  text-align: left;
+  vertical-align: top;
+}
+.g-table thead th {
+  background: var(--ink);
+  color: #fff;
+  font-size: 14px;
+}
+.g-table tbody tr + tr :is(th, td) {
+  border-top: 2px solid var(--ink);
+}
+.g-table tbody th {
+  font-weight: 800;
+}
+.g-table tbody td + td {
+  border-left: 2px solid var(--ink);
+}
+
+.g-hour {
+  margin: 8px 0 22px !important;
+}
+.g-hour svg {
+  display: block;
+  width: 100%;
+}
+.g-hour figcaption {
+  margin-top: 10px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.w-end h2 a {
+  text-decoration-thickness: 5px;
+  text-underline-offset: 0.12em;
+}
+
+/* ---------- No such page ---------- */
+
+.g-lost {
+  padding: clamp(60px, 9vw, 130px) var(--page);
+  background: var(--tint);
+  border-bottom: 4px solid var(--ink);
+}
+.w .g-lost h1 {
+  max-width: 14ch;
+}
+
+@media (max-width: 1100px) {
+  .g-desk {
+    grid-template-columns: minmax(0, 860px);
+  }
+  .g-list {
+    display: none;
+  }
+  .g-paper {
+    margin-top: clamp(-96px, -9vw, -70px);
+  }
+}
+@media (max-width: 640px) {
+  /* A row becomes a small card, and every cell says what it is */
+  .g-table:has(td + td) :is(thead, tbody, tr, th, td) {
+    display: block;
+  }
+  .g-table:has(td + td) thead {
+    display: none;
+  }
+  .g-table:has(td + td) tbody th {
+    padding-bottom: 0;
+    font: 800 19px/1.2 var(--head);
+  }
+  .g-table:has(td + td) tbody tr + tr :is(th, td) {
+    border-top: 0;
+  }
+  .g-table:has(td + td) tbody tr + tr {
+    border-top: 3px solid var(--ink);
+  }
+  .g-table:has(td + td) td {
+    padding-block: 4px 6px;
+    border-left: 0 !important;
+  }
+  .g-table:has(td + td) td::before {
+    content: attr(data-head) ': ';
+    font-weight: 800;
+  }
+  .g-table td:last-child {
+    padding-bottom: 12px;
+  }
+  .g-desk {
+    padding-inline: 10px;
+  }
+  .g-paper {
+    padding: 24px 16px 34px 30px;
+    box-shadow: 6px 6px 0 var(--ink);
+    --line: 19px;
+  }
+  .w .g-time {
+    position: static;
+    margin: 0 0 10px;
+    translate: none;
+  }
+  .g-steps li {
+    padding-left: 60px;
+  }
+  .g-steps li::before {
+    width: 44px;
+    height: 44px;
+    font-size: 24px;
+  }
+  .g-steps li:not(:last-child)::after {
+    left: 20px;
+    top: 44px;
+  }
+}

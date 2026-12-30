@@ -30,6 +30,10 @@ const TYPES: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.woff2': 'font/woff2',
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.xml': 'application/xml',
+  '.txt': 'text/plain',
   '.webmanifest': 'application/manifest+json',
   '.mp4': 'video/mp4',
 };
@@ -70,7 +74,7 @@ export default async function setup(project: TestProject) {
     const file = path.startsWith('/lectures/')
       ? join(here, path)
       : path.startsWith(BASE)
-        ? join(built, path.slice(BASE.length) || 'index.html')
+        ? join(built, path.slice(BASE.length), path.endsWith('/') ? 'index.html' : '')
         : null;
     try {
       if (!file) throw new Error('outside');
@@ -78,7 +82,9 @@ export default async function setup(project: TestProject) {
       response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'access-control-allow-origin': '*' });
       response.end(body);
     } catch {
-      response.writeHead(404).end();
+      // Like GitHub Pages, which shows the page 404.html
+      const lost = await readFile(join(built, '404.html')).catch(() => '');
+      response.writeHead(404, { 'content-type': 'text/html' }).end(lost);
     }
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));

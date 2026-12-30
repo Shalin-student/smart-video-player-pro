@@ -157,7 +157,7 @@ export const FriendsTab: React.FC<{ state: Playing; update: UpdateLibrary; onNot
             return (
               <li key={friend.id} className={`${isMe ? 'is-me' : ''} is-place-${i + 1}`} data-testid="board-row">
                 <span className="board-place num">{i + 1}</span>
-                <Badge rank={rankAt(friend.rating)} />
+                <Badge rank={rankAt(friend.rating)} isSmall />
                 <div>
                   <b className="is-cut">{isMe ? `${friend.name} (you)` : friend.name}</b>
                   <small>

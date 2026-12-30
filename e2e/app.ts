@@ -25,7 +25,10 @@ export interface App {
 }
 
 interface AppOptions extends Pick<BrowserContextOptions, 'viewport' | 'hasTouch' | 'isMobile' | 'deviceScaleFactor' | 'colorScheme'> {
+  /** Lectures of the folder that the app is given. They may be in folders themselves: `Ch 1/01 Ratio.mp4`. */
   files?: string[];
+  /** Somebody who has never opened the app sees the front page first. */
+  isNew?: boolean;
   /** What the app has stored already. */
   library?: PlayerAppState;
   /** Runs in the page before the app. */
@@ -41,6 +44,7 @@ interface AppOptions extends Pick<BrowserContextOptions, 'viewport' | 'hasTouch'
 export async function openApp({
   files = FILES,
   library,
+  isNew = false,
   before,
   youTube,
   viewport = { width: 1440, height: 900 },
@@ -73,6 +77,7 @@ export async function openApp({
       lecture: () => videos.filter((el) => el.isConnected && el.getRootNode() !== document).pop() ?? null,
     });
   });
+  if (!isNew) await page.addInitScript(() => localStorage.setItem('svpp-opened', '1'));
   if (before) await page.addInitScript(before);
   if (library) {
     await page.addInitScript((state) => {
@@ -84,8 +89,12 @@ export async function openApp({
   await page.bringToFront();
   await page.evaluate(
     async ({ names, from }) => {
-      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths', { create: true });
-      for (const name of names) {
+      const course = await (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths', { create: true });
+      for (const path of names) {
+        const folders = path.split('/');
+        const name = folders.pop()!;
+        let folder = course;
+        for (const inner of folders) folder = await folder.getDirectoryHandle(inner, { create: true });
         const data = await (await fetch(from + encodeURIComponent(name))).blob();
         const out = await (await folder.getFileHandle(name, { create: true })).createWritable();
         await out.write(data);

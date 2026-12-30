@@ -1,6 +1,5 @@
 import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import type { TabNoticeKind } from '../components/TabNotice';
-import { fingerprint, toBackupData } from '../lib/backup';
 import {
   deleteAllSafetyCopies,
   evaluateVerificationDecision,
@@ -92,6 +91,12 @@ function firstState(): PlayerAppState {
     activePlaylistId: playlist.id,
     activeVideoId: (known && videoId) || playlist.lastVideoId || playlist.videos[0]?.id || loaded.activeVideoId,
   };
+}
+
+/** Only a restore needs it, so it is loaded then. */
+async function fingerprintOf(state: PlayerAppState): Promise<string> {
+  const { fingerprint, toBackupData } = await import('../lib/backup');
+  return fingerprint(toBackupData(state));
 }
 
 const countLectures = (state: PlayerAppState) => state.playlists.reduce((sum, p) => sum + p.videos.length, 0);
@@ -191,7 +196,7 @@ export function useLibrary({ notify, pausePlayer, collectProgress }: LibraryOpti
       // After a restore: check that what was written is what was meant
       if (loaded.status === 'ok' && decision.needsVerification && loaded.meta?.journal) {
         const { journal, epoch } = loaded.meta;
-        const actual = await fingerprint(toBackupData(sanitizeAppState(loaded.state, true)));
+        const actual = await fingerprintOf(sanitizeAppState(loaded.state, true));
         if (!active) return;
         const safetyCopy = journal.safetyKey ? await loadSafetyCopyByKey(journal.safetyKey) : null;
         if (!active) return;
@@ -410,7 +415,7 @@ export function useLibrary({ notify, pausePlayer, collectProgress }: LibraryOpti
 
       let expectedFingerprint: string;
       try {
-        expectedFingerprint = await fingerprint(toBackupData(candidate));
+        expectedFingerprint = await fingerprintOf(candidate);
       } catch {
         return unchanged('failed');
       }

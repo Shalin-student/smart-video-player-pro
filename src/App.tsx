@@ -4,15 +4,15 @@ import { exportLectureNotes } from './app/exportNotes';
 import { addReplay, applyProgress, deletePlaylist, neighbour, openLecture, patchPlaylist, patchVideo, toggleComplete } from './app/lectures';
 import { QuickMenu, THEMES } from './app/QuickMenu';
 import { hashFor, readRoute } from './app/routes';
-import { Cheers } from './app/Cheers';
+import type { Cheers as CheersCard } from './app/Cheers';
 import { StudyTimer, useTimer } from './app/StudyTimer';
 import { Confetti, ToastStack, ToastStore, Tone } from './app/toasts';
 import { useLibrary } from './app/useLibrary';
 import { useLocalFiles } from './app/useLocalFiles';
 import { useUndoRemove } from './app/useUndoRemove';
+import maker from './assets/maker/shalin-small.webp';
 import type { CardDraft } from './components/Flashcards';
 import { HomeView } from './components/HomeView';
-import { PlaylistSidebar } from './components/PlaylistSidebar';
 import { TabNotice } from './components/TabNotice';
 import { UndoBar } from './components/UndoBar';
 import { marked, monkEnded, noted, openDay, readNews, reviewed, studied, withoutHistory } from './game/engine';
@@ -32,7 +32,16 @@ import { AppView, Flashcard, LoopMode, PlayerSettings, ThemeMode } from './types
 import { generateId, toLocalDateKey } from './utils/format';
 
 // Every screen is its own small file: the app starts fast and loads the rest when it is needed
-const VideoStage = lazy(() => import('./player/VideoStage').then((m) => ({ default: m.VideoStage })));
+const loadPlaylistSidebar = () => import('./components/PlaylistSidebar');
+const PlaylistSidebar = lazy(() => loadPlaylistSidebar().then((m) => ({ default: m.PlaylistSidebar })));
+const VideoStage = lazy(() => Promise.all([import('./player/VideoStage'), loadPlaylistSidebar()]).then(([m]) => ({ default: m.VideoStage })));
+// Without it, only a nice message is missing
+const Cheers = lazy(() =>
+  import('./app/Cheers').then(
+    (m) => ({ default: m.Cheers }),
+    () => ({ default: (() => null) as typeof CheersCard })
+  )
+);
 const ProgressView = lazy(() => import('./components/progress/ProgressView').then((m) => ({ default: m.ProgressView })));
 const BackupRestorePanel = lazy(() => import('./components/BackupRestorePanel').then((m) => ({ default: m.BackupRestorePanel })));
 const RankView = lazy(() => import('./components/rank/RankView').then((m) => ({ default: m.RankView })));
@@ -450,6 +459,12 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
+    try {
+      // index.html reads it before the app is loaded, so that a dark look does not begin with a bright flash
+      localStorage.setItem('svpp-theme', settings.theme);
+    } catch {
+      // only the flash stays
+    }
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES.find((t) => t.id === settings.theme)?.bar ?? '#4452ff');
   }, [settings.theme]);
   const pickTheme = (theme: ThemeMode) => updateSettings((s) => ({ ...s, theme }));
@@ -553,37 +568,39 @@ export function App() {
           role={playerView ? 'main' : undefined}
         >
           {playerView && (
-            <PlaylistSidebar
-              playlists={state.playlists}
-              activePlaylist={playlist}
-              activeVideoId={video?.id ?? ''}
-              collapsed={theater || !sidebarOpen}
-              mediaCheckDone={mediaCheckDone}
-              onGoHome={goHome}
-              onToggleCollapse={() => {
-                setSidebarOpen(theater || !sidebarOpen);
-                setTheater(false);
-              }}
-              onSelectPlaylist={(id) => {
-                const next = state.playlists.find((p) => p.id === id);
-                const videoId = next?.lastVideoId || next?.videos[0]?.id;
-                if (next && videoId) open(next.id, videoId);
-              }}
-              onSelectVideo={(videoId) => open(playlist.id, videoId, { play: true })}
-              onReorderVideo={(from, to) =>
-                update((s) =>
-                  patchPlaylist(s, playlist.id, (pl) => {
-                    const at = (id: string) => pl.videos.findIndex((v) => v.id === id);
-                    return at(from) < 0 || at(to) < 0 ? pl : { ...pl, videos: reorderArray(pl.videos, at(from), at(to)) };
-                  })
-                )
-              }
-              onToggleComplete={complete}
-              onDeleteVideo={removal.remove}
-              onOpenImportModal={actions.openImport}
-              onBulkLoadSubtitleFolder={actions.importCaptionFolder}
-              onDropFiles={actions.dropFiles}
-            />
+            <Suspense fallback={null}>
+              <PlaylistSidebar
+                playlists={state.playlists}
+                activePlaylist={playlist}
+                activeVideoId={video?.id ?? ''}
+                collapsed={theater || !sidebarOpen}
+                mediaCheckDone={mediaCheckDone}
+                onGoHome={goHome}
+                onToggleCollapse={() => {
+                  setSidebarOpen(theater || !sidebarOpen);
+                  setTheater(false);
+                }}
+                onSelectPlaylist={(id) => {
+                  const next = state.playlists.find((p) => p.id === id);
+                  const videoId = next?.lastVideoId || next?.videos[0]?.id;
+                  if (next && videoId) open(next.id, videoId);
+                }}
+                onSelectVideo={(videoId) => open(playlist.id, videoId, { play: true })}
+                onReorderVideo={(from, to) =>
+                  update((s) =>
+                    patchPlaylist(s, playlist.id, (pl) => {
+                      const at = (id: string) => pl.videos.findIndex((v) => v.id === id);
+                      return at(from) < 0 || at(to) < 0 ? pl : { ...pl, videos: reorderArray(pl.videos, at(from), at(to)) };
+                    })
+                  )
+                }
+                onToggleComplete={complete}
+                onDeleteVideo={removal.remove}
+                onOpenImportModal={actions.openImport}
+                onBulkLoadSubtitleFolder={actions.importCaptionFolder}
+                onDropFiles={actions.dropFiles}
+              />
+            </Suspense>
           )}
           <Suspense fallback={<div className="player" />}>
             <VideoStage
@@ -757,7 +774,8 @@ export function App() {
 
       {view !== 'player' && (
         <footer className="credit" aria-label="Copyright">
-          © {new Date().getFullYear()} · made with ❤️ and ☕ by Shalin
+          <span>© {new Date().getFullYear()} · made with ❤️ and ☕ by Shalin</span>
+          <img src={maker} width="112" height="112" alt="Shalin Chaudhary" loading="lazy" decoding="async" />
         </footer>
       )}
 
@@ -885,20 +903,24 @@ export function App() {
 
       <Confetti burst={burst} />
       {/* Never over a lecture: only when one is over, or on the other pages */}
-      <Cheers
-        news={state.game?.news ?? []}
-        rating={state.game?.rating ?? 0}
-        isQuiet={playing || windowOpen || !isHydrated || (playerView && !resting)}
-        onRead={(until) => update((s) => readNews(s, until))}
-        onOpenRank={
-          view === 'rank'
-            ? undefined
-            : (isNewRank) => {
-                atMyPlace.current = isNewRank;
-                go('rank');
-              }
-        }
-      />
+      {state.game && state.game.news.length > 0 && (
+        <Suspense fallback={null}>
+          <Cheers
+            news={state.game.news}
+            rating={state.game.rating}
+            isQuiet={playing || windowOpen || !isHydrated || (playerView && !resting)}
+            onRead={(until) => update((s) => readNews(s, until))}
+            onOpenRank={
+              view === 'rank'
+                ? undefined
+                : (isNewRank) => {
+                    atMyPlace.current = isNewRank;
+                    go('rank');
+                  }
+            }
+          />
+        </Suspense>
+      )}
       <ToastStack store={toasts}>
         {removal.item && <UndoBar item={removal.item} more={removal.more} onUndo={() => removal.undo(removal.item!)} onTimeOver={removal.timeOver} />}
       </ToastStack>

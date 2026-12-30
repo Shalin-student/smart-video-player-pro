@@ -4,11 +4,11 @@ import { Rank, STEPS } from '../../game/ranks';
 import '../../styles/badge.css';
 
 /** The badge of a rank. Without `isNamed` it is only decoration, because its name stands next to it. */
-export const Badge: React.FC<{ rank: Rank; className?: string; isNamed?: boolean; isLocked?: boolean }> = memo(
-  ({ rank, className = '', isNamed, isLocked }) => (
+export const Badge: React.FC<{ rank: Rank; className?: string; isNamed?: boolean; isLocked?: boolean; isSmall?: boolean }> = memo(
+  ({ rank, className = '', isNamed, isLocked, isSmall }) => (
     <img
       className={`badge ${isLocked ? 'is-locked' : ''} ${className}`}
-      src={badgeOf(rank.id)}
+      src={badgeOf(rank.id, isSmall)}
       alt={isNamed ? `${rank.name}: ${rank.about}` : ''}
       width={400}
       height={400}

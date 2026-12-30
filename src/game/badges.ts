@@ -1,7 +1,10 @@
 /** The badge pictures of the ranks. A picture is loaded when it is shown for the first time. */
 const FILES = import.meta.glob<string>('../assets/ranks/*.webp', { eager: true, query: '?url', import: 'default' });
+/** The same pictures for small places, with a fifth of the bytes. */
+const SMALL = import.meta.glob<string>('../assets/ranks/small/*.webp', { eager: true, query: '?url', import: 'default' });
 
-export const badgeOf = (id: string): string => FILES[`../assets/ranks/${id}.webp`] ?? '';
+export const badgeOf = (id: string, isSmall = false): string =>
+  (isSmall ? SMALL[`../assets/ranks/small/${id}.webp`] : FILES[`../assets/ranks/${id}.webp`]) ?? '';
 
 const pictures = new Map<string, Promise<HTMLImageElement | null>>();
 

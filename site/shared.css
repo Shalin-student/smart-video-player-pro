@@ -1,0 +1,420 @@
+/* What the front page and the other public pages have in common. It is written into the pages, so there is nothing to wait for. */
+
+@font-face {
+  font-family: 'Bricolage';
+  src: url('/src/styles/fonts/bricolage-800.woff2') format('woff2');
+  font-weight: 600 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Jakarta';
+  src: url('/src/styles/fonts/jakarta.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'JetBrains';
+  src: url('/src/styles/fonts/jetbrains.woff2') format('woff2');
+  font-weight: 400 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Bricolage early';
+  src: local('Roboto Bold'), local('Roboto-Bold'), local('Roboto');
+  font-weight: 600 900;
+  size-adjust: 109.4%;
+  ascent-override: 85%;
+  descent-override: 24.7%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Bricolage early';
+  src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold');
+  font-weight: 600 900;
+  size-adjust: 102.6%;
+  ascent-override: 90.6%;
+  descent-override: 26.3%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Jakarta early';
+  src: local('Roboto'), local('Roboto-Regular');
+  font-weight: 400 800;
+  size-adjust: 107.1%;
+  ascent-override: 96.9%;
+  descent-override: 20.7%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: 'Jakarta early';
+  src: local('Arial'), local('ArialMT'), local('Liberation Sans');
+  font-weight: 400 800;
+  size-adjust: 106.9%;
+  ascent-override: 97.1%;
+  descent-override: 20.8%;
+  line-gap-override: 0%;
+}
+
+.w {
+  --ink: #0a0a0a;
+  --blue: #4452ff;
+  --yellow: #ffe033;
+  --mint: #6ee7b7;
+  --pink: #ffa8c5;
+  --lavender: #c4b5fd;
+  --orange: #ffb366;
+  --cream: #f5f0e4;
+  --page: clamp(18px, 4.6vw, 76px);
+  --head: 'Bricolage', 'Bricolage early', 'Nirmala UI', 'Noto Sans Devanagari', system-ui, sans-serif;
+  --mono: 'JetBrains', ui-monospace, Consolas, monospace;
+  color: var(--ink);
+  font:
+    500 clamp(17px, 1.25vw, 20px) / 1.6 'Jakarta',
+    'Jakarta early',
+    'Nirmala UI',
+    'Noto Sans Devanagari',
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: break-word;
+}
+.w *,
+.w *::before,
+.w *::after {
+  box-sizing: border-box;
+}
+.w :is(h1, h2, h3, p, ul, ol, dl, dd, figure) {
+  margin: 0;
+  padding: 0;
+}
+.w :is(ul, ol) {
+  list-style: none;
+}
+.w a:not(.w-btn) {
+  color: inherit;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.w main a:not(.w-btn) {
+  font-weight: 700;
+}
+.w :focus-visible {
+  outline: 4px solid var(--blue);
+  outline-offset: 3px;
+}
+.w mark {
+  padding: 0 0.12em;
+  background: var(--yellow);
+  color: var(--ink);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.w img,
+.w svg {
+  max-width: 100%;
+}
+.w-mono {
+  font-family: var(--mono);
+  font-weight: 700;
+}
+.w-skip {
+  position: absolute;
+  z-index: 9;
+  left: 12px;
+  top: -80px;
+  padding: 10px 16px;
+  background: var(--yellow);
+}
+.w-skip:focus {
+  top: 12px;
+}
+
+.w h1 {
+  margin: 14px 0 22px;
+  font: 800 clamp(45px, 6.5vw, 104px) / 0.93 var(--head);
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.w h1 mark {
+  display: inline-block;
+  margin-top: 0.07em;
+  padding: 0.02em 0.1em 0.13em;
+  line-height: 0.8;
+  rotate: -1.6deg;
+}
+.w-lead {
+  max-width: 54ch !important;
+  font-size: clamp(17px, 1.45vw, 21px);
+}
+.w-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 28px 0 18px;
+}
+.w h2 {
+  max-width: 15ch;
+  margin: 16px 0 clamp(18px, 2vw, 30px);
+  font: 800 clamp(42px, 6.6vw, 104px) / 0.94 var(--head);
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.w .w-time {
+  display: inline-flex;
+  align-items: stretch;
+  border: 3px solid var(--ink);
+  background: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+}
+.w-time {
+  padding-right: 12px !important;
+  gap: 12px;
+  align-items: center !important;
+}
+.w-time span {
+  padding: 8px 10px;
+  background: var(--ink);
+  color: var(--yellow);
+  font: 700 14px/1 var(--mono);
+}
+
+/* ---------- Buttons ---------- */
+
+.w-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 20px;
+  border: 4px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    translate 0.12s,
+    box-shadow 0.12s;
+}
+.w-btn[hidden] {
+  display: none;
+}
+.w-btn.is-yellow {
+  background: var(--yellow);
+}
+.w-btn.is-big {
+  min-height: 62px;
+  padding: 0 26px;
+  font-size: clamp(17px, 1.4vw, 20px);
+}
+.w-btn:hover {
+  translate: -2px -2px;
+  box-shadow: 7px 7px 0 var(--ink);
+}
+.w-btn:active {
+  translate: 5px 5px;
+  box-shadow: 0 0 0 var(--ink);
+}
+.w-btn.is-opening {
+  pointer-events: none;
+  background: repeating-linear-gradient(-45deg, var(--yellow) 0 14px, #fff 14px 28px);
+  background-size: 40px 40px;
+  animation: w-opening 0.6s linear infinite;
+}
+@keyframes w-opening {
+  to {
+    background-position: 40px 0;
+  }
+}
+
+/* ---------- At the top ---------- */
+
+.w-top {
+  position: sticky;
+  z-index: 5;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 2.4vw, 34px);
+  padding: 9px var(--page);
+  border-bottom: 4px solid var(--ink);
+  background: #fff;
+}
+.w-logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-right: auto;
+  font: 800 19px/1 var(--head);
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+.w-logo b {
+  padding: 1px 6px 2px;
+  background: var(--ink);
+  color: var(--yellow);
+}
+.w-top nav {
+  display: flex;
+  gap: clamp(12px, 1.8vw, 28px);
+  font-size: 15px;
+  font-weight: 700;
+}
+.w-top nav a {
+  padding: 6px 0;
+  text-decoration: none;
+}
+.w-top nav a:hover {
+  text-decoration: underline;
+}
+.w-top .w-btn {
+  min-height: 42px;
+  padding: 0 16px;
+  font-size: 15px;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+/* ---------- Questions ---------- */
+
+.w-faq {
+  display: grid;
+  gap: 14px;
+  max-width: 900px;
+}
+.w-faq details {
+  border: 4px solid var(--ink);
+  background: #fff;
+}
+.w-faq details[open] {
+  box-shadow: 7px 7px 0 var(--ink);
+}
+.w-faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px 18px;
+  cursor: pointer;
+  list-style: none;
+}
+.w-faq summary::-webkit-details-marker {
+  display: none;
+}
+.w-faq summary::after {
+  content: '+';
+  font: 800 30px/0.8 var(--head);
+}
+.w-faq details[open] summary::after {
+  content: '−';
+}
+.w-faq h3 {
+  font: 800 clamp(18px, 1.7vw, 23px) / 1.25 var(--head);
+  letter-spacing: -0.01em;
+}
+.w-faq p {
+  padding: 0 18px 18px;
+}
+
+/* ---------- The end ---------- */
+
+.w-end {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: clamp(64px, 9vw, 140px) var(--page);
+  background: var(--ink);
+  color: #fff;
+  text-align: center;
+}
+.w-end p {
+  font: 700 16px/1 var(--mono);
+  color: var(--yellow);
+}
+.w-end h2 {
+  margin: 6px 0 26px;
+}
+.w-end .w-btn {
+  border-color: var(--yellow);
+  box-shadow: 0 0 0 6px #333;
+}
+.w-end :focus-visible {
+  outline-color: #fff;
+}
+.w-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 30px;
+  padding: 24px var(--page) 30px;
+  background: #fff;
+  font-size: 15px;
+}
+.w-foot nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 22px;
+  font-weight: 700;
+}
+.w-foot nav a {
+  padding: 5px 0;
+}
+/* Who made this */
+.w .w-by {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  text-decoration: none;
+}
+.w-by img {
+  width: 62px;
+  height: 62px;
+  border: 4px solid var(--ink);
+  border-radius: 50%;
+  background: var(--yellow);
+  box-shadow: 3px 3px 0 var(--ink);
+  transition: rotate 0.25s cubic-bezier(0.3, 2, 0.5, 1);
+}
+.w-by:hover img {
+  rotate: -9deg;
+}
+.w-by b {
+  display: block;
+  font: 800 21px/1.15 var(--head);
+  letter-spacing: -0.015em;
+}
+.w-by small {
+  font-size: 14px;
+}
+
+@media (max-width: 1000px) {
+  .w-top nav {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .w-logo {
+    font-size: 16px;
+    white-space: nowrap;
+  }
+  .w-logo img {
+    width: 28px;
+    height: 28px;
+  }
+  .w-top .w-btn {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 430px) {
+  .w-logo b {
+    display: none;
+  }
+}

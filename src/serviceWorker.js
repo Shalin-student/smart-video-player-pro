@@ -43,7 +43,11 @@ self.addEventListener('fetch', (event) => {
   // Videos are never saved here
   if (request.method !== 'GET' || url.origin !== self.location.origin || request.headers.has('range')) return;
   if (request.destination === 'video' || request.destination === 'audio') return;
-  if (request.mode === 'navigate') event.respondWith(openPage(request));
+  if (request.mode === 'navigate') {
+    const isApp = url.pathname.replace(/index\.html$/, '') === new URL(self.registration.scope).pathname;
+    // The other public pages need internet. Without it, there is always the app
+    event.respondWith(isApp ? openPage(request) : fetch(request).catch(() => Response.redirect(self.registration.scope)));
+  }
   // In all versions: a page can already be the new one while the old worker is still at work
   else event.respondWith(caches.match(request, { ignoreVary: true }).then((saved) => saved ?? fetch(request)));
 });

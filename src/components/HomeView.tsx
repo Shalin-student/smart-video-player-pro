@@ -21,13 +21,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { openDay } from '../game/engine';
 import { skillOf } from '../game/skills';
 import type { GameState } from '../game/types';
-import { calculateStreaks } from '../lib/storage';
+import { calculateStreaks, createDefaultState } from '../lib/storage';
 import '../styles/home.css';
 import { AppView, Bookmark, DailyWatchStats, HubCustomization, Playlist, StudioProfile, VideoItem } from '../types/player';
 import { formatDurationHuman, formatTime, getVideoDisplayMeta } from '../utils/format';
 import { DigitalClock } from './DigitalClock';
+import { MakerSlot } from './maker/MakerSlot';
 import { RankStrip } from './rank/RankStrip';
 import { Select } from './Select';
 
@@ -74,6 +76,9 @@ const started = (v: VideoItem) => v.lastPosition > 1 || v.watchTime > 0 || v.com
 const doneShare = (p: Playlist) => (p.videos.length > 0 ? p.videos.filter((v) => v.completed).length / p.videos.length : 0);
 /** Older versions wrote such texts by themselves. They say nothing to the student. */
 const isAutoText = (text: string) => /persistent local folder|direct external video|youtube study playlist|copyright-free/i.test(text);
+
+/** A new library gets its game a moment after the first picture. This one has the same size, so nothing moves then. */
+const firstGame = () => openDay(createDefaultState(), new Date()).game;
 
 /** The lecture that the student watched last, or null for a new library. */
 function findContinue(playlists: Playlist[], playlistId: string, videoId: string): { playlist: Playlist; video: VideoItem } | null {
@@ -203,7 +208,7 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
           </button>
         </div>
 
-        {game && <RankStrip game={game} dailyStats={dailyStats} onOpen={() => p.onNavigate('rank')} />}
+        <RankStrip game={game ?? firstGame()} dailyStats={dailyStats} onOpen={() => p.onNavigate('rank')} isWaiting={!game} />
 
         {hub.showContinueBanner && next && (
           <div className="continue card">
@@ -306,6 +311,7 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
             </button>
           </p>
         )}
+        <MakerSlot />
       </section>
     </div>
   );

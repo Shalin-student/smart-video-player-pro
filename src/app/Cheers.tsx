@@ -129,7 +129,8 @@ const Card: React.FC<CardProps> = ({ news, rating, isQuiet, isHidden, onClose, o
   const [head, ...rest] = sorted;
   const rank = rankAt(rating);
   const isNewRank = head.kind === 'rank' || head.kind === 'step';
-  const isNewEra = RANKS.find(({ era }) => era === rank.era)?.id === rank.id;
+  // Not with every star of a rank that has stars
+  const isNewEra = RANKS.find(({ era }) => era === rank.era)?.id === rank.id && rank.star <= 1;
   const gained = news.reduce((sum, item) => sum + (item.rating ?? 0), 0);
   const xp = news.reduce((sum, item) => sum + (item.xp ?? 0), 0);
   const ratingNow = useNumber(Math.abs(gained));
@@ -149,7 +150,7 @@ const Card: React.FC<CardProps> = ({ news, rating, isQuiet, isHidden, onClose, o
             <Badge rank={rank} />
           </span>
         ) : (
-          <span className={`cheers-icon is-${head.kind}`}>{WITH_BADGE.has(head.kind) ? <Badge rank={rank} /> : ICONS[head.kind]}</span>
+          <span className={`cheers-icon is-${head.kind}`}>{WITH_BADGE.has(head.kind) ? <Badge rank={rank} isSmall /> : ICONS[head.kind]}</span>
         )}
         <div>
           {HEADLINES[head.kind] && <small>{HEADLINES[head.kind]}</small>}

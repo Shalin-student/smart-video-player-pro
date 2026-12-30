@@ -68,6 +68,40 @@
   flex-direction: column;
   gap: 9px;
 }
+/* A folder of the course. It stays at the top while its lectures go by */
+.lectures-chapter {
+  position: sticky;
+  z-index: 3;
+  top: -12px;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  margin: 0 -14px;
+  padding: 7px 14px 8px;
+  background: var(--ink);
+  color: var(--card);
+  font-size: 13px;
+}
+:is([data-theme='obsidian'], [data-theme='oled']) .lectures-chapter {
+  background: #232738;
+  color: var(--ink);
+}
+.lectures-chapter:first-child {
+  margin-top: -12px;
+}
+.lectures-chapter:not(:first-child) {
+  margin-top: 5px;
+}
+.lectures-chapter b {
+  flex: 1;
+  font-family: var(--font-head);
+  font-weight: 800;
+}
+.lectures-chapter .num {
+  font-size: 12px;
+  font-weight: 700;
+}
 .lectures-empty {
   padding: 24px;
   text-align: center;

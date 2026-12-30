@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { addReplay, applyProgress, deletePlaylist, neighbour, openLecture, patchVideo, setOpenFile, toggleComplete } from '../app/lectures';
+import {
+  addReplay,
+  applyProgress,
+  chaptersOf,
+  deletePlaylist,
+  neighbour,
+  openLecture,
+  patchVideo,
+  setOpenFile,
+  toggleComplete,
+} from '../app/lectures';
 import { hashFor, readRoute } from '../app/routes';
 import { StudyTimer } from '../app/StudyTimer';
 import { onlyPlaybackChanged } from '../lib/liveProgress';
@@ -204,6 +214,28 @@ describe('StudyTimer', () => {
     expect(timer.get()).toMatchObject({ breakMinutes: null, remainingSec: 90 * 60 });
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('chapters of a course', () => {
+  it('are its folders, with what is finished in each', () => {
+    const videos = [
+      lecture('welcome', { folder: 'SSC Maths' }),
+      lecture('a1', { folder: 'Ch 1', completed: true }),
+      lecture('a2', { folder: 'Ch 1' }),
+      lecture('b1', { folder: 'Ch 2/Practice', completed: true }),
+    ];
+    expect([...chaptersOf(videos)]).toEqual([
+      ['welcome', { name: 'SSC Maths', done: 0, all: 1 }],
+      ['a1', { name: 'Ch 1', done: 1, all: 2 }],
+      ['b1', { name: 'Ch 2 › Practice', done: 1, all: 1 }],
+    ]);
+  });
+
+  it('are not shown for one folder, or when the lectures are mixed', () => {
+    expect(chaptersOf([lecture('a'), lecture('b')]).size).toBe(0);
+    expect(chaptersOf([lecture('a', { folder: 'x' }), lecture('b', { folder: 'y' }), lecture('c', { folder: 'x' })]).size).toBe(0);
+    expect(chaptersOf([]).size).toBe(0);
   });
 });
 

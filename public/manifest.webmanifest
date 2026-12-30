@@ -34,5 +34,42 @@
       "type": "image/svg+xml",
       "purpose": "any"
     }
+  ],
+  "screenshots": [
+    {
+      "src": "./pictures/player.webp",
+      "sizes": "1440x810",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "The player with the list of lectures"
+    },
+    {
+      "src": "./pictures/studio.webp",
+      "sizes": "1440x810",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Write on the paused video"
+    },
+    {
+      "src": "./pictures/universe.webp",
+      "sizes": "1440x810",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "Your library as a sky"
+    },
+    {
+      "src": "./pictures/way.webp",
+      "sizes": "1440x810",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "The road of 21 ranks"
+    },
+    {
+      "src": "./pictures/notebook.webp",
+      "sizes": "1440x810",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "The notebook with the small video"
+    }
   ]
 }

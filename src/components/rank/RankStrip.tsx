@@ -7,12 +7,16 @@ import '../../styles/rank-strip.css';
 import type { DailyWatchStats } from '../../types/player';
 import { Badge, Steps } from './Badge';
 
+interface RankStripProps {
+  game: GameState;
+  dailyStats: Record<string, DailyWatchStats>;
+  onOpen: () => void;
+  /** Only keeps the place free, until the library is loaded. */
+  isWaiting?: boolean;
+}
+
 /** Rank, quests and boss in one line, for the other pages. It opens the whole page. */
-export const RankStrip: React.FC<{ game: GameState; dailyStats: Record<string, DailyWatchStats>; onOpen: () => void }> = ({
-  game,
-  dailyStats,
-  onOpen,
-}) => {
+export const RankStrip: React.FC<RankStripProps> = ({ game, dailyStats, onOpen, isWaiting }) => {
   const rank = rankAt(game.rating);
   const { quests, boss } = game;
   const done = quests.list.filter((quest) => quest.done).length;
@@ -22,11 +26,11 @@ export const RankStrip: React.FC<{ game: GameState; dailyStats: Record<string, D
       type="button"
       className="rank-strip card"
       onClick={onOpen}
-      data-testid="rank-strip"
-      style={{ '--rank': rank.color } as React.CSSProperties}
+      data-testid={isWaiting ? undefined : 'rank-strip'}
+      style={{ '--rank': rank.color, visibility: isWaiting ? 'hidden' : undefined } as React.CSSProperties}
     >
       <span className="rank-strip-art">
-        <Badge rank={rank} />
+        <Badge rank={rank} isSmall />
       </span>
       <span className="rank-strip-way">
         <span>

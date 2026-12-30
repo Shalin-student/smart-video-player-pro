@@ -37,6 +37,11 @@
 .guide-topic.is-browser .card-title {
   color: var(--on-tint);
 }
+.guide-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
 .guide-keys {
   columns: 360px;
   column-gap: 34px;

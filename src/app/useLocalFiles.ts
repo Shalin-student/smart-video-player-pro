@@ -17,6 +17,7 @@ import { FoundFile, planFolderRelink, planPickedRelink, RelinkPair } from '../li
 import { parseAndMatchSubtitleEntries, pickSubtitleFolderEntries, SubtitleFileEntry } from '../lib/subtitleMatcher';
 import { PlayerAppState, Playlist, SubtitleTrack, VideoItem } from '../types/player';
 import {
+  comparePaths,
   formatBytes,
   generateId,
   isSubtitleFile,
@@ -372,7 +373,10 @@ export function useLocalFiles({ latest, update, isHydrated, isLocked, openVideo,
     async (picked: FileList | File[], target: string, name?: string, handles?: Map<File, FileSystemFileHandle>) => {
       const files = Array.from(picked);
       const captionFiles = files.filter(isSubtitleFile);
-      const videoFiles = sortLocalFilesSmart(files.filter(isVideoFile));
+      const chosen = files.filter(isVideoFile);
+      const videoFiles = chosen.some((file) => file.webkitRelativePath)
+        ? chosen.sort((a, b) => comparePaths(a.webkitRelativePath || a.name, b.webkitRelativePath || b.name))
+        : sortLocalFilesSmart(chosen);
       if (videoFiles.length === 0) {
         if (captionFiles.length > 0) await importCaptions(captionFiles, target === 'new' ? undefined : target);
         return;

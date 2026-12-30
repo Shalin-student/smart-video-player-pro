@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Captions, CheckCircle2, Circle, GripVertical, Home, PanelLeftClose, PanelLeftOpen, Play, Plus, Trash2, Youtube } from 'lucide-react';
 import '../styles/sidebar.css';
+import { chaptersOf } from '../app/lectures';
 import { Playlist, VideoItem } from '../types/player';
 import { formatTime, getVideoDisplayMeta } from '../utils/format';
 import { Select } from './Select';
@@ -105,6 +106,7 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
   const active = videos.find((v) => v.id === activeVideoId);
   const done = useMemo(() => videos.filter((v) => v.completed).length, [videos]);
   const percent = videos.length > 0 ? Math.round((done / videos.length) * 100) : 0;
+  const chapters = useMemo(() => chaptersOf(videos), [videos]);
 
   // The rows get the same functions all the time, so they are not drawn again for nothing
   const latest = useRef({ videos, onSelectVideo, onReorderVideo, onDeleteVideo });
@@ -236,21 +238,33 @@ export const PlaylistSidebar: React.FC<PlaylistSidebarProps> = ({
       </div>
 
       <ol ref={list} className="lectures-list">
-        {videos.map((video, i) => (
-          <LectureRow
-            key={video.id}
-            video={video}
-            index={i}
-            active={video.id === activeVideoId}
-            missing={mediaCheckDone && video.sourceType === 'local' && Boolean(video.isEphemeral)}
-            removable={videos.length > 1}
-            moving={move?.from === video.id ? 'is-moving' : move?.to === video.id ? 'is-target' : ''}
-            onOpen={open}
-            onRemove={remove}
-            onGrab={grab}
-            onMove={moveBy}
-          />
-        ))}
+        {videos.map((video, i) => {
+          const chapter = chapters.get(video.id);
+          return (
+            <React.Fragment key={video.id}>
+              {chapter && (
+                <li className="lectures-chapter" title={chapter.name}>
+                  <b className="is-cut">{chapter.name}</b>
+                  <span className="num" aria-label={`${chapter.done} of ${chapter.all} finished`}>
+                    {chapter.done}/{chapter.all}
+                  </span>
+                </li>
+              )}
+              <LectureRow
+                video={video}
+                index={i}
+                active={video.id === activeVideoId}
+                missing={mediaCheckDone && video.sourceType === 'local' && Boolean(video.isEphemeral)}
+                removable={videos.length > 1}
+                moving={move?.from === video.id ? 'is-moving' : move?.to === video.id ? 'is-target' : ''}
+                onOpen={open}
+                onRemove={remove}
+                onGrab={grab}
+                onMove={moveBy}
+              />
+            </React.Fragment>
+          );
+        })}
         {videos.length === 0 && <li className="lectures-empty">No lectures in this playlist yet.</li>}
       </ol>
 

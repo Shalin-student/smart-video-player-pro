@@ -1,5 +1,18 @@
-import React from 'react';
-import { BookOpen, Database, FolderOpen, Gauge, GraduationCap, Keyboard, MonitorSmartphone, Orbit, Pencil, Smartphone, Trophy } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  BookOpen,
+  Database,
+  FolderOpen,
+  Gauge,
+  GraduationCap,
+  Heart,
+  Keyboard,
+  MonitorSmartphone,
+  Orbit,
+  Pencil,
+  Smartphone,
+  Trophy,
+} from 'lucide-react';
 import { SHORTCUTS } from '../player/shortcutList';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
 import '../styles/guide.css';
@@ -117,11 +130,43 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
     icon: <Database size={20} />,
     points: [
       'Progress, notes, flashcards and plans are stored only in this browser. There is no account and no server.',
-      'Deleting the website data of your browser deletes them too. So make a backup from time to time: Menu, then Backup.',
+      'Deleting the website data of your browser deletes them too. So save a backup from time to time: Menu, then My progress.',
       'A backup is also the way to a new computer or phone. The video files themselves are not in it.',
     ],
   },
 ];
+
+const ADDRESS = 'https://shalinchaudhary.me/smart-video-player-pro/';
+
+const TellFriends: React.FC = () => {
+  const [isCopied, setIsCopied] = useState(false);
+  const share = async () => {
+    if (typeof navigator.share === 'function') {
+      await navigator.share({ title: 'Smart Video Player Pro', text: 'A free video player for students', url: ADDRESS }).catch(() => {});
+      return;
+    }
+    await navigator.clipboard.writeText(ADDRESS).then(
+      () => setIsCopied(true),
+      () => {}
+    );
+  };
+  return (
+    <section className="card card-pad guide-topic">
+      <h2 className="card-title">
+        <Heart size={20} /> Tell a friend
+      </h2>
+      <p>The front page shows with pictures what the app can do. It is free for everybody.</p>
+      <div className="guide-buttons">
+        <button type="button" className="btn is-yellow" onClick={() => void share()}>
+          {isCopied ? 'Link copied' : 'Share the link'}
+        </button>
+        <a className="btn" href={`${import.meta.env.BASE_URL}?about`}>
+          Front page
+        </a>
+      </div>
+    </section>
+  );
+};
 
 /** What the app can do, in short, and every key. */
 export const Guide: React.FC<GuideProps> = ({ onGoHome, onOpenQuickMenu }) => (
@@ -154,6 +199,7 @@ export const Guide: React.FC<GuideProps> = ({ onGoHome, onOpenQuickMenu }) => (
             </p>
           )}
         </section>
+        <TellFriends />
       </div>
 
       <section className="card card-pad">

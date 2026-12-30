@@ -36,6 +36,17 @@ export function naturalCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
+/** The order of a course on the disk, folder by folder. A path is, for example, `Chapter 2/01 Ratio.mp4`. */
+export function comparePaths(a: string, b: string): number {
+  const one = a.split('/');
+  const two = b.split('/');
+  for (let i = 0; i < Math.min(one.length, two.length); i++) {
+    const order = naturalCompare(one[i], two[i]);
+    if (order !== 0) return order;
+  }
+  return one.length - two.length;
+}
+
 // Extracts an explicit leading video number (e.g. "003 - SSC CGL..." -> badge: "003", cleanTitle: "SSC CGL...")
 // so the sidebar never duplicates numbers like "03 003 - ..."!
 export function extractLeadingVideoNumber(rawTitle: string): {
