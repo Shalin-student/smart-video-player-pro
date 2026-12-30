@@ -5,7 +5,7 @@ import {
   getPlaylistTimelineMeta,
   recordDailyPlaylistActivity,
 } from '../lib/playlistAnalytics';
-import { calculateStreaks, createDefaultState } from '../lib/storage';
+import { calculateStreaks, createDefaultState, STREAK_MIN_SECONDS } from '../lib/storage';
 import { computeCourseEtaAndTimeSaved } from '../lib/lectureIntelligence';
 import { createBackupFile, parseBackupText } from '../lib/backup';
 import { toLocalDateKey } from '../utils/format';
@@ -91,7 +91,7 @@ describe('Per-Playlist Personal Tracking & Adaptive Timeline', () => {
 
     // 4 seconds or 3 minutes must NOT grant a streak day or fabricate a completion ETA!
     const tinyStats = recordDailyPlaylistActivity({}, todayKey, pl.id, 180, 0, 1.0);
-    const tinyStreak = calculateStreaks(tinyStats);
+    const tinyStreak = calculateStreaks(tinyStats, STREAK_MIN_SECONDS, now);
     expect(tinyStreak.current).toBe(0);
     expect(tinyStreak.best).toBe(0);
     expect(tinyStreak.todayQualified).toBe(false);
@@ -102,11 +102,13 @@ describe('Per-Playlist Personal Tracking & Adaptive Timeline', () => {
 
     // 49 minutes (2940s) still does NOT qualify for a 50m streak, while 50 minutes (3000s) DOES!
     const almostStats = recordDailyPlaylistActivity({}, todayKey, pl.id, 2940, 0, 1.0);
-    expect(calculateStreaks(almostStats).best).toBe(0);
+    expect(calculateStreaks(almostStats, STREAK_MIN_SECONDS, now).best).toBe(0);
 
     const qualifiedStats = recordDailyPlaylistActivity({}, todayKey, pl.id, 3000, 0, 1.0);
-    expect(calculateStreaks(qualifiedStats).best).toBe(1);
-    expect(calculateStreaks(qualifiedStats).todayQualified).toBe(true);
+    // Counted from the day of the example, not from the day on which the test runs
+    const streak = calculateStreaks(qualifiedStats, STREAK_MIN_SECONDS, now);
+    expect(streak.best).toBe(1);
+    expect(streak.todayQualified).toBe(true);
     expect(computeCourseEtaAndTimeSaved([pl], qualifiedStats, now).estimatedDays).toBeGreaterThanOrEqual(1);
   });
 

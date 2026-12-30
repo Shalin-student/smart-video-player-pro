@@ -453,7 +453,8 @@ export const STREAK_MIN_SECONDS = 50 * 60;
 
 export function calculateStreaks(
   dailyStats: Record<string, DailyWatchStats>,
-  minSeconds: number = STREAK_MIN_SECONDS
+  minSeconds: number = STREAK_MIN_SECONDS,
+  today: Date = new Date()
 ): {
   current: number;
   best: number;
@@ -461,7 +462,6 @@ export function calculateStreaks(
   todayQualified: boolean;
   minSeconds: number;
 } {
-  const today = new Date();
   const todayKey = toLocalDateKey(today);
   const todaySeconds = dailyStats[todayKey]?.seconds ?? 0;
   const todayQualified = todaySeconds >= minSeconds;
