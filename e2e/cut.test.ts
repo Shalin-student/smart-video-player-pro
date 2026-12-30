@@ -369,11 +369,11 @@ it('asks once for the picture of a YouTube lecture, or takes its title picture',
 
   // A board with a teacher. While it is paused, YouTube shows other videos on it, here in yellow
   await page.getByRole('button', { name: 'Back to the video' }).click();
-  await page.addStyleTag({ content: '.fake-youtube { position: absolute; inset: 0; width: 100%; height: 100% }' });
+  await page.addStyleTag({ content: '.fake-youtube { position: absolute; inset: 0; width: 100%; height: 100%; container-type: size }' });
   await page.evaluate(() => {
     document.querySelector('.fake-youtube')!.innerHTML =
-      '<div style="position:absolute;inset:0;padding:30px 40px;background:#1e4a38;color:#eee;font:44px sans-serif">a : b = 3 : 5<br>a + b = 64<br>x = 8</div>' +
-      '<div style="position:absolute;right:40px;bottom:0;width:190px;height:260px;background:#2828a0;border-radius:90px 90px 0 0"></div>' +
+      '<div style="position:absolute;inset:0;padding:3cqw 4cqw;background:#1e4a38;color:#eee;font:4.4cqw sans-serif">a : b = 3 : 5<br>a + b = 64<br>x = 8</div>' +
+      '<div style="position:absolute;right:4cqw;bottom:0;width:18cqw;height:46cqh;background:#2828a0;border-radius:9cqw 9cqw 0 0"></div>' +
       '<div id="more-videos" style="position:absolute;left:0;top:0;width:100%;height:60%;background:#ffe033"></div>';
     const { youTubePlayer } = window as unknown as { youTubePlayer: { getPlayerState: () => number } };
     setInterval(() => (document.getElementById('more-videos')!.hidden = youTubePlayer.getPlayerState() !== 2), 50);
