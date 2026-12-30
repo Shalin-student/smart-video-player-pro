@@ -1,0 +1,234 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
+import { inject } from 'vitest';
+import type { PlayerAppState, VideoItem } from '../src/types/player';
+
+export const FILES = ['01 Ratio.mp4', '02 Percent.mp4', '03 Teacher.mp4'];
+export const VIDEO = 'video.video-el';
+
+export interface App {
+  page: Page;
+  context: BrowserContext;
+  /** Errors that the page wrote to its console. */
+  errors: string[];
+  close: () => Promise<void>;
+}
+
+interface AppOptions extends Pick<BrowserContextOptions, 'viewport' | 'hasTouch' | 'isMobile' | 'deviceScaleFactor' | 'colorScheme'> {
+  files?: string[];
+  /** What the app has stored already. */
+  library?: PlayerAppState;
+  /** Runs in the page before the app. */
+  before?: () => void;
+}
+
+/**
+ * Opens the app in a real Chrome with an empty profile.
+ * Only the folder window of the system is replaced: it gives back a real folder of the browser's private file system.
+ */
+export async function openApp({ files = FILES, library, before, viewport = { width: 1440, height: 900 }, ...device }: AppOptions = {}): Promise<App> {
+  const profile = mkdtempSync(join(tmpdir(), 'svpp-'));
+  const context = await chromium.launchPersistentContext(profile, {
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }),
+    headless: true,
+    viewport,
+    ...device,
+    acceptDownloads: true,
+    args: ['--no-sandbox', '--mute-audio'],
+  });
+  const page = context.pages()[0] ?? (await context.newPage());
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !/ERR_|Failed to load resource/.test(message.text())) errors.push(message.text());
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths'),
+    });
+  });
+  if (before) await page.addInitScript(before);
+  if (library) {
+    await page.addInitScript((state) => {
+      if (!localStorage.getItem('smart-video-player-pro:v2')) localStorage.setItem('smart-video-player-pro:v2', state);
+    }, JSON.stringify(library));
+  }
+  await page.goto(inject('url'), { waitUntil: 'load' });
+  await page.evaluate(
+    async ({ names, from }) => {
+      const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths', { create: true });
+      for (const name of names) {
+        const data = await (await fetch(from + encodeURIComponent(name))).blob();
+        const out = await (await folder.getFileHandle(name, { create: true })).createWritable();
+        await out.write(data);
+        await out.close();
+      }
+    },
+    { names: files, from: inject('lectures') }
+  );
+  return {
+    page,
+    context,
+    errors,
+    close: async () => {
+      await context.close();
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    },
+  };
+}
+
+export const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** Adds the folder through the app's own buttons and waits until the first lecture is loaded. */
+export async function addFolder(page: Page): Promise<void> {
+  await page
+    .getByRole('button', { name: /add playlist/i })
+    .first()
+    .click();
+  await page.getByRole('button', { name: /pick folder/i }).click();
+  await loaded(page);
+}
+
+export async function loaded(page: Page): Promise<void> {
+  await page.waitForFunction((selector) => (document.querySelector<HTMLVideoElement>(selector)?.readyState ?? 0) >= 2, VIDEO);
+}
+
+export interface VideoNow {
+  time: number;
+  rate: number;
+  playing: boolean;
+  title: string;
+}
+
+export function videoNow(page: Page): Promise<VideoNow> {
+  return page.evaluate((selector) => {
+    const el = document.querySelector<HTMLVideoElement>(selector);
+    return {
+      time: el?.currentTime ?? -1,
+      rate: el?.playbackRate ?? 0,
+      playing: Boolean(el && !el.paused && !el.ended),
+      title: navigator.mediaSession.metadata?.title ?? '',
+    };
+  }, VIDEO);
+}
+
+/** Writes down the speed 50 times per second while the video plays. Returns a function that gives the list. */
+export async function recordSpeed(page: Page): Promise<() => Promise<{ time: number; rate: number }[]>> {
+  await page.evaluate((selector) => {
+    const list: { time: number; rate: number }[] = [];
+    Object.assign(window, { __speeds: list });
+    setInterval(() => {
+      const el = document.querySelector<HTMLVideoElement>(selector);
+      if (el && !el.paused) list.push({ time: el.currentTime, rate: el.playbackRate });
+    }, 20);
+  }, VIDEO);
+  return () => page.evaluate(() => (window as unknown as { __speeds: { time: number; rate: number }[] }).__speeds.splice(0));
+}
+
+/** Goes to fullscreen, plays a bit and pauses: the drawing tools come by themselves. */
+export async function openStudio(page: Page): Promise<void> {
+  await page.keyboard.press('f');
+  await wait(400);
+  await page.keyboard.press(' ');
+  await wait(700);
+  await page.keyboard.press('k');
+  await page.getByRole('toolbar', { name: 'Drawing tools' }).first().waitFor();
+}
+
+export async function openNotebook(page: Page): Promise<void> {
+  await page.locator('.stage').hover();
+  await page.getByTestId('enter-notebook-mode-btn').click();
+  await page.getByTestId('notebook').waitFor();
+  await wait(300);
+}
+
+/** The place of the picture itself on the screen, without the black bars next to it. */
+export function pictureBox(page: Page): Promise<{ x: number; y: number; width: number; height: number }> {
+  return page.evaluate((selector) => {
+    const el = document.querySelector<HTMLVideoElement>(selector)!;
+    const box = el.getBoundingClientRect();
+    const scale = Math.min(box.width / el.videoWidth, box.height / el.videoHeight);
+    const [width, height] = [el.videoWidth * scale, el.videoHeight * scale];
+    return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
+  }, VIDEO);
+}
+
+export type Point = [number, number];
+
+/** A point of a page or picture, in its own units (page: 1480 × 920, picture: 1920 × 1080). */
+export async function pointOn(page: Page, sheet: string, width: number): Promise<(x: number, y: number) => Point> {
+  const box = (await page.locator(sheet).first().boundingBox())!;
+  return (x, y) => [box.x + (x * box.width) / width, box.y + (y * box.width) / width];
+}
+
+export async function drag(page: Page, points: Point[]): Promise<void> {
+  await page.mouse.move(...points[0]);
+  await page.mouse.down();
+  for (const point of points.slice(1)) await page.mouse.move(...point, { steps: 6 });
+  await page.mouse.up();
+}
+
+/** The library as the browser has stored it, or null before the first save. */
+export function savedLibrary(page: Page): Promise<PlayerAppState | null> {
+  return page.evaluate(
+    () =>
+      new Promise<PlayerAppState | null>((resolve, reject) => {
+        const open = indexedDB.open('smart-video-player-pro-state');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const get = open.result.transaction('snapshots').objectStore('snapshots').get('app-state-v2');
+          get.onerror = () => reject(get.error);
+          get.onsuccess = () => {
+            open.result.close();
+            resolve(get.result ?? null);
+          };
+        };
+      })
+  );
+}
+
+export async function savedVideos(page: Page): Promise<VideoItem[]> {
+  return (await savedLibrary(page))?.playlists.flatMap((playlist) => playlist.videos) ?? [];
+}
+
+/** How many pixels are drawn inside a box of the screen. */
+export function inkIn(page: Page, sheet: string, from: Point, to: Point): Promise<number> {
+  return page.evaluate(
+    ({ selector, x1, y1, x2, y2 }) => {
+      let count = 0;
+      for (const canvas of document.querySelector(selector)!.querySelectorAll('canvas')) {
+        if (canvas.width === 0) continue;
+        const box = canvas.getBoundingClientRect();
+        const k = canvas.width / box.width;
+        const { data } = canvas
+          .getContext('2d')!
+          .getImageData(
+            Math.round((x1 - box.left) * k),
+            Math.round((y1 - box.top) * k),
+            Math.max(1, Math.round((x2 - x1) * k)),
+            Math.max(1, Math.round((y2 - y1) * k))
+          );
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 40) count += 1;
+      }
+      return count;
+    },
+    { selector: sheet, x1: from[0], y1: from[1], x2: to[0], y2: to[1] }
+  );
+}
+
+export async function openSpeedMenu(page: Page): Promise<void> {
+  if ((await page.getByRole('dialog', { name: 'Speed and settings' }).count()) > 0) return;
+  await page.locator('.stage').hover();
+  await page.getByTestId('speed-button').click();
+}
+
+export async function pickSpeed(page: Page, rate: number): Promise<void> {
+  await openSpeedMenu(page);
+  await page.getByTestId(`speed-opt-${rate}`).click();
+}
+
+export async function openLecture(page: Page, title: string): Promise<void> {
+  await page.locator('.lectures').getByText(title, { exact: true }).click();
+}
