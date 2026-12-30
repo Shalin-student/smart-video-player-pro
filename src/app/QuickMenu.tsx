@@ -1,5 +1,5 @@
 import React from 'react';
-import { BarChart3, BookOpen, Calendar, Download, Home, Layers, Orbit, Search, Sliders, Trophy } from 'lucide-react';
+import { BarChart3, BookOpen, Calendar, Download, Home, Layers, Orbit, Search, Sliders, Trophy, Users } from 'lucide-react';
 import { Window } from '../components/Window';
 import { AppView, ThemeMode } from '../types/player';
 
@@ -19,6 +19,7 @@ interface QuickMenuProps {
   onCustomize: () => void;
   onSearch: () => void;
   onCards: () => void;
+  onTogether: () => void;
   onTheme: (theme: ThemeMode) => void;
 }
 
@@ -31,6 +32,7 @@ export const QuickMenu: React.FC<QuickMenuProps> = ({
   onCustomize,
   onSearch,
   onCards,
+  onTogether,
   onTheme,
 }) => {
   const items: { label: string; color: string; icon: React.ReactNode; run: () => void }[] = [
@@ -40,6 +42,7 @@ export const QuickMenu: React.FC<QuickMenuProps> = ({
     { label: 'Rank and quests', color: 'is-pink', icon: <Trophy size={18} />, run: () => onNavigate('rank') },
     { label: 'Study plan', color: 'is-lavender', icon: <Calendar size={18} />, run: () => onNavigate('planning') },
     { label: 'Flashcards', color: 'is-yellow', icon: <Layers size={18} />, run: onCards },
+    { label: 'Watch together', color: 'is-orange', icon: <Users size={18} />, run: onTogether },
     { label: 'Search', color: '', icon: <Search size={18} />, run: onSearch },
     { label: 'Customize', color: '', icon: <Sliders size={18} />, run: onCustomize },
     { label: 'Guide', color: '', icon: <BookOpen size={18} />, run: () => onNavigate('docs') },

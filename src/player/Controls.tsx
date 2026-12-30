@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect } from 'react';
 import {
-  BookOpen,
   Bookmark as BookmarkIcon,
+  BookOpen,
   Captions,
   Crop,
   ImageDown,
@@ -14,6 +14,7 @@ import {
   RotateCcw,
   RotateCw,
   Settings,
+  Users,
   Volume1,
   Volume2,
   VolumeX,
@@ -65,6 +66,8 @@ interface ControlsProps {
   onPip: () => void;
   onTheater: () => void;
   onFullscreen: () => void;
+  isTogether: boolean;
+  onTogether: () => void;
 }
 
 const LOOP_NAMES: Record<LoopMode, string> = { off: 'off', single: 'this lecture', playlist: 'playlist', ab: 'A to B' };
@@ -118,6 +121,15 @@ export const Controls: React.FC<ControlsProps> = (p) => {
       run: p.onLoop,
       room: 'large',
       active: p.loopMode === 'single',
+    },
+    {
+      label: 'Watch together',
+      hint: 'with friends',
+      icon: <Users size={19} />,
+      run: p.onTogether,
+      room: 'medium',
+      active: p.isTogether,
+      testId: 'together-button',
     },
     { label: 'Picture in picture', hint: 'I', icon: <PictureInPicture2 size={19} />, run: p.onPip, room: 'large' },
     {

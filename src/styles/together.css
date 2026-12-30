@@ -1,0 +1,803 @@
+/* Watching together: the room, the board with the code, the chat, and what friends bring onto the picture */
+
+/* ---------- The panel ---------- */
+
+.together-side {
+  width: clamp(310px, 27vw, 380px);
+}
+.tg-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + var(--safe-top)) 12px 10px;
+  border-bottom: var(--bw) solid var(--line);
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.player.has-side .tg-head {
+  padding-top: 10px;
+}
+.tg-head h2 {
+  flex: 1;
+  min-width: 0;
+  font: 800 18px/1.2 var(--font-head);
+}
+.tg-head .segment {
+  flex: 1;
+}
+.tg-head .segment button {
+  padding: 0 8px;
+}
+.tg-unread {
+  min-width: 18px;
+  padding: 0 4px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 11px;
+  font-style: normal;
+  line-height: 18px;
+}
+.tg-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.tg-body h3 {
+  font: 800 15px/1.25 var(--font-head);
+  color: var(--ink);
+}
+.tg-body.is-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.tg-foot {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  border-top: var(--bw) solid var(--line);
+  background: var(--card);
+  padding-bottom: var(--safe-bottom);
+}
+.tg-foot button {
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 21px;
+  line-height: 1;
+  transition: transform 0.12s ease;
+}
+.tg-foot button + button {
+  border-left: var(--bw-thin) solid var(--line-soft);
+}
+.tg-foot button:active {
+  transform: scale(1.35);
+}
+@media (hover: hover) {
+  .tg-foot button:hover {
+    background: var(--hover);
+  }
+}
+@container side (max-width: 345px) {
+  .tg-head .is-pink span {
+    display: none;
+  }
+}
+/* Not enough room next to the video: the friends sit below it, so that nobody covers the lecture */
+@media (min-width: 761px) and (max-width: 1100px) and (orientation: landscape) {
+  .player.has-side .study-side.together-side {
+    position: static;
+    width: 100%;
+    height: 430px;
+    margin-top: 20px;
+    border: var(--bw) solid var(--line);
+    border-radius: var(--radius);
+    animation: none;
+  }
+}
+@container side (min-width: 560px) {
+  .tg-body.is-people {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+  .tg-body.is-people > .tg-lead,
+  .tg-body.is-people > .tg-lecture {
+    grid-column: 1 / -1;
+  }
+}
+/* In a window, the panel has no side of its own */
+.tg-window {
+  display: flex;
+  flex-direction: column;
+  max-height: min(660px, 72dvh);
+  margin: -16px;
+}
+.tg-window .tg-head {
+  padding-top: 10px;
+  background: var(--sunken);
+  color: var(--ink);
+}
+.tg-window .tg-body.is-chat {
+  min-height: 300px;
+}
+
+/* ---------- Before a room is open ---------- */
+
+.tg-entrance {
+  display: grid;
+  gap: 14px;
+}
+.tg-lead {
+  line-height: 1.55;
+}
+.tg-big {
+  width: 100%;
+  min-height: 52px;
+  font-size: 16px;
+}
+.tg-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.tg-or::before,
+.tg-or::after {
+  content: '';
+  flex: 1;
+  border-top: var(--bw-thin) dashed var(--line);
+}
+.tg-join {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 9px;
+}
+.tg-join .field {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.tg-join .field::placeholder {
+  letter-spacing: 0.08em;
+}
+.tg-list {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 10px;
+  padding-left: 18px;
+}
+.tg-invited {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.tg-invited h3 {
+  font-size: 24px;
+}
+.tg-desks {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  margin: 0 auto;
+  overflow: visible;
+}
+.tg-desk rect {
+  fill: #16181f;
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.tg-desk-foot {
+  fill: var(--card);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.tg-desk-bar {
+  stroke: #ffffff59;
+  stroke-width: 3;
+}
+.tg-desk-play {
+  fill: var(--yellow);
+}
+.tg-desk.is-b .tg-desk-play {
+  fill: #6ee7b7;
+}
+.tg-desk-dot {
+  fill: #ff5c5c;
+  animation: tg-run 5s linear infinite;
+}
+.tg-desks-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 3;
+  stroke-dasharray: 5 6;
+  animation: tg-flow 1.2s linear infinite;
+}
+.tg-desks-button rect {
+  fill: var(--yellow);
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.tg-desks-button path {
+  fill: #0a0a0a;
+}
+@keyframes tg-run {
+  0% {
+    transform: translateX(0);
+  }
+  92%,
+  100% {
+    transform: translateX(70px);
+  }
+}
+@keyframes tg-flow {
+  to {
+    stroke-dashoffset: -11;
+  }
+}
+
+/* ---------- The board with the code ---------- */
+
+.tg-flaps {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(2px, 1cqw, 4px);
+  max-width: 340px;
+  width: 100%;
+  margin: 0 auto;
+}
+.tg-flaps span {
+  position: relative;
+  flex: 1;
+  max-width: 36px;
+  aspect-ratio: 0.72;
+  display: grid;
+  place-items: center;
+  border: 2px solid #000;
+  background: linear-gradient(#25272f 0 49%, #14151a 49%);
+  color: #ffe033;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+}
+/* The gap between the two halves of a letter */
+.tg-flaps span::after {
+  content: '';
+  position: absolute;
+  inset: 49% 0 auto;
+  height: 2px;
+  background: #000;
+}
+.tg-flaps span.is-turning {
+  color: #ffe033a6;
+  animation: tg-flap 0.11s linear infinite;
+}
+.tg-flaps > i {
+  width: 9px;
+  height: 3px;
+  background: var(--ink);
+}
+@keyframes tg-flap {
+  50% {
+    transform: scaleY(0.72);
+  }
+}
+.tg-ticket {
+  position: relative;
+  display: grid;
+  gap: 11px;
+  padding: 15px 20px 13px;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+/* The two holes at the sides of a ticket */
+.tg-ticket::before,
+.tg-ticket::after {
+  content: '';
+  position: absolute;
+  top: 30px;
+  width: 18px;
+  height: 18px;
+  border: var(--bw) solid var(--line);
+  border-radius: 50%;
+  background: var(--canvas);
+}
+.tg-ticket::before {
+  left: -10px;
+  clip-path: inset(-4px -4px -4px calc(10px - var(--bw)));
+}
+.tg-ticket::after {
+  right: -10px;
+  clip-path: inset(-4px calc(10px - var(--bw)) -4px -4px);
+}
+.tg-window .tg-ticket::before,
+.tg-window .tg-ticket::after {
+  background: var(--card);
+}
+.tg-door {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
+.tg-door i {
+  flex-shrink: 0;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--orange);
+}
+.tg-door.is-open i {
+  background: var(--good);
+}
+.tg-door.is-late i {
+  background: var(--bad);
+}
+.tg-ticket-buttons {
+  display: flex;
+  gap: 9px;
+}
+.tg-ticket-buttons .btn {
+  flex: 1;
+}
+.tg-by-text {
+  display: grid;
+  justify-items: start;
+  gap: 9px;
+}
+.tg-by-text ol {
+  display: grid;
+  gap: 14px;
+  width: 100%;
+  margin: 0;
+  padding-left: 18px;
+}
+.tg-by-text li > * {
+  margin-top: 7px;
+}
+.tg-letter {
+  min-height: 0 !important;
+  padding: 8px 10px;
+  font: 500 12px/1.4 var(--font-num);
+  overflow-wrap: anywhere;
+  resize: none;
+}
+
+/* ---------- Friends ---------- */
+
+.tg-people {
+  display: grid;
+  gap: 12px;
+}
+.tg-people ul {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tg-people li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 5px 8px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+}
+.tg-people li > svg {
+  flex-shrink: 0;
+}
+.tg-people li.is-searching,
+.tg-people li.is-waiting {
+  border-style: dashed;
+}
+.tg-head-sign {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: var(--bw-thin) solid #0a0a0a;
+  border-radius: var(--radius-sm);
+  color: #0a0a0a;
+  font: 800 15px var(--font-head);
+}
+.tg-who {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 1.3;
+}
+.tg-who small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tg-mode {
+  display: grid;
+  gap: 8px;
+}
+.tg-tuner {
+  display: grid;
+  gap: 5px;
+}
+.tg-scale {
+  position: relative;
+  height: 44px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background:
+    linear-gradient(var(--good), var(--good)) 50% 100% / 4px 100% no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 4% 100% / 2px 14px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 96% 100% / 2px 14px no-repeat,
+    repeating-linear-gradient(90deg, transparent 0 calc(4.6% - 1px), var(--line-soft) calc(4.6% - 1px) 4.6%) 50% 100% / 92% 8px no-repeat,
+    var(--card);
+}
+.tg-scale i {
+  position: absolute;
+  top: 6px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  border: 2px solid #0a0a0a;
+  border-radius: 50%;
+  color: #0a0a0a;
+  font: 800 12px var(--font-head);
+  transition: left 0.6s cubic-bezier(0.2, 0.8, 0.3, 1.2);
+}
+.tg-tuner-text {
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--ink);
+}
+.tg-lecture {
+  display: grid;
+  justify-items: start;
+  gap: 7px;
+  padding: 12px;
+  border: var(--bw-thin) dashed var(--line);
+  border-radius: var(--radius-sm);
+}
+.tg-lecture.is-missing {
+  border-style: solid;
+  background: var(--orange);
+  color: var(--on-tint);
+}
+.tg-lecture.is-missing h3 {
+  color: var(--on-tint);
+}
+
+/* ---------- Chat ---------- */
+
+.tg-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Few messages stand at the bottom, next to the field */
+.tg-chat > :first-child {
+  margin-top: auto;
+}
+.tg-chat p {
+  display: grid;
+  justify-items: start;
+  max-width: 92%;
+}
+.tg-chat p > b {
+  padding: 0 7px;
+  border: var(--bw-thin) solid #0a0a0a;
+  border-bottom: 0;
+  color: #0a0a0a;
+  font-size: 11px;
+}
+.tg-chat p > span {
+  padding: 6px 10px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 600;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tg-chat p.is-mine {
+  align-self: flex-end;
+  justify-items: end;
+}
+.tg-chat p.tg-chat-news,
+.tg-chat p.tg-chat-empty {
+  align-self: center;
+  max-width: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.tg-write {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: var(--bw) solid var(--line);
+}
+
+/* ---------- On the picture ---------- */
+
+.tg-layer {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.tg-news {
+  position: absolute;
+  top: calc(58px + var(--safe-top));
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 24px);
+  padding: 6px 8px 6px 14px;
+  border: 3px solid #000;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #0a0a0a;
+  font-size: 13px;
+  font-weight: 700;
+  pointer-events: auto;
+}
+.tg-news > span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.tg-tap {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: rgba(0, 0, 0, 0.55);
+  pointer-events: auto;
+}
+.tg-flying {
+  position: absolute;
+  inset: 0;
+}
+.tg-fly {
+  position: absolute;
+  right: calc(18px + var(--x) * 110px);
+  bottom: 74px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  animation: tg-fly 3.1s cubic-bezier(0.25, 0.6, 0.4, 1) both;
+}
+.tg-fly i {
+  font-size: clamp(30px, 5cqw, 46px);
+  font-style: normal;
+  line-height: 1;
+}
+.tg-fly b {
+  padding: 0 6px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #ffffff;
+  font-size: 11px;
+}
+@keyframes tg-fly {
+  0% {
+    transform: translate(0, 40px) scale(0.3);
+    opacity: 0;
+  }
+  12% {
+    transform: translate(0, 0) scale(1.18);
+    opacity: 1;
+  }
+  20% {
+    transform: translate(3px, -6cqh) scale(1);
+  }
+  50% {
+    transform: translate(-10px, -28cqh) rotate(-7deg);
+  }
+  76% {
+    transform: translate(8px, -40cqh) rotate(6deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-4px, -52cqh);
+    opacity: 0;
+  }
+}
+.tg-bubble {
+  position: absolute;
+  left: calc(16px + var(--safe-left));
+  bottom: 92px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: min(420px, calc(100% - 32px));
+  padding: 7px 12px 7px 7px;
+  border: 3px solid #000;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #0a0a0a;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  pointer-events: auto;
+  animation: tg-bubble 0.22s ease-out;
+}
+.tg-bubble b {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border: 2px solid #0a0a0a;
+}
+.tg-bubble > svg {
+  flex-shrink: 0;
+  margin: 2px 0 0 4px;
+}
+.tg-bubble > span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+}
+@keyframes tg-bubble {
+  from {
+    transform: translateY(14px);
+    opacity: 0;
+  }
+}
+
+/* What friends draw and point at */
+.friends-ink {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.friends-ink.is-playing {
+  opacity: 0;
+}
+.friend-ink,
+.friend-ink canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.friend-pointer {
+  position: absolute;
+  padding: 1px 7px;
+  margin: 14px 0 0 12px;
+  border: 2px solid #0a0a0a;
+  background: var(--friend);
+  color: #0a0a0a;
+  font: 800 12px/1.5 var(--font-body);
+  white-space: nowrap;
+  transition:
+    left 0.06s linear,
+    top 0.06s linear;
+}
+.friend-pointer::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: -16px;
+  width: 17px;
+  height: 21px;
+  background: var(--friend);
+  clip-path: polygon(0 0, 100% 62%, 56% 66%, 34% 100%);
+  filter: drop-shadow(0 0 0 #0a0a0a);
+}
+
+/* ---------- Who is here, as small as possible ---------- */
+
+.tg-chip {
+  min-height: 40px;
+  padding: 0 10px 0 6px;
+  border-width: var(--bw);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.tg-heads {
+  display: flex;
+}
+.tg-heads i {
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  border: 2px solid #0a0a0a;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #0a0a0a;
+  font: 800 13px var(--font-head);
+}
+.tg-heads i + i {
+  margin-left: -7px;
+}
+.tg-chip.is-floating {
+  position: fixed;
+  z-index: 790;
+  left: calc(16px + var(--safe-left));
+  bottom: calc(16px + var(--safe-bottom));
+}
+.tg-count {
+  display: none;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 800;
+}
+@media (max-width: 860px) {
+  .player-top .tg-chip-text {
+    display: none;
+  }
+}
+/* On a phone, the clock leaves room for only one of them */
+@media (max-width: 560px) {
+  .player-top .streak:has(~ .tg-chip) {
+    display: none;
+  }
+  .player-top .tg-chip {
+    padding: 0 9px;
+  }
+  .player-top .tg-heads {
+    display: none;
+  }
+  .player-top .tg-count {
+    display: flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tg-desk-dot,
+  .tg-desks-line,
+  .tg-bubble {
+    animation: none;
+  }
+  .tg-fly {
+    animation: tg-still 3.1s ease both;
+  }
+  @keyframes tg-still {
+    15%,
+    80% {
+      opacity: 1;
+    }
+    0%,
+    100% {
+      opacity: 0;
+    }
+  }
+}

@@ -62,6 +62,8 @@ export interface Playback {
   pause: () => void;
   toggle: () => void;
   isPlaying: () => boolean;
+  /** The open lecture is loaded and can be controlled. */
+  isReady: () => boolean;
   getTime: () => number;
   seek: (time: number) => void;
   /** Jumps and plays now, or as soon as the open lecture is loaded. */
@@ -349,6 +351,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
   );
   const pause = useCallback(() => media.current?.pause(), []);
   const isPlaying = useCallback(() => media.current?.isPlaying() ?? false, []);
+  const isReady = useCallback(() => ready.current && media.current !== null, []);
   const toggle = useCallback(() => (isPlaying() ? pause() : play()), [isPlaying, pause, play]);
   const getTime = useCallback(() => (ready.current ? media.current?.getTime() : null) ?? clock.time, [clock]);
   const saveProgress = useCallback(() => {
@@ -372,6 +375,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
     pause,
     toggle,
     isPlaying,
+    isReady,
     getTime,
     seek,
     begin,

@@ -11,6 +11,7 @@ import {
   Sliders,
   Timer,
   Upload,
+  Users,
   Zap,
 } from 'lucide-react';
 import { DigitalClock } from '../components/DigitalClock';
@@ -66,6 +67,9 @@ import {
   StatsHud,
 } from './StageParts';
 import type { StudyTab } from './StudySidebar';
+import type { AnyRoom } from '../together/Room';
+import { useFriendsDraw } from '../together/useRoom';
+import type { Together } from '../together/useTogether';
 import type { StudioHandle } from './studio/PauseStudio';
 import { Timeline } from './Timeline';
 import { useCut } from './cut/useCut';
@@ -77,9 +81,11 @@ import { useFlash } from './useFlash';
 import { useFullscreen } from './useFullscreen';
 import { LoopRange, StartRequest, usePlayback } from './usePlayback';
 import { PlayerActions, usePlayerShortcuts } from './usePlayerShortcuts';
+import { useRoomPlayer } from './useRoomPlayer';
 import { useStageGestures } from './useStageGestures';
 import { IN_BOX, VideoBox } from './VideoBox';
 import { WatchProgress } from './WatchRecorder';
+import { YouTubeScreen } from './YouTubeScreen';
 
 const loadCutBox = () => import('./cut/CutBox');
 const loadStudio = () => import('./studio/PauseStudio');
@@ -89,6 +95,9 @@ const CutBox = lazy(loadCutBox);
 const PauseStudio = lazy(loadStudio);
 const Notebook = lazy(loadNotebook);
 const StudySidebar = lazy(() => loadSidebar().then((m) => ({ default: m.StudySidebar })));
+const RoomLayer = lazy(() => import('../together/RoomLayer').then((m) => ({ default: m.RoomLayer })));
+const RoomChip = lazy(() => import('../together/RoomLayer').then((m) => ({ default: m.RoomChip })));
+const FriendsInk = lazy(() => import('../together/FriendsInk').then((m) => ({ default: m.FriendsInk })));
 
 type NewPage = Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>;
 type Tone = 'default' | 'success' | 'info';
@@ -169,9 +178,23 @@ interface VideoStageProps {
   startPage: MutableRefObject<{ videoId: string; page: number } | null>;
   controller: MutableRefObject<StageController | null>;
   actions: StageActions;
+  together: StageTogether;
+}
+
+/** Watching with friends. The room itself belongs to the app, because it goes on when another page is open. */
+export interface StageTogether {
+  room: AnyRoom | null;
+  /** The friend who leads decides what this player does. */
+  isLed: boolean;
+  /** The others watch something that is not open here. */
+  away: Together['away'];
+  /** The panel with the friends, when it is open. */
+  panel: React.ReactNode;
+  onToggle: () => void;
 }
 
 const QUICK_SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+const NO_RANGE: LoopRange = { a: null, b: null };
 const HIDE_CONTROLS_MS = 2600;
 const NEXT_AFTER_MS = 1900;
 
@@ -215,7 +238,8 @@ function useDelayed(value: boolean, ms: number): boolean {
 }
 
 export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
-  const { playlist, video, settings, mini, theater, loopMode, range, timer, monk, game, actions, controller, start, startPage } = props;
+  const { playlist, video, settings, mini, theater, loopMode, range, timer, monk, game, actions, controller, start, startPage, together } = props;
+  const { room, isLed } = together;
   const stage = useRef<HTMLDivElement | null>(null);
   const picture = useRef<HTMLDivElement | null>(null);
   const glow = useRef<HTMLDivElement | null>(null);
@@ -282,16 +306,16 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     [clock, speed]
   );
 
-  const player = usePlayback({
+  const own = usePlayback({
     video,
     clock,
     speed,
     start,
     volume: settings.volume,
     muted: settings.muted,
-    range,
-    skipIntro: playlist.skipIntroSeconds ?? 0,
-    skipOutro: playlist.skipOutroSeconds ?? 0,
+    range: isLed ? NO_RANGE : range,
+    skipIntro: isLed ? 0 : (playlist.skipIntroSeconds ?? 0),
+    skipOutro: isLed ? 0 : (playlist.skipOutroSeconds ?? 0),
     onProgress: actions.progress,
     onSeeked: (from, to) => {
       cancelNext();
@@ -304,6 +328,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
       window.clearTimeout(nextTimer.current);
       nextTimer.current = window.setTimeout(() => {
         setDone(null);
+        // In a room, the next lecture comes from the friend who leads
+        if (isLed) return;
         if (loopMode === 'single') {
           player.seek(0);
           player.play();
@@ -314,6 +340,20 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     onTitle: actions.rename,
     say,
   });
+  const player = useRoomPlayer(own, {
+    room,
+    isConnected: connected,
+    isYouTube,
+    isMuted: settings.muted || settings.volume === 0,
+    speed,
+    clock,
+    beforePlay: () => {
+      cancelNext();
+      keepDrawings();
+    },
+    pickSpeed: (rate) => pickSpeed(rate),
+    hold: (on) => setHold(on),
+  });
   const { playing, seek } = player;
   useEffect(() => () => window.clearTimeout(nextTimer.current), [video?.id]);
 
@@ -322,7 +362,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     [video?.subtitleTracks, video?.activeSubtitleId]
   );
   const adaptive = useSmartAdaptive({
-    on: adaptiveOn && connected,
+    on: adaptiveOn && connected && !isLed,
     speed,
     video,
     playing,
@@ -360,7 +400,11 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     wake();
     return () => window.clearTimeout(hideTimer.current);
   }, [playing, screen.active, wake]);
-  const controlsShown = visible || !playing || menu !== null;
+  const friendsDraw = useFriendsDraw(room);
+  useEffect(() => {
+    if (friendsDraw) setVisible(false);
+  }, [friendsDraw]);
+  const controlsShown = visible || (!playing && !friendsDraw) || menu !== null;
 
   /* ---------- Actions ---------- */
 
@@ -394,9 +438,11 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     [player.getTime, seek, wake, videoId, clock, replayed, showStamp]
   );
   const { updateSettings } = actions;
+  const shared = room?.playback;
   const pickSpeed = useCallback(
     (wanted: number) => {
       const rate = cleanSpeed(isYouTube ? Math.min(2, wanted) : wanted);
+      if (shared?.pickSpeed(rate)) return;
       speed.setAdaptive(false);
       speed.setManual(rate);
       updateSettings((s) => ({
@@ -406,22 +452,27 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
       }));
       say(isYouTube && wanted > 2 ? 'YouTube allows up to 2×' : `Speed ${formatSpeed(rate)}`);
     },
-    [isYouTube, speed, updateSettings, say]
+    [isYouTube, speed, updateSettings, say, shared]
   );
   const setAdaptive = useCallback(
     (on: boolean) => {
+      if (isLed) {
+        say('In a room, everybody has the same speed');
+        return;
+      }
       updateSettings((s) => ({ ...s, audioEq: { ...s.audioEq, silenceSkip: on } }));
       say(on ? 'Smart Adaptive on' : `Smart Adaptive off · ${formatSpeed(speed.getSnapshot().manual)}`);
     },
-    [updateSettings, say, speed]
+    [updateSettings, say, speed, isLed]
   );
   const setHold = useCallback(
     (on: boolean) => {
+      if (shared?.hold(on)) return;
       const hold = on && player.isPlaying();
       speed.setHold(hold);
       setHolding(hold);
     },
-    [speed, player.isPlaying]
+    [speed, player.isPlaying, shared]
   );
 
   const setVolume = useCallback(
@@ -646,6 +697,31 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     screen.enter();
   };
 
+  // What was drawn together goes into the PDF of everybody, also when somebody else plays on
+  const shots = useRef<typeof import('./studio/shot') | null>(null);
+  useEffect(() => {
+    if (room) void import('./studio/shot').then((m) => (shots.current = m)).catch(() => {});
+  }, [room]);
+  const keepDrawings = () => {
+    if (studio.current) {
+      studio.current.keep();
+      return;
+    }
+    const layers = room?.board.layers() ?? [];
+    if (layers.length === 0 || !shots.current || !video) return;
+    const { FRAME_W, takeShot } = shots.current;
+    const el = isYouTube ? null : player.videoRef.current;
+    const time = player.getTime();
+    const label = formatTime(time);
+    const frameHeight = Math.round((FRAME_W * (el?.videoHeight || 9)) / (el?.videoWidth || 16));
+    const shot = takeShot({ video: el, poster: null, filters: settings.filters, frameHeight, time: label }, layers, 1280 / FRAME_W);
+    if (!shot) return;
+    actions.queuePages([
+      { timestamp: time, timestampLabel: label, label: 'Drawn together', jpegDataUrl: shot.jpeg, width: shot.width, height: shot.height },
+    ]);
+    say('The drawing is saved for your PDF');
+  };
+
   // Get the heavy tools while nothing else happens, so they open at once later (also without internet)
   useEffect(() => {
     if (!player.started) return;
@@ -752,8 +828,14 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   /* ---------- Menus: the same parts for computers and phones ---------- */
 
   const closeMenu = useCallback(() => setMenu(null), []);
+  const openTogether = () => {
+    setMenu(null);
+    chooseSidebar(null);
+    together.onToggle();
+  };
   const openTools = (tab: StudyTab) => {
     setMenu(null);
+    if (together.panel) together.onToggle();
     setSidebar(tab);
     setSidebarStays(true);
   };
@@ -763,11 +845,22 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     onChange: (on: boolean) => updateSettings((s) => ({ ...s, autoPlayNext: on })),
   };
   const toggles = [
+    ...(isYouTube
+      ? [
+          {
+            label: 'Best YouTube quality',
+            note: <small>Up to 4K. It needs more internet data</small>,
+            on: !settings.youTubeSavesData,
+            onChange: (on: boolean) => updateSettings((s) => ({ ...s, youTubeSavesData: !on })),
+          },
+        ]
+      : []),
     { label: 'Ambient glow', on: settings.ambientGlow, onChange: (on: boolean) => updateSettings((s) => ({ ...s, ambientGlow: on })) },
     { label: 'Repeat a part (A–B)', on: loopBar || range.a !== null, onChange: (on: boolean) => (on ? setLoopBar(true) : clearLoop()) },
     { label: 'Stats for nerds', on: stats, onChange: setStats },
   ];
   const phoneActions: PhoneAction[] = [
+    { label: 'Watch together', icon: <Users size={20} />, run: openTogether },
     { label: 'Notebook', icon: <BookOpen size={20} />, run: () => openNotebook() },
     { label: 'Write on video', icon: <Pencil size={20} />, run: writeOnVideo },
     { label: 'Quick note', icon: <BookmarkIcon size={20} />, run: openNote },
@@ -825,7 +918,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     inNotebook && pip.open && pipDrag.place ? { left: pipDrag.place.x, top: pipDrag.place.y, right: 'auto', bottom: 'auto' } : undefined;
 
   return (
-    <div className={`player ${mini ? 'is-mini' : sidebar && !screen.active ? 'has-side' : ''}`}>
+    <div className={`player ${mini ? 'is-mini' : (sidebar || together.panel) && !screen.active ? 'has-side' : ''}`}>
       {mini && video && (
         <MiniPlayerBar
           title={video.title}
@@ -847,6 +940,11 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
               <Flame size={16} fill="currentColor" /> <span className="num">{props.streak}</span>
             </span>
             <MonkChip monk={monk} />
+            {room && (
+              <Suspense fallback={null}>
+                <RoomChip room={room} onClick={openTogether} />
+              </Suspense>
+            )}
           </div>
           <DigitalClock variant="compact" />
           <button className="btn is-icon is-small" onClick={actions.openQuickMenu} aria-label="Open menu">
@@ -948,19 +1046,27 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
               {video && isYouTube && connected && (
                 <div className="youtube" style={{ filter: videoStyle.filter }}>
-                  {player.youTube.apiMissing ? (
-                    <iframe
-                      ref={player.bindEmbed}
-                      src={`https://www.youtube-nocookie.com/embed/${video.youtubeId}?controls=0&rel=0&modestbranding=1&disablekb=1&fs=0&iv_load_policy=3&playsinline=1&enablejsapi=1`}
-                      title={video.title}
-                      allow="autoplay; encrypted-media; picture-in-picture"
-                    />
-                  ) : (
-                    <div ref={player.youTubeHost} />
-                  )}
+                  <YouTubeScreen isBest={!settings.youTubeSavesData} isPhone={phone}>
+                    {player.youTube.apiMissing ? (
+                      <iframe
+                        ref={player.bindEmbed}
+                        src={`https://www.youtube-nocookie.com/embed/${video.youtubeId}?controls=0&rel=0&modestbranding=1&disablekb=1&fs=0&iv_load_policy=3&playsinline=1&enablejsapi=1`}
+                        title={video.title}
+                        allow="autoplay; encrypted-media; picture-in-picture"
+                      />
+                    ) : (
+                      <div ref={player.youTubeHost} className="youtube-host" />
+                    )}
+                  </YouTubeScreen>
                   {!player.started && <img src={youTubePoster(video.youtubeId ?? '')} alt="" referrerPolicy="no-referrer" />}
                   <div className="youtube-shield" data-picture />
                 </div>
+              )}
+
+              {room && connected && !mini && !inNotebook && (
+                <Suspense fallback={null}>
+                  <FriendsInk room={room} picture={picture} video={player.videoRef} playing={playing} />
+                </Suspense>
               )}
 
               {player.error && video && !mini && (
@@ -1058,7 +1164,13 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   onVolume={(step) => setVolume(settings.volume + step)}
                   onBrightness={(step) => setBrightness(settings.filters.brightness + step)}
                   onSay={say}
+                  board={room?.board ?? null}
                 />
+              </Suspense>
+            )}
+            {room && !mini && (
+              <Suspense fallback={null}>
+                <RoomLayer room={room} away={together.away} isPanelOpen={Boolean(together.panel)} onOpen={openTogether} onSay={say} />
               </Suspense>
             )}
 
@@ -1111,6 +1223,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 clock={clock}
                 speed={speed}
                 video={player.videoRef}
+                youTube={isYouTube ? player.youTube.player : null}
                 source={video.sourceType}
                 boost={settings.audioEq.volumeBoost}
                 onClose={() => setStats(false)}
@@ -1211,6 +1324,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onPip={() => void togglePip()}
                 onTheater={toggleTheater}
                 onFullscreen={screen.toggle}
+                isTogether={room !== null}
+                onTogether={openTogether}
               />
             )}
             {mini && video && <MiniScrubBar clock={clock} onSeek={seek} />}
@@ -1263,7 +1378,12 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
           </div>
         </div>
 
-        {sidebar && !mini && (
+        {together.panel && !mini && (
+          <aside className="study-side together-side" aria-label="Watch together" data-own-scroll>
+            {together.panel}
+          </aside>
+        )}
+        {sidebar && !together.panel && !mini && (
           <Suspense fallback={null}>
             <StudySidebar
               tab={sidebar}

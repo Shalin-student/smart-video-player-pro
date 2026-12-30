@@ -1,6 +1,19 @@
 import type { Page } from 'playwright-core';
 import { afterEach, expect, it } from 'vitest';
-import { addFolder, type App, loaded, openApp, openLecture, pickSpeed, realSpeed, savedLibrary, videoNow, wait } from './app';
+import {
+  addFolder,
+  type App,
+  leaveFullscreen,
+  loaded,
+  openApp,
+  openLecture,
+  openSpeedMenu,
+  pickSpeed,
+  realSpeed,
+  savedLibrary,
+  videoNow,
+  wait,
+} from './app';
 
 let app: App;
 afterEach(async () => {
@@ -125,4 +138,41 @@ it('asks what is wanted when a link leads to one video of a playlist, and says s
   await links.fill('https://www.youtube.com/playlist?list=PLprivate00000000000000');
   await page.getByText('This playlist cannot be read').waitFor();
   expect(await page.getByRole('button', { name: 'Add video' }).isDisabled()).toBe(true);
+});
+
+it('shows YouTube a large screen, so that it sends its best picture', async () => {
+  app = await openApp();
+  const { page } = app;
+  await addFolder(page);
+  await openLinks(page);
+  await page.getByLabel('Links, one in each line').fill('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+  await page.getByRole('button', { name: 'Add video' }).click();
+  const sizes = () =>
+    page.evaluate(() => {
+      const screen = document.querySelector<HTMLElement>('.youtube-screen')!;
+      const [inner, outer] = [screen.getBoundingClientRect(), screen.parentElement!.getBoundingClientRect()];
+      // In the middle, and as large as it fits
+      const isNear = (a: number, b: number) => Math.abs(a - b) < 1.5;
+      const isInPlace =
+        isNear(inner.left + inner.right, outer.left + outer.right) &&
+        isNear(inner.top + inner.bottom, outer.top + outer.bottom) &&
+        (isNear(inner.width, outer.width) || isNear(inner.height, outer.height));
+      return { pixels: Math.round(screen.offsetWidth * devicePixelRatio), isInPlace };
+    });
+  await expect.poll(sizes).toEqual({ pixels: 3840, isInPlace: true });
+  // It keeps its size in fullscreen, so the video does not load again
+  await page.keyboard.press('f');
+  await wait(500);
+  expect((await sizes()).pixels).toBe(3840);
+  await leaveFullscreen(page);
+  await wait(500);
+  await openSpeedMenu(page);
+  await page.getByRole('switch', { name: 'Stats for nerds' }).click();
+  await page.locator('.video-stats').getByText('1080p of 2160p (4K)').waitFor();
+  // Somebody with little internet data can switch it off
+  await openSpeedMenu(page);
+  await page.getByRole('switch', { name: /Best YouTube quality/ }).click();
+  await expect.poll(async () => (await sizes()).pixels).toBeLessThan(1400);
+  expect((await sizes()).isInPlace).toBe(true);
+  await expect.poll(async () => (await savedLibrary(page))?.settings.youTubeSavesData, { timeout: 6000 }).toBe(true);
 });

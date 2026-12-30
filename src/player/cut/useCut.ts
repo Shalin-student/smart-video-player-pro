@@ -19,7 +19,8 @@ export type CutStep =
 interface Job {
   time: number;
   wasPlaying: boolean;
-  drawing: readonly PaintAction[];
+  /** What is drawn on the video: one layer of the student, and one of every friend who draws with him. */
+  drawing: readonly (readonly PaintAction[])[];
   small: CanvasRenderingContext2D | null;
   aspect: number;
   frame: HTMLCanvasElement | null;
@@ -126,7 +127,7 @@ export function useCut(options: Options) {
         stop();
         if (!frame) throw new Error('no picture');
         const { addDrawing } = await import('./cutOut');
-        addDrawing(frame, now.drawing, now.aspect);
+        for (const layer of now.drawing) addDrawing(frame, layer, now.aspect);
         hold(now, frame);
       }),
     [run, hold]
@@ -134,7 +135,7 @@ export function useCut(options: Options) {
 
   /** Holds the picture still, so that the student can pull a box. Resolves with the picture in the notebook. */
   const begin = useCallback(
-    (drawing: readonly PaintAction[] = []): Promise<Placed | null> => {
+    (drawing: Job['drawing'] = []): Promise<Placed | null> => {
       const { video, element, filters, getTime, isPlaying, pause: stop, onMessage } = latest.current;
       if (!video || job.current) return Promise.resolve(null);
       const el = video.sourceType === 'youtube' ? null : element.current;
@@ -158,7 +159,10 @@ export function useCut(options: Options) {
         if (frame && isReadable(frame)) {
           stop();
           void run(async () => {
-            if (drawing.length > 0) (await import('./cutOut')).addDrawing(frame, drawing, now.aspect);
+            if (drawing.length > 0) {
+              const { addDrawing } = await import('./cutOut');
+              for (const layer of drawing) addDrawing(frame, layer, now.aspect);
+            }
             hold(now, frame);
           });
           void load().catch(() => {}); // it is there when the box is pulled
@@ -197,7 +201,7 @@ export function useCut(options: Options) {
     const { video } = latest.current;
     if (!now?.frame || !video) return null;
     try {
-      return await (await load()).wholeBoard({ ...now, video, frame: now.frame });
+      return await (await load()).wholeBoard({ ...now, drawing: now.drawing.flat(), video, frame: now.frame });
     } catch {
       return null;
     }

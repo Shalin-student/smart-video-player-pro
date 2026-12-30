@@ -45,6 +45,8 @@ export interface SheetHooks {
   onPickColor?: (point: InkPoint) => void;
   onZoom?: (x: number, y: number) => void;
   onPointer?: (point: InkPoint) => void;
+  /** What is being drawn or moved right now, once per picture. Null when that is over. */
+  onLive?: (actions: PaintAction[] | null) => void;
   /** Width that is free for a text which starts at `x`. */
   textWidth: (x: number) => number;
   /** Keys that go down or up while something is typed. */
@@ -282,6 +284,8 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
           setMoving({ ...now.bounds, x: now.bounds.x + now.dx, y: now.bounds.y + now.dy });
         }
       } else if (now.kind === 'box') setFrameBox(boxOf(now.from, now.to));
+      const live = now.kind === 'ink' || now.kind === 'shape' ? [now.action] : now.kind === 'move' ? now.now : null;
+      if (live) latest.current.hooks.onLive?.(live);
     };
     const paintSoon = () => {
       if (frame === 0) frame = requestAnimationFrame(paint);
@@ -302,6 +306,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
       stop();
       clearTop();
       if (old.kind === 'ink' && old.action.kind === 'eraser') setVersion((n) => n + 1);
+      latest.current.hooks.onLive?.(null);
     };
 
     const startMove = (items: PaintAction[], handle: ResizeHandle | null, copies: boolean): Extract<Job, { kind: 'move' }> | null => {
@@ -558,6 +563,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
           break;
         }
       }
+      h.onLive?.(null);
     };
 
     const onDouble = (event: MouseEvent) => {

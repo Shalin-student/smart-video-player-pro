@@ -1,5 +1,5 @@
 /** What decides the speed right now. The first one that applies wins. */
-export type SpeedMode = 'recording' | 'hold' | 'adaptive' | 'manual';
+export type SpeedMode = 'recording' | 'room' | 'hold' | 'adaptive' | 'manual';
 
 export const MIN_SPEED = 0.25;
 export const MAX_SPEED = 4;
@@ -13,6 +13,8 @@ interface SpeedInputs {
   adaptiveRate: number | null;
   hold: boolean;
   recording: boolean;
+  /** The speed of the friend who leads, while several students watch together. */
+  room: number | null;
 }
 
 export interface SpeedSnapshot {
@@ -42,6 +44,7 @@ export function cleanSpeed(rate: number): number {
 
 export function decideSpeed(s: SpeedInputs): { mode: SpeedMode; rate: number } {
   if (s.recording) return { mode: 'recording', rate: 1 };
+  if (s.room !== null) return { mode: 'room', rate: s.room };
   if (s.hold) return { mode: 'hold', rate: HOLD_SPEED };
   if (s.adaptiveOn && s.adaptiveRate !== null) return { mode: 'adaptive', rate: s.adaptiveRate };
   return { mode: 'manual', rate: s.manual };
@@ -72,7 +75,7 @@ export class SpeedController {
     manual = 1,
     private readonly now: () => number = () => performance.now()
   ) {
-    this.inputs = { manual: cleanSpeed(manual), adaptiveOn: false, adaptiveRate: null, hold: false, recording: false };
+    this.inputs = { manual: cleanSpeed(manual), adaptiveOn: false, adaptiveRate: null, hold: false, recording: false, room: null };
     this.snapshot = this.makeSnapshot();
   }
 
@@ -109,6 +112,11 @@ export class SpeedController {
     this.change({ recording });
   }
 
+  /** Finer steps than a student can choose: a bit slower or faster brings two players to the same second. */
+  setRoom(rate: number | null): void {
+    this.change({ room: rate === null ? null : Math.max(MIN_SPEED, Math.min(MAX_SPEED, Math.round(rate * 1000) / 1000)) });
+  }
+
   /** Call when the player reports a new speed or starts something new. Puts the wanted speed back. */
   check(): void {
     const actual = this.target?.read() ?? null;
@@ -139,7 +147,14 @@ export class SpeedController {
 
   /** Speed the player should have now. */
   wanted(): number {
-    const { rate } = decideSpeed(this.inputs);
+    return this.fitting(this.inputs);
+  }
+  /** The speed that this student wants, whatever the others do. */
+  own(): number {
+    return this.fitting({ ...this.inputs, room: null });
+  }
+  private fitting(inputs: SpeedInputs): number {
+    const { rate } = decideSpeed(inputs);
     return this.target ? this.target.fit(rate) : rate;
   }
 

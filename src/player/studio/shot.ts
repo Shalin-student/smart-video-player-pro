@@ -48,8 +48,8 @@ function drawPicture(ctx: CanvasRenderingContext2D, scene: Scene, scale: number)
   return false;
 }
 
-/** The paused picture with everything that is drawn on it. */
-export function takeShot(scene: Scene, actions: readonly PaintAction[], scale: number): Shot | null {
+/** The paused picture with everything that is drawn on it. Every friend who draws with the student has a layer of his own. */
+export function takeShot(scene: Scene, layers: readonly (readonly PaintAction[])[], scale: number): Shot | null {
   const make = (withPicture: boolean): Shot => {
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(FRAME_W * scale);
@@ -61,13 +61,15 @@ export function takeShot(scene: Scene, actions: readonly PaintAction[], scale: n
       ctx.font = `800 ${30 * scale}px sans-serif`;
       ctx.fillText(`Lecture at ${scene.time}`, 32 * scale, 56 * scale);
     }
-    // Drawings have their own layer, so that the eraser never removes the picture
-    const ink = document.createElement('canvas');
-    ink.width = canvas.width;
-    ink.height = canvas.height;
-    const inkCtx = ink.getContext('2d')!;
-    for (const action of actions) drawActionOnContext(inkCtx, action, scale, scale);
-    ctx.drawImage(ink, 0, 0);
+    // Drawings are not on the picture itself, so that the eraser never removes it
+    for (const actions of layers) {
+      const ink = document.createElement('canvas');
+      ink.width = canvas.width;
+      ink.height = canvas.height;
+      const inkCtx = ink.getContext('2d')!;
+      for (const action of actions) drawActionOnContext(inkCtx, action, scale, scale);
+      ctx.drawImage(ink, 0, 0);
+    }
     return { jpeg: canvas.toDataURL('image/jpeg', 0.9), width: canvas.width, height: canvas.height };
   };
   try {

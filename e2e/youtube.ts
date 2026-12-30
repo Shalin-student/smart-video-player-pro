@@ -61,6 +61,8 @@ function youTube() {
     getDuration = () => 600;
     getPlayerState = () => this.state;
     getVideoLoadedFraction = () => 0.5;
+    getPlaybackQuality = () => 'hd1080';
+    getAvailableQualityLevels = () => ['hd2160', 'hd1080', 'large', 'auto'];
     getPlaylist = () =>
       ((window as unknown as { youTubeLists?: Record<string, string[]> }).youTubeLists ?? {})[this.options.playerVars?.list ?? ''] ?? null;
     getVideoData = () => ({ video_id: this.options.videoId, title: `Lecture ${this.options.videoId}` });

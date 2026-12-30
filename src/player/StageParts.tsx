@@ -20,6 +20,7 @@ import {
 import { PartySignIcon } from '../components/rank/PartySignIcon';
 import type { Party } from '../game/parties';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
+import type { YTPlayerInstance } from '../lib/youtubeBridge';
 import { VideoItem } from '../types/player';
 import { formatTime } from '../utils/format';
 import { PlaybackClock, useClock } from './clock';
@@ -27,6 +28,7 @@ import { PauseIcon, PlayIcon } from './icons';
 import { useFlash } from './useFlash';
 import { SpeedController } from './speed/SpeedController';
 import { formatSpeed, useSpeed } from './speed/useSpeed';
+import { youTubeQuality } from './YouTubeScreen';
 
 /* ---------- Time ---------- */
 
@@ -385,10 +387,12 @@ export const StatsHud: React.FC<{
   clock: PlaybackClock;
   speed: SpeedController;
   video: React.RefObject<HTMLVideoElement | null>;
+  /** Null when the lecture is not from YouTube. */
+  youTube: React.RefObject<YTPlayerInstance | null> | null;
   source: string;
   boost: number;
   onClose: () => void;
-}> = ({ clock, speed, video, source, boost, onClose }) => {
+}> = ({ clock, speed, video, youTube, source, boost, onClose }) => {
   const time = useClock(clock, (c) => formatTime(c.time, true));
   const rate = useSpeed(speed, (s) => `${formatSpeed(s.heldAt ?? s.rate)} (${s.heldAt === null ? s.mode : 'held by the browser'})`);
   const [picture, setPicture] = useState({ size: '-', dropped: 0, total: 0, buffered: 0 });
@@ -396,8 +400,13 @@ export const StatsHud: React.FC<{
     const read = () => {
       const el = video.current;
       const quality = el?.getVideoPlaybackQuality?.();
+      const player = youTube?.current;
       setPicture({
-        size: el?.videoWidth ? `${el.videoWidth}×${el.videoHeight}` : '-',
+        size: youTube
+          ? youTubeQuality(player?.getPlaybackQuality?.(), player?.getAvailableQualityLevels?.())
+          : el?.videoWidth
+            ? `${el.videoWidth}×${el.videoHeight}`
+            : '-',
         dropped: quality?.droppedVideoFrames ?? 0,
         total: quality?.totalVideoFrames ?? 0,
         buffered: clock.duration > 0 ? Math.round((clock.buffered / clock.duration) * 100) : 0,
@@ -406,15 +415,15 @@ export const StatsHud: React.FC<{
     read();
     const timer = window.setInterval(read, 1000);
     return () => window.clearInterval(timer);
-  }, [video, clock]);
+  }, [video, youTube, clock]);
   const rows: [string, string][] = [
     ['Source', source],
-    ['Size', picture.size],
+    [youTube ? 'Quality' : 'Size', picture.size],
     ['Time', time],
     ['Speed', rate],
     ['Volume boost', `${boost}%`],
     ['Buffered', `${picture.buffered}%`],
-    ['Dropped frames', `${picture.dropped} / ${picture.total}`],
+    ...(youTube ? [] : [['Dropped frames', `${picture.dropped} / ${picture.total}`] as [string, string]]),
   ];
   return (
     <div className="video-stats" data-own-scroll>

@@ -19,17 +19,29 @@ function fakePlayer(rate = 1) {
 }
 
 describe('who decides the speed', () => {
-  const base = { manual: 1.5, adaptiveOn: true, adaptiveRate: 1.8, hold: true, recording: true };
+  const base = { manual: 1.5, adaptiveOn: true, adaptiveRate: 1.8, hold: true, recording: true, room: 1.4 };
 
-  it('recording, then holding, then Smart Adaptive, then the chosen speed', () => {
+  it('recording, then the friends in the room, then holding, then Smart Adaptive, then the chosen speed', () => {
     expect(decideSpeed(base)).toEqual({ mode: 'recording', rate: 1 });
-    expect(decideSpeed({ ...base, recording: false })).toEqual({ mode: 'hold', rate: 2 });
-    expect(decideSpeed({ ...base, recording: false, hold: false })).toEqual({ mode: 'adaptive', rate: 1.8 });
-    expect(decideSpeed({ ...base, recording: false, hold: false, adaptiveOn: false })).toEqual({ mode: 'manual', rate: 1.5 });
+    expect(decideSpeed({ ...base, recording: false })).toEqual({ mode: 'room', rate: 1.4 });
+    const alone = { ...base, recording: false, room: null };
+    expect(decideSpeed(alone)).toEqual({ mode: 'hold', rate: 2 });
+    expect(decideSpeed({ ...alone, hold: false })).toEqual({ mode: 'adaptive', rate: 1.8 });
+    expect(decideSpeed({ ...alone, hold: false, adaptiveOn: false })).toEqual({ mode: 'manual', rate: 1.5 });
+  });
+
+  it('knows the own speed of the student while he watches with others', () => {
+    const speed = new SpeedController(1.5);
+    const player = fakePlayer();
+    speed.attach(player);
+    speed.setRoom(1.03);
+    expect([player.rate, speed.wanted(), speed.own()]).toEqual([1.03, 1.03, 1.5]);
+    speed.setRoom(null);
+    expect(player.rate).toBe(1.5);
   });
 
   it('Smart Adaptive without a plan leaves the chosen speed alone', () => {
-    expect(decideSpeed({ ...base, recording: false, hold: false, adaptiveRate: null }).rate).toBe(1.5);
+    expect(decideSpeed({ ...base, recording: false, room: null, hold: false, adaptiveRate: null }).rate).toBe(1.5);
   });
 
   it('only accepts speeds from 0.25x to 4x', () => {

@@ -69,10 +69,6 @@
   --btn: var(--pink);
   --btn-ink: var(--on-tint);
 }
-.btn.is-orange {
-  --btn: var(--orange);
-  --btn-ink: var(--on-tint);
-}
 .cards-all {
   display: grid;
   gap: 10px;

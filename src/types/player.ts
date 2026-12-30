@@ -212,6 +212,8 @@ export interface PlayerSettings {
   autoCompleteThreshold: number; // 0.85 - 0.99 (default 0.95)
   ambientGlow: boolean;
   showThumbPreview: boolean;
+  /** YouTube in the quality that fits the size on the page. Missing or false: always the best one. */
+  youTubeSavesData?: boolean;
   subtitleStyle: SubtitleStyle;
   filters: VideoFilters;
   audioEq: AudioEqSettings;

@@ -15,6 +15,7 @@ import type { CardDraft } from './components/Flashcards';
 import { HomeView } from './components/HomeView';
 import { TabNotice } from './components/TabNotice';
 import { UndoBar } from './components/UndoBar';
+import { Window } from './components/Window';
 import { marked, monkEnded, noted, openDay, readNews, reviewed, studied, withoutHistory } from './game/engine';
 import { itemOf } from './game/items';
 import { MonkMode, useMonk } from './game/MonkMode';
@@ -27,7 +28,8 @@ import { calculateStreaks } from './lib/storage';
 import { currentPlan } from './lib/studyPlan';
 import { useDrag } from './player/useDrag';
 import type { LoopRange, StartRequest } from './player/usePlayback';
-import type { StageActions, StageController } from './player/VideoStage';
+import type { StageActions, StageController, StageTogether } from './player/VideoStage';
+import { useTogether } from './together/useTogether';
 import { AppView, Flashcard, LoopMode, PlayerSettings, ThemeMode } from './types/player';
 import { generateId, toLocalDateKey } from './utils/format';
 
@@ -57,6 +59,8 @@ const LocalLoginScreen = lazy(() => import('./components/LocalLoginScreen').then
 const PwaInstallModal = lazy(() => import('./components/PwaInstallModal').then((m) => ({ default: m.PwaInstallModal })));
 const Flashcards = lazy(() => import('./components/Flashcards').then((m) => ({ default: m.Flashcards })));
 const ReconnectDialog = lazy(() => import('./components/ReconnectDialog').then((m) => ({ default: m.ReconnectDialog })));
+const TogetherPanel = lazy(() => import('./together/TogetherPanel').then((m) => ({ default: m.TogetherPanel })));
+const RoomChip = lazy(() => import('./together/RoomLayer').then((m) => ({ default: m.RoomChip })));
 
 const NO_RANGE: LoopRange = { a: null, b: null };
 const LOOP_ORDER: LoopMode[] = ['off', 'single', 'playlist'];
@@ -80,6 +84,8 @@ interface OpenHow {
   page?: number;
 }
 const isDemo = (playlist: { id: string }) => playlist.id.startsWith('pl-stress-');
+/** Videos that came through a room are kept here. */
+const TOGETHER_LIST = 'Watched together';
 
 export function App() {
   const [toasts] = useState(() => new ToastStore());
@@ -446,6 +452,39 @@ export function App() {
     [latest, update, notify, go]
   );
 
+  /* ---------- Watching with friends ---------- */
+
+  const together = useTogether({
+    playlists: state.playlists,
+    video: playerUsed ? video : null,
+    open: (playlistId, videoId) => open(playlistId, videoId),
+    addLink: (item) => files.importLinks([item], togetherList(), TOGETHER_LIST),
+    addFiles: (picked, handles) => files.importFiles(picked, togetherList(), TOGETHER_LIST, handles),
+    notify,
+  });
+  const togetherList = () => latest.current.playlists.find((p) => p.name === TOGETHER_LIST)?.id ?? 'new';
+  const { room, isOpen: togetherOpen, isLed, away, setOpen: openTogether } = together;
+  // Next to the player it is a panel. On another page it would be a window that nobody has asked for
+  const wasInPlayer = useRef(playerView);
+  useEffect(() => {
+    if (wasInPlayer.current && !playerView) openTogether(false);
+    wasInPlayer.current = playerView;
+  }, [playerView, openTogether]);
+  const stageTogether = useMemo<StageTogether>(
+    () => ({
+      room,
+      isLed,
+      away,
+      panel: togetherOpen ? (
+        <Suspense fallback={null}>
+          <TogetherPanel together={together} profileName={settings.profile.displayName} />
+        </Suspense>
+      ) : null,
+      onToggle: () => openTogether(!togetherOpen),
+    }),
+    [room, isLed, away, together, togetherOpen, openTogether, settings.profile.displayName]
+  );
+
   /* ---------- Theme, install, keyboard ---------- */
 
   // A palette from the store changes the colours of the Neobrutalism look
@@ -519,6 +558,7 @@ export function App() {
     deletingId !== null ||
     installOpen ||
     cards !== null ||
+    (!playerView && together.isOpen) ||
     onBreak;
 
   const tabMessage = (
@@ -624,6 +664,7 @@ export function App() {
               startPage={startPage}
               controller={player}
               actions={actions}
+              together={stageTogether}
             />
           </Suspense>
         </div>
@@ -789,11 +830,20 @@ export function App() {
           onCustomize={() => setCustomizeTab('hub')}
           onSearch={() => setPaletteOpen(true)}
           onCards={() => setCards('open')}
+          onTogether={() => openTogether(true)}
           onTheme={pickTheme}
         />
       )}
 
       <Suspense fallback={null}>
+        {!playerView && togetherOpen && (
+          <Window title="Watch together" onClose={() => openTogether(false)} testId="together-window">
+            <div className="tg-window">
+              <TogetherPanel together={together} profileName={settings.profile.displayName} isInWindow />
+            </div>
+          </Window>
+        )}
+        {!playerView && !togetherOpen && room && <RoomChip room={room} isFloating onClick={() => openTogether(true)} />}
         {importTarget !== null && (
           <ImportModal
             playlists={state.playlists}
@@ -842,6 +892,7 @@ export function App() {
             onNavigate={go}
             onOpenImport={() => (playerView ? actions.openImport() : setImportTarget('new'))}
             onOpenCards={() => setCards('open')}
+            onTogether={() => openTogether(true)}
             canInstall={!isInstalled}
             onInstall={() => void install()}
             onSelectTheme={pickTheme}

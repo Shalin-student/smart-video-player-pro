@@ -14,6 +14,7 @@ interface CommandPaletteProps {
   onNavigate: (view: AppView) => void;
   onOpenImport: () => void;
   onOpenCards: () => void;
+  onTogether: () => void;
   onInstall: () => void;
   onSelectTheme: (theme: ThemeMode) => void;
   onSetSpeed: (rate: number) => void;
@@ -43,6 +44,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
     const commands: [string, string, () => void][] = [
       ['Add lectures', 'import upload folder youtube', p.onOpenImport],
       ['Repeat flashcards', 'cards review', p.onOpenCards],
+      ['Watch together', 'friends room code party chat sync draw', p.onTogether],
       ['My playlists', 'home library', () => p.onNavigate('home')],
       ['Knowledge Universe', 'star map sky constellation library stars', () => p.onNavigate('universe')],
       ['My progress', 'analytics dashboard heatmap storage backup', () => p.onNavigate('analytics')],

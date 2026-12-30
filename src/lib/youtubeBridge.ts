@@ -15,6 +15,9 @@ export interface YTPlayerInstance {
   getDuration: () => number;
   getPlayerState: () => number;
   getVideoLoadedFraction?: () => number;
+  /** YouTube only tells them. Nobody can set them. */
+  getPlaybackQuality?: () => string;
+  getAvailableQualityLevels?: () => string[];
   /** The videos of a playlist, 200 at most. */
   getPlaylist?: () => string[] | null;
   getVideoData?: () => { video_id?: string; title?: string; author?: string };

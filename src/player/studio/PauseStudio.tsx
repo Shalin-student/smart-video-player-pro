@@ -14,7 +14,9 @@ import '../../styles/studio.css';
 import { PdfQueueItem, VideoFilters } from '../../types/player';
 import { formatTime } from '../../utils/format';
 import { PlaybackClock } from '../clock';
+import type { Board } from '../../together/Board';
 import type { StudyTab } from '../StudySidebar';
+import { useFrame } from '../useFrame';
 import { KeyOwner } from '../usePlayerShortcuts';
 import { colorAt, FRAME_W, loadPoster, Scene, Shot, takeShot } from './shot';
 
@@ -23,6 +25,8 @@ type NewPage = Omit<PdfQueueItem, 'id' | 'videoId' | 'playlistId' | 'createdAt'>
 export interface StudioHandle extends KeyOwner {
   /** Plays on, or asks first when something is not saved. */
   resume: () => void;
+  /** A friend plays on for everybody. What was drawn here goes into the PDF without a question. */
+  keep: () => void;
 }
 
 interface PauseStudioProps {
@@ -42,7 +46,7 @@ interface PauseStudioProps {
   onQueue: (pages: NewPage[]) => void;
   onExportPdf: (pages?: NewPage[]) => void;
   /** Lets the student cut a part out of the picture, with everything that is drawn on it. It goes into the notebook. */
-  onCut: (drawing: readonly PaintAction[]) => void;
+  onCut: (drawing: readonly (readonly PaintAction[])[]) => void;
   onResume: () => void;
   onLeave: () => void;
   onVolume: (step: number) => void;
@@ -50,6 +54,8 @@ interface PauseStudioProps {
   onSay: (text: string) => void;
   /** While the student draws, the picture makes room for the tools and the normal controls go away. */
   onRoom: (room: RibbonRoom | null) => void;
+  /** Friends who watch together see every line while it is drawn, and draw on the same picture. */
+  board: Board | null;
 }
 
 const PAGE = 'picture';
@@ -57,37 +63,6 @@ const newDrawing = () => [{ id: PAGE, actions: [], updatedAt: '' }];
 /** Without a tool, only these move. A click into a large shape or on the picture itself plays on. */
 const GRABBED: PaintAction['kind'][] = ['pen', 'text', 'arrow', 'doubleArrow', 'dashedLine'];
 const ZOOMS = [1, 1.5, 2, 3];
-
-interface Frame {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  aspect: number;
-}
-
-/** Where the picture really is inside the player: drawings must stay on it when the size changes. */
-function useFrame(picture: RefObject<HTMLElement | null>, video: RefObject<HTMLVideoElement | null>, on: boolean) {
-  const [frame, setFrame] = useState<Frame | null>(null);
-  useLayoutEffect(() => {
-    const area = picture.current;
-    if (!area || !on) return;
-    const measure = () => {
-      const { clientWidth: w, clientHeight: h } = area;
-      if (w === 0 || h === 0) return;
-      const el = video.current;
-      const aspect = el && el.videoWidth > 0 ? el.videoWidth / el.videoHeight : 16 / 9;
-      const width = Math.min(w, h * aspect);
-      const height = width / aspect;
-      setFrame({ left: (w - width) / 2, top: (h - height) / 2, width, height, aspect });
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(area);
-    return () => observer.disconnect();
-  }, [picture, video, on]);
-  return frame;
-}
 
 /** Everything that can be done with the paused picture: draw, write, take a part of it, collect pages for the PDF. */
 const PauseStudio: React.FC<PauseStudioProps> = (p) => {
@@ -201,14 +176,17 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     width: shot.width,
     height: shot.height,
   });
+  const layers = () => [...(p.board?.layers() ?? []), store.page().actions];
   /** What was done in this pause, as pages. Drawings that are on no picture yet get one. */
   const collect = (): NewPage[] => {
     const text = noteText.current.trim() || undefined;
     const pages = shots.map((shot, i) => pageOf(shot, shot.label, i === 0 ? text : undefined));
     const { actions } = store.page();
-    if ((actions.length > 0 && actions !== pictured.current) || (pages.length === 0 && text)) {
-      const shot = takeShot(scene(), actions, 1280 / FRAME_W);
-      if (shot) pages.push(pageOf(shot, actions.length > 0 ? 'Drawing on the video' : 'Note', pages.length === 0 ? text : undefined));
+    const isTogether = layers().length > 1;
+    if ((actions.length > 0 && actions !== pictured.current) || (pages.length === 0 && (text || isTogether))) {
+      const shot = takeShot(scene(), layers(), 1280 / FRAME_W);
+      const label = isTogether ? 'Drawn together' : actions.length > 0 ? 'Drawing on the video' : 'Note';
+      if (shot) pages.push(pageOf(shot, label, pages.length === 0 ? text : undefined));
     }
     return pages;
   };
@@ -234,7 +212,16 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
   const askOrResume = () => {
     store.finishTyping();
     if (store.page().actions.length > 0 || hasWork) setAsking(true);
-    else resume();
+    else resume(collect());
+  };
+  const keep = () => {
+    store.finishTyping();
+    const pages = collect();
+    if (pages.length > 0) {
+      p.onQueue(pages);
+      p.onSay('Your drawing is saved for the PDF');
+    }
+    start();
   };
   const exportNow = () => {
     const pages = collect();
@@ -255,7 +242,7 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     store.finishTyping();
     const { actions } = store.page();
     pictured.current = actions;
-    addShot(takeShot(scene(), actions, 1280 / FRAME_W), 'Picture of the lecture', 'Picture added to the PDF');
+    addShot(takeShot(scene(), layers(), 1280 / FRAME_W), 'Picture of the lecture', 'Picture added to the PDF');
   };
 
   /* ---------- Drawing ---------- */
@@ -273,9 +260,9 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
   };
   const cut = () => {
     store.finishTyping();
-    p.onCut(store.page().actions);
+    p.onCut(layers());
   };
-  const doing = { write, askOrResume, scene, zoomTo, cut };
+  const doing = { write, askOrResume, scene, zoomTo, cut, keep };
   const latest = useRef({ p, asking, doing });
   latest.current = { p, asking, doing };
 
@@ -300,7 +287,9 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
       onZoom: (x, y) => now().zoomTo((k) => ZOOMS.find((step) => step > k + 0.05) ?? 1, x, y),
       onPointer: (point) => {
         pointer.current = point;
+        latest.current.p.board?.shareCursor(point);
       },
+      onLive: (actions) => latest.current.p.board?.shareLive(actions),
       textWidth: (x) => FRAME_W - x - 24,
       onTypingKey: (event) => {
         if (event.type !== 'keydown') return;
@@ -342,12 +331,25 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
       keyUp: keys.keyUp,
       release: keys.release,
       resume: () => latest.current.doing.askOrResume(),
+      keep: () => latest.current.doing.keep(),
     };
     return () => {
       keys.release();
       handle.current = null;
     };
   }, [open, handle, keys]);
+
+  const { board } = p;
+  useEffect(() => {
+    if (!board || !open) return;
+    const share = () => board.share(store.page().actions);
+    share();
+    const stop = store.subscribe(share);
+    return () => {
+      stop();
+      board.share([]);
+    };
+  }, [board, open, store]);
 
   useDrawClipboard(store, open && !asking, (data) => {
     const images = imagesIn(data);

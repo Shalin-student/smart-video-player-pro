@@ -35,6 +35,8 @@ interface AppOptions extends Pick<BrowserContextOptions, 'viewport' | 'hasTouch'
   before?: () => void;
   /** Playlists that YouTube has. */
   youTube?: YouTubeLists;
+  /** Where friends find each other with a code, in place of the public helpers. */
+  helper?: string;
 }
 
 /**
@@ -47,6 +49,7 @@ export async function openApp({
   isNew = false,
   before,
   youTube,
+  helper,
   viewport = { width: 1440, height: 900 },
   ...device
 }: AppOptions = {}): Promise<App> {
@@ -79,6 +82,7 @@ export async function openApp({
   });
   if (!isNew) await page.addInitScript(() => localStorage.setItem('svpp-opened', '1'));
   if (before) await page.addInitScript(before);
+  if (helper) await page.addInitScript((url) => localStorage.setItem('svpp-together-helpers', JSON.stringify([url])), helper);
   if (library) {
     await page.addInitScript((state) => {
       if (!localStorage.getItem('smart-video-player-pro:v2')) localStorage.setItem('smart-video-player-pro:v2', state);

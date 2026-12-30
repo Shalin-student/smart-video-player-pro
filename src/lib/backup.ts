@@ -207,6 +207,7 @@ export const SETTINGS_FIELD_POLICY = {
   autoCompleteThreshold: 'transform',
   ambientGlow: 'transform',
   showThumbPreview: 'transform',
+  youTubeSavesData: 'transform',
   subtitleStyle: 'transform',
   filters: 'transform',
   audioEq: 'transform',
@@ -591,6 +592,7 @@ function sanitizeExportSettings(raw: Partial<PlayerSettings> | undefined): Backu
     ambientGlow: typeof s.ambientGlow === 'boolean' ? s.ambientGlow : DEFAULT_SETTINGS.ambientGlow,
     showThumbPreview:
       typeof s.showThumbPreview === 'boolean' ? s.showThumbPreview : DEFAULT_SETTINGS.showThumbPreview,
+    ...(s.youTubeSavesData === true ? { youTubeSavesData: true } : {}),
     subtitleStyle,
     filters,
     audioEq,
@@ -1222,6 +1224,7 @@ function validateAndRepairSettings(raw: Record<string, unknown>, repairs: Repair
     autoCompleteThreshold,
     ambientGlow,
     showThumbPreview,
+    ...(raw.youTubeSavesData === true ? { youTubeSavesData: true } : {}),
     subtitleStyle,
     filters,
     audioEq,
