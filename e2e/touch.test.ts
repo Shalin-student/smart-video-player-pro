@@ -79,6 +79,25 @@ describe('the player on a phone', () => {
     await sheet.waitFor({ state: 'detached' });
     await page.getByRole('complementary', { name: 'Study tools' }).waitFor();
   });
+
+  it.each([
+    ['upright', PHONE],
+    ['sideways', PHONE_SIDEWAYS],
+  ])('leads to the drawing tools with one tap in fullscreen, held %s', async (_, device) => {
+    const { page } = await start(device);
+    await page.getByTestId('play-button').tap();
+    await wait(600);
+    await page.getByTestId('fullscreen-button').tap();
+    await wait(600);
+    // The buttons may have gone by now: a tap brings them back
+    if ((await page.getByTestId('player-controls').getAttribute('class'))!.includes('is-hidden')) {
+      await page.locator('.picture').tap({ position: { x: 60, y: 60 } });
+      await wait(400);
+    }
+    await page.getByTestId('play-button').tap();
+    await page.getByRole('button', { name: 'Write on the video' }).tap({ timeout: 4000 }); // No other button may lie on it
+    await page.getByTestId('tool-pen').first().waitFor();
+  });
 });
 
 describe('fingers on the video', () => {

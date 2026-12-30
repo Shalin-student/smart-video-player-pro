@@ -179,7 +179,7 @@
 }
 [data-theme]:not([data-theme='neobrutalism']) .cut-bar {
   border: 1px solid var(--line);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
 }
 
 .cut.is-asking {
@@ -219,7 +219,7 @@
 }
 [data-theme]:not([data-theme='neobrutalism']) .cut-ask {
   border: 1px solid var(--line);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
 }
 
 /* For the blink of an eye only the video itself is on the screen, to take its picture from there */
@@ -228,55 +228,8 @@
 [data-photographed] .toast-stack {
   visibility: hidden !important;
 }
-
-/* In the notebook: the buttons that lie on the drawn times */
-.time-pill {
-  position: absolute;
-  z-index: 2;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-/* A finger needs more room than the pill has on a small screen */
-.time-pill::before {
-  content: '';
-  position: absolute;
-  inset: -9px;
-}
-@media (hover: hover) {
-  .time-pill:hover {
-    outline: 4px solid #2563eb;
-  }
-}
-.time-pill:focus-visible {
-  outline: 4px solid #2563eb;
-}
-.page-fresh {
-  position: absolute;
-  z-index: 2;
-  outline: 5px solid #ffe033;
-  box-shadow: 0 0 0 9px #0a0a0a;
-  pointer-events: none;
-  animation: page-fresh 1.5s ease-out both;
-}
-@keyframes page-fresh {
-  0% {
-    opacity: 0;
-    scale: 1.12;
-  }
-  25%,
-  60% {
-    opacity: 1;
-    scale: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  .cut-box.is-captured,
-  .page-fresh {
+  .cut-box.is-captured {
     animation-duration: 0.01s;
   }
 }

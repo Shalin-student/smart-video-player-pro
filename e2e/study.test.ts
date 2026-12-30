@@ -31,8 +31,8 @@ afterEach(async () => {
 /** The library is saved a moment after a change. */
 const SAVED = { timeout: 8000 };
 
-const start = async () => {
-  app = await openApp();
+const start = async (options?: Parameters<typeof openApp>[0]) => {
+  app = await openApp(options);
   await addFolder(app.page);
   return app.page;
 };
@@ -72,6 +72,18 @@ describe('notes and flashcards', () => {
     await cards.getByText('All cards are done for now').waitFor();
     await cards.getByRole('tab', { name: 'All cards (1)' }).click();
     expect(await cards.innerText()).toMatch(/again on/);
+  });
+
+  it.each([1440, 900])('the window for a note lies over the study tools on a screen of %i pixels', async (width) => {
+    const page = await start({ viewport: { width, height: 800 } });
+    await openSpeedMenu(page);
+    await page.getByRole('button', { name: 'Notes' }).click();
+    await page.getByRole('complementary', { name: 'Study tools' }).waitFor();
+    await page.keyboard.press('b');
+    const note = page.getByRole('dialog', { name: 'Quick note' });
+    await page.keyboard.type('Over everything');
+    await note.getByRole('button', { name: /^Save/ }).click({ timeout: 4000 }); // Only works when nothing lies on it
+    await page.getByRole('complementary', { name: 'Study tools' }).getByText('Over everything').waitFor();
   });
 });
 

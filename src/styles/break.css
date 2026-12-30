@@ -58,7 +58,7 @@
 .break-card li b {
   font: 800 16px var(--font-head);
 }
-.break-card .import-buttons {
+.break-card .btn-row {
   justify-content: center;
 }
 @keyframes break-in {

@@ -180,3 +180,54 @@
   border-width: 2px;
   box-shadow: none;
 }
+
+/* The buttons that lie on the drawn times */
+.time-pill {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+/* A finger needs more room than the pill has on a small screen */
+.time-pill::before {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+@media (hover: hover) {
+  .time-pill:hover {
+    outline: 4px solid #2563eb;
+  }
+}
+.time-pill:focus-visible {
+  outline: 4px solid #2563eb;
+}
+.page-fresh {
+  position: absolute;
+  z-index: 2;
+  outline: 5px solid #ffe033;
+  box-shadow: 0 0 0 9px #0a0a0a;
+  pointer-events: none;
+  animation: page-fresh 1.5s ease-out both;
+}
+@keyframes page-fresh {
+  0% {
+    opacity: 0;
+    scale: 1.12;
+  }
+  25%,
+  60% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-fresh {
+    animation-duration: 0.01s;
+  }
+}

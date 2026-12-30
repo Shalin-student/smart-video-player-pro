@@ -82,7 +82,7 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ state, onClearNotes,
         </div>
       </dl>
       {!copies.persistent && <p>Your browser may delete app data when the disk gets full. A backup from time to time keeps you safe.</p>}
-      <div className="import-buttons">
+      <div className="btn-row">
         <button type="button" className="btn is-small" onClick={() => setQuestion('notes')}>
           <Trash2 size={15} /> Delete notes
         </button>

@@ -89,7 +89,7 @@ const BreakScreen: React.FC<{ minutes: number; timer: StudyTimer; onPlay: () => 
         <p className="num">
           Break: <b>{formatTime(seconds)}</b>
         </p>
-        <div className="import-buttons">
+        <div className="btn-row">
           <button type="button" className="btn is-yellow" autoFocus onClick={timer.closeBreak}>
             Keep it paused
           </button>

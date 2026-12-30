@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import { PaintShapeGlyph } from '../components/PaintShapeGlyph';
 import { isShapeTool, PaintTool, SHAPE_LABELS, ShapeKind } from '../lib/pauseCanvas';
-import { Popover, useMedia } from '../player/Popover';
+import { useMedia } from '../app/useMedia';
+import { Popover } from '../player/Popover';
 import '../styles/draw.css';
 import { DrawStore, useDraw } from './DrawStore';
 import { BrushPanel, Palette, ShapePanel, Sliders, TextTools } from './panels';

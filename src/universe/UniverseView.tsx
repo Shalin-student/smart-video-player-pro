@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CircleHelp, LayoutGrid, LocateFixed, Menu, Minus, Orbit, Plus, Search, Star as StarIcon, Telescope as TelescopeIcon, X } from 'lucide-react';
 import { writtenPages } from '../notebook/pages';
-import { useMedia } from '../player/Popover';
+import { useMedia } from '../app/useMedia';
 import '../styles/universe.css';
 import type { AppView, PlayerAppState } from '../types/player';
 import type { LastLook } from './journey';

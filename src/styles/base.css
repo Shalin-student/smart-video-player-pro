@@ -441,6 +441,13 @@ p {
   }
 }
 
+.btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
 /* ---------- Cards, chips, fields ---------- */
 
 .card {

@@ -126,7 +126,7 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = (p) => {
               on={hub.showContinueBanner}
               onChange={(showContinueBanner) => setHub({ showContinueBanner })}
             />
-            <div className="import-buttons">
+            <div className="btn-row">
               <button type="button" className="btn is-small" onClick={() => onUpdateSettings((s) => ({ ...s, hub: DEFAULT_HUB_CUSTOMIZATION }))}>
                 Use the standard texts
               </button>

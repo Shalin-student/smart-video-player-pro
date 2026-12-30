@@ -1,19 +1,9 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { useMedia } from '../app/useMedia';
 
 const SMALL = '(max-width: 720px), (max-height: 500px)';
-
-export function useMedia(query: string): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      const list = window.matchMedia(query);
-      list.addEventListener('change', onChange);
-      return () => list.removeEventListener('change', onChange);
-    },
-    () => window.matchMedia(query).matches
-  );
-}
 
 /** Menu above (or below) a button of the player. On a small screen it is a sheet that comes up from the bottom edge. */
 export const Popover: React.FC<{

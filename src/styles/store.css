@@ -140,15 +140,3 @@
 .is-rising i {
   rotate: 0deg;
 }
-.party-coin {
-  display: inline-grid;
-  place-items: center;
-  width: 1.2em;
-  height: 1.2em;
-  border: 2px solid #0a0a0a;
-  border-radius: 50%;
-  background: currentColor;
-}
-.party-coin svg {
-  color: #0a0a0a;
-}

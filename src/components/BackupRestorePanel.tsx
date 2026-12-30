@@ -221,7 +221,7 @@ export const BackupRestorePanel: React.FC<BackupRestorePanelProps> = (p) => {
         </details>
       )}
 
-      <div className="import-buttons">
+      <div className="btn-row">
         <button type="button" className="btn is-yellow" disabled={!canSave} onClick={() => void saveBackup()}>
           <Download size={16} /> {busy === 'save' ? 'One moment…' : 'Save a backup'}
         </button>

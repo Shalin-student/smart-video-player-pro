@@ -233,7 +233,7 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
                 ? 'Every .srt / .vtt file finds its lecture by number or name (01.srt, 01.hi.vtt, 01.gu.srt).'
                 : 'Drop a folder or videos here, or choose them:'}
             </p>
-            <div className="import-buttons">
+            <div className="btn-row">
               <button type="button" className="btn is-yellow" disabled={busy} onClick={pickFolder}>
                 <FolderOpen size={17} /> {busy ? 'One moment…' : 'Pick folder'}
               </button>

@@ -83,7 +83,9 @@ const NotesTab: React.FC<StudySidebarProps> = (p) => {
     return (
       <p className="study-empty">
         <strong>No notes yet</strong>
-        Press <span className="kbd">B</span> while a lecture plays to write one, or draw on the paused video and save the page.
+        <span>
+          Press <span className="kbd">B</span> while a lecture plays to write one, or draw on the paused video and save the page.
+        </span>
       </p>
     );
   }

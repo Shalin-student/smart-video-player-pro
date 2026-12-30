@@ -52,6 +52,10 @@
   position: relative;
   isolation: isolate;
 }
+/* The window for a note lies over the study tools next to the video */
+.stage-place:has(.note-back) {
+  z-index: 901;
+}
 .stage {
   container: stage / inline-size;
   position: relative;
@@ -1161,6 +1165,24 @@
 .video-stats dd {
   margin: 0;
   text-align: right;
+}
+
+/* Opens the drawing tools on a small screen: between the time and the button for fullscreen, or above them */
+.write-here {
+  position: absolute;
+  z-index: 11;
+  bottom: calc(46px + var(--safe-bottom));
+  left: 50%;
+  white-space: nowrap;
+  translate: -50% 0;
+}
+.write-here:active {
+  translate: calc(-50% + var(--press)) var(--press);
+}
+@container stage (max-width: 560px) {
+  .write-here {
+    bottom: calc(104px + var(--safe-bottom));
+  }
 }
 
 /* ---------- Quick note ---------- */

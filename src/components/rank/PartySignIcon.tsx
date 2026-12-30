@@ -1,5 +1,6 @@
 import React from 'react';
 import { Crown, IndianRupee, Rocket, Send } from 'lucide-react';
+import '../../styles/party.css';
 import type { PartySign } from '../../game/parties';
 
 const SIGNS: Record<PartySign, React.ReactNode> = {

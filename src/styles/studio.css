@@ -115,12 +115,6 @@
 .studio-export {
   margin-top: 14px;
 }
-.write-here {
-  position: absolute;
-  z-index: 6;
-  top: calc(12px + var(--safe-top));
-  right: calc(14px + var(--safe-right));
-}
 @media (max-width: 680px), (max-height: 480px) {
   .studio-note .field {
     min-height: 92px;

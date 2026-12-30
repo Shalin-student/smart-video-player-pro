@@ -23,13 +23,7 @@
 .import-drop.is-target {
   background: var(--hover);
 }
-.import-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-.import-drop .import-buttons {
+.import-drop .btn-row {
   justify-content: center;
 }
 .import-two {

@@ -3,7 +3,7 @@ import { MapPin, Route } from 'lucide-react';
 import type { GameState } from '../../../game/types';
 import { rankAt, RANKS } from '../../../game/ranks';
 import { landsOf } from '../../../game/way';
-import { useMedia } from '../../../player/Popover';
+import { useMedia } from '../../../app/useMedia';
 import '../../../styles/way.css';
 import { LandScene } from './LandScene';
 

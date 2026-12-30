@@ -99,7 +99,7 @@ export const PlaylistEditorModal: React.FC<PlaylistEditorModalProps> = ({ playli
               This picture could not be opened.
             </p>
           )}
-          <div className="import-buttons">
+          <div className="btn-row">
             <button type="button" className="btn is-small is-yellow" onClick={() => file.current?.click()}>
               <Upload size={15} /> Choose picture
             </button>
