@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BreakMessage } from './app/BreakMessage';
 import { exportLectureNotes } from './app/exportNotes';
 import { addReplay, applyProgress, deletePlaylist, neighbour, openLecture, patchPlaylist, patchVideo, toggleComplete } from './app/lectures';
@@ -154,16 +154,24 @@ export function App() {
   const [view, setView] = useState<AppView>(() => readRoute().view);
   const viewRef = useRef(view);
   viewRef.current = view;
+  /** The next screen was opened by the student, not by Back: it begins at its top. */
+  const atTop = useRef(false);
   const go = useCallback(
     (next: AppView) => {
       const { activePlaylistId, activeVideoId } = latest.current;
       setView(next);
       if (next !== 'rank') atMyPlace.current = false;
+      if (viewRef.current === next) return;
       // A new entry in the history, so that Back on a phone goes to the last screen
-      if (viewRef.current !== next) window.history.pushState(null, '', hashFor(next, activePlaylistId, activeVideoId));
+      window.history.pushState(null, '', hashFor(next, activePlaylistId, activeVideoId));
+      atTop.current = true;
     },
     [latest]
   );
+  useLayoutEffect(() => {
+    if (atTop.current) window.scrollTo({ top: 0, behavior: 'instant' });
+    atTop.current = false;
+  }, [view]);
   const showPlayer = useCallback(() => go('player'), [go]);
   const goHome = useCallback(() => go('home'), [go]);
 

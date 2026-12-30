@@ -1,6 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { addFolder, type App, isFullscreen, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, savedVideos, videoNow, wait } from './app';
+import { studentLibrary } from './library';
 
 let app: App;
 afterEach(async () => {
@@ -301,4 +302,30 @@ it('two tabs cannot overwrite each other', async () => {
   await wait(1500);
   await loaded(page);
   expect((await videoNow(page)).rate).toBe(1.75);
+});
+
+it('every screen opens at its top, and Back goes to the place where the student was', async () => {
+  app = await openApp({ library: studentLibrary() });
+  const { page } = app;
+  const y = () => page.evaluate(() => Math.round(window.scrollY));
+  const open = async (key: string, name: string) => {
+    await page.keyboard.press(key);
+    await page.getByRole('heading', { level: 1, name }).waitFor();
+    await wait(300);
+  };
+  // The first time, a screen has to be loaded. After that it is there at once
+  for (const [key, name] of [
+    ['Alt+3', 'My progress'],
+    ['Alt+6', 'Rank and quests'],
+    ['Alt+2', 'My playlists'],
+  ])
+    await open(key, name);
+  await open('Alt+3', 'My progress');
+  await page.evaluate(() => window.scrollTo(0, 700));
+  await wait(200);
+  expect(await y()).toBe(700);
+  await open('Alt+6', 'Rank and quests');
+  expect(await y()).toBe(0);
+  await page.goBack();
+  await expect.poll(y).toBe(700);
 });
