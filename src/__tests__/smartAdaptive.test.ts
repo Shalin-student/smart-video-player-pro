@@ -1,0 +1,363 @@
+import { IDBFactory } from 'fake-indexeddb';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdaptiveDriver, ScanWorker } from '../player/adaptive/AdaptiveDriver';
+import { analyzeCueDensity, isDenseCue } from '../player/adaptive/cueDensity';
+import { planFromCues, slowDownForDenseCues } from '../player/adaptive/cuePlanner';
+import { FRAMES_PER_SEC, FrameMeter } from '../player/adaptive/frames';
+import { findPhrases, planFromFrames } from '../player/adaptive/planner';
+import { ScanReply, ScanRequest } from '../player/adaptive/scanTypes';
+import { nextAdaptiveRate, slowestBetween, speedAt, SpeedMap, SpeedSpan } from '../player/adaptive/speedMap';
+import { SpeedController } from '../player/speed/SpeedController';
+import { SubtitleCue } from '../types/player';
+
+/* ---------- A lecture made of numbers: how loud the voice and the hiss are, 100 times per second ---------- */
+
+type Part = ['fast' | 'normal' | 'slow' | 'silent' | 'writing', number];
+const SYLLABLES = { fast: 5.6, normal: 3.8, slow: 2.2 };
+
+function lecture(parts: Part[], { voiceLevel = 0.1, room = 0.0008, seed = 5 } = {}) {
+  let state = seed;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const voice: number[] = [];
+  const hiss: number[] = [];
+  for (const [kind, seconds] of parts) {
+    let phase = 0;
+    for (let i = 0; i < seconds * FRAMES_PER_SEC; i++) {
+      let v = room * (0.8 + 0.4 * random());
+      let h = room * 0.5;
+      if (kind === 'writing' && i % 47 < 2) h = 0.05; // marker taps
+      if (kind === 'fast' || kind === 'normal' || kind === 'slow') {
+        // A short breath after every sentence
+        const breath = i % 400 > 370;
+        phase += (2 * Math.PI * SYLLABLES[kind]) / FRAMES_PER_SEC;
+        if (!breath) v += voiceLevel * (0.55 - 0.45 * Math.cos(phase)) * (0.85 + 0.3 * random());
+        h += v * 0.1;
+      }
+      voice.push(v);
+      hiss.push(h);
+    }
+  }
+  return [Float32Array.from(voice), Float32Array.from(hiss)] as const;
+}
+
+const average = (spans: SpeedSpan[], from: number, to: number) => {
+  let sum = 0;
+  for (let t = from; t < to; t += 0.05) sum += speedAt({ spans }, t) ?? 0;
+  return sum / ((to - from) / 0.05);
+};
+
+describe('speed plan from the sound', () => {
+  const parts: Part[] = [
+    ['fast', 20],
+    ['silent', 8],
+    ['normal', 20],
+    ['writing', 8],
+    ['fast', 20],
+  ];
+  const spans = planFromFrames(...lecture(parts));
+
+  it('plays fast speech at 1.0x and silence at 1.8x', () => {
+    expect(average(spans, 1, 19)).toBeLessThanOrEqual(1.02);
+    expect(average(spans, 57, 75)).toBeLessThanOrEqual(1.02);
+    expect(speedAt({ spans }, 24)).toBe(1.8);
+  });
+
+  it('plays normal speech in between', () => {
+    expect(average(spans, 30, 46)).toBeGreaterThan(1.1);
+    expect(average(spans, 30, 46)).toBeLessThan(1.6);
+  });
+
+  it('does not take marker taps for a voice', () => {
+    expect(speedAt({ spans }, 52)).toBe(1.8);
+    const [voice, hiss] = lecture([['writing', 20]]);
+    expect(findPhrases(voice, hiss)).toEqual([]);
+  });
+
+  it('is slow again before the first word after a pause', () => {
+    // The voice starts again at 28 s and at 56 s
+    expect(speedAt({ spans }, 28.1)).toBeLessThan(1.6);
+    expect(speedAt({ spans }, 56.1)).toBe(1);
+  });
+
+  it('works the same for a quiet microphone and a noisy room', () => {
+    for (const options of [
+      { voiceLevel: 0.006, room: 0.00006 },
+      { voiceLevel: 0.1, room: 0.012 },
+    ]) {
+      const other = planFromFrames(...lecture(parts, options));
+      expect(average(other, 1, 19)).toBeLessThanOrEqual(1.05);
+      expect(average(other, 22, 27)).toBeGreaterThan(1.7);
+    }
+  });
+
+  it('covers every moment once, in order', () => {
+    expect(spans[0].start).toBe(0);
+    expect(spans[spans.length - 1].end).toBeCloseTo(76, 1);
+    spans.slice(1).forEach((span, i) => expect(span.start).toBeCloseTo(spans[i].end, 5));
+    expect(spans.every((span) => span.rate >= 1 && span.rate <= 1.8)).toBe(true);
+  });
+
+  it('a part of a lecture gets the times of the lecture', () => {
+    const part = planFromFrames(
+      ...lecture([
+        ['silent', 5],
+        ['fast', 10],
+      ]),
+      100
+    );
+    expect(part[0].start).toBe(100);
+    expect(speedAt({ spans: part }, 102)).toBe(1.8);
+  });
+});
+
+describe('measuring the sound', () => {
+  const tone = (hz: number, rate: number, seconds: number) =>
+    Float32Array.from({ length: rate * seconds }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate));
+  const measure = (hz: number, rate: number, seconds = 2) => {
+    const out: [number, number][] = [];
+    const meter = new FrameMeter(rate, (voice, hiss) => out.push([voice, hiss]));
+    const samples = tone(hz, rate, seconds);
+    for (let i = 0; i < samples.length; i += 1000) meter.push(samples.subarray(i, i + 1000));
+    return out;
+  };
+
+  it('separates a voice from a tap', () => {
+    const [voice, hiss] = measure(600, 48_000)[50];
+    expect(voice).toBeGreaterThan(hiss * 20);
+    const [low, high] = measure(6000, 48_000)[50];
+    expect(high).toBeGreaterThan(low * 5);
+  });
+
+  it('never drifts, whatever the sample rate is', () => {
+    for (const rate of [8000, 22_050, 44_100, 48_000]) expect(Math.abs(measure(600, rate, 60).length - 6000)).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('following the plan', () => {
+  const map: SpeedMap = {
+    spans: [
+      { start: 0, end: 10, rate: 1.8 },
+      { start: 10, end: 20, rate: 1 },
+      { start: 20, end: 30, rate: 1.8 },
+    ],
+  };
+
+  it('brakes before the voice starts and speeds up gently after it', () => {
+    let rate = 1.8;
+    const ticks: [number, number][] = [];
+    for (let time = 9; time < 21; time += 0.1 * rate) {
+      rate = nextAdaptiveRate(map, time, rate) ?? rate;
+      ticks.push([time, rate]);
+    }
+    const at = (time: number) => ticks.find(([t]) => t >= time)![1];
+    expect(at(9.2)).toBe(1.8);
+    expect(at(10)).toBeLessThanOrEqual(1.05);
+    expect(at(15)).toBe(1);
+    const back = ticks.filter(([t]) => t > 20).map(([, r]) => r);
+    back.slice(1).forEach((r, i) => expect(r - back[i]).toBeLessThanOrEqual(0.151));
+  });
+
+  it('knows nothing outside of the plan', () => {
+    expect(speedAt(map, 31)).toBeNull();
+    expect(speedAt(null, 1)).toBeNull();
+    expect(slowestBetween(map, 9, 11)).toBe(1);
+    expect(nextAdaptiveRate(map, 40, 1.2)).toBeNull();
+  });
+});
+
+const cue = (start: number, end: number, text: string): SubtitleCue => ({ id: `${start}`, start, end, text });
+const FORMULA = 'Apply trigonometry theorem sin^2(theta) + cos^2(theta) = 1 for hypotenuse calculation';
+
+describe('captions', () => {
+  it('formula-heavy and fast captions are dense, small talk is not', () => {
+    const dense = analyzeCueDensity(cue(0, 3, FORMULA));
+    const casual = analyzeCueDensity(cue(5, 10, 'Okay friends now let us look [music]'));
+    expect(dense.wps).toBeGreaterThan(2.5);
+    expect(dense.technicalDensity).toBeGreaterThan(0.25);
+    expect(casual.wps).toBeLessThan(1.5);
+    expect(isDenseCue(dense)).toBe(true);
+    expect(isDenseCue(casual)).toBe(false);
+  });
+
+  it('understands Hindi and Gujarati exam words', () => {
+    expect(analyzeCueDensity(cue(0, 3, 'चक्रवृद्धि ब्याज का सूत्र')).technicalDensity).toBeGreaterThanOrEqual(0.5);
+    expect(analyzeCueDensity(cue(0, 3, 'ગુણોત્તર અને ટકાવારી')).technicalDensity).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('are enough for a plan when the sound cannot be read (YouTube)', () => {
+    const spans = planFromCues([cue(0, 4, FORMULA), cue(12, 18, 'So friends, look here now')], 30);
+    expect(speedAt({ spans }, 2)).toBe(1);
+    expect(speedAt({ spans }, 8)).toBe(1.8);
+    expect(speedAt({ spans }, 15)).toBeGreaterThan(1.2);
+    expect(speedAt({ spans }, 25)).toBe(1.8);
+    expect(planFromCues([cue(0, 4, '[Music]')], 30)).toEqual([]);
+  });
+
+  it('slow a formula down, but never a real pause', () => {
+    const spans = slowDownForDenseCues(
+      [
+        { start: 0, end: 10, rate: 1.4 },
+        { start: 10, end: 20, rate: 1.8 },
+      ],
+      [cue(4, 7, FORMULA), cue(12, 15, FORMULA)]
+    );
+    expect([2, 5, 8, 13].map((t) => speedAt({ spans }, t))).toEqual([1.4, 1, 1.4, 1.8]);
+  });
+});
+
+/* ---------- The part that talks to the player ---------- */
+
+class FakeWorker implements ScanWorker {
+  onmessage: ScanWorker['onmessage'] = null;
+  onerror: ScanWorker['onerror'] = null;
+  sent: ScanRequest[] = [];
+  gone = false;
+  postMessage = (message: ScanRequest) => void this.sent.push(message);
+  terminate = () => void (this.gone = true);
+  say(reply: ScanReply) {
+    this.onmessage?.({ data: reply } as MessageEvent<ScanReply>);
+  }
+}
+
+function setup({ known = null as SpeedMap | null, file = new Blob(['sound']) as Blob | null } = {}) {
+  const speed = new SpeedController(1.25);
+  const workers: FakeWorker[] = [];
+  let time = 0;
+  const savePlan = vi.fn(async () => {});
+  const onPeaks = vi.fn();
+  const driver = new AdaptiveDriver({
+    speed,
+    getTime: () => time,
+    createWorker: () => {
+      workers.push(new FakeWorker());
+      return workers[workers.length - 1];
+    },
+    loadPlan: async () => known,
+    savePlan,
+    onPeaks,
+  });
+  return {
+    driver,
+    speed,
+    savePlan,
+    onPeaks,
+    worker: () => workers[workers.length - 1],
+    workers,
+    open: (cues: SubtitleCue[] = []) => driver.open({ videoId: 'v1', duration: 100, getFile: file ? async () => file : async () => null }, cues, 0),
+    goTo: (t: number, ticks = 1) => {
+      time = t;
+      for (let i = 0; i < ticks; i++) workers[workers.length - 1].say({ type: 'tick' });
+      return speed.getSnapshot().rate;
+    },
+    jump: (to: number) => {
+      const from = time;
+      time = to;
+      driver.seeked(from, to);
+      return speed.getSnapshot().rate;
+    },
+  };
+}
+const PLAN: SpeedSpan[] = [
+  { start: 0, end: 20, rate: 1.4 },
+  { start: 20, end: 30, rate: 1.8 },
+  { start: 30, end: 100, rate: 1 },
+];
+
+describe('AdaptiveDriver', () => {
+  it('keeps the chosen speed until a plan is there, then follows it', async () => {
+    const t = setup();
+    await t.open();
+    expect(t.driver.getStatus()).toEqual({ state: 'reading', percent: 0 });
+    expect(t.goTo(1)).toBe(1.25);
+    t.worker().say({ type: 'plan', spans: PLAN, done: false, progress: 0.3 });
+    expect(t.driver.getStatus()).toEqual({ state: 'reading', percent: 30 });
+    expect(t.goTo(2, 5)).toBe(1.4);
+    expect(t.goTo(25, 5)).toBe(1.8);
+    expect(t.goTo(40, 5)).toBe(1);
+  });
+
+  it('saves the finished plan and uses it the next time without reading again', async () => {
+    const t = setup();
+    await t.open();
+    t.worker().say({ type: 'plan', spans: PLAN, done: true, progress: 1, peaks: [0.5] });
+    expect(t.savePlan).toHaveBeenCalledWith('v1', 5, { spans: PLAN });
+    expect(t.onPeaks).toHaveBeenCalledWith('v1', [0.5]);
+    expect(t.driver.getStatus()).toEqual({ state: 'ready' });
+
+    const again = setup({ known: { spans: PLAN } });
+    await again.open();
+    expect(again.driver.getStatus()).toEqual({ state: 'ready' });
+    expect(again.worker().sent.some((m) => m.type === 'scan')).toBe(false);
+  });
+
+  it('has the right speed at once after a jump', async () => {
+    const t = setup({ known: { spans: PLAN } });
+    await t.open();
+    t.goTo(25, 5);
+    expect(t.jump(50)).toBe(1);
+    expect(t.jump(22)).toBe(1.8);
+  });
+
+  it('plays a repeated explanation at 1.0x until the place where the student went back', async () => {
+    const t = setup({ known: { spans: PLAN } });
+    await t.open();
+    t.goTo(15, 5);
+    expect(t.jump(8)).toBe(1);
+    expect(t.goTo(12, 5)).toBe(1);
+    expect(t.goTo(15.5, 5)).toBe(1.4);
+  });
+
+  it('uses captions when the sound cannot be read, and says so when there are none', async () => {
+    const without = setup({ file: null });
+    await without.open();
+    expect(without.driver.getStatus()).toEqual({ state: 'unavailable', why: 'cannot-read' });
+    expect(without.goTo(5)).toBe(1.25);
+    without.driver.setCaptions([cue(0, 4, FORMULA)], 0);
+    expect(without.driver.getStatus()).toEqual({ state: 'captions' });
+    expect(without.goTo(20, 8)).toBe(1.8);
+
+    const silent = setup();
+    await silent.open();
+    silent.worker().say({ type: 'failed', reason: 'silent' });
+    expect(silent.driver.getStatus()).toEqual({ state: 'unavailable', why: 'no-sound' });
+  });
+
+  it('stops everything when it is switched off', async () => {
+    const t = setup({ known: { spans: PLAN } });
+    await t.open();
+    t.goTo(25, 5);
+    t.driver.close();
+    expect(t.speed.getSnapshot()).toMatchObject({ mode: 'manual', rate: 1.25 });
+    expect(t.workers[0].gone).toBe(true);
+  });
+
+  it('a slow answer for the last lecture never reaches the next one', async () => {
+    const t = setup({ known: { spans: PLAN } });
+    const first = t.driver.open(
+      { videoId: 'old', duration: 100, getFile: () => new Promise((done) => setTimeout(() => done(new Blob(['x'])), 20)) },
+      [],
+      0
+    );
+    await t.driver.open({ videoId: 'new', duration: 100, getFile: null }, [], 0);
+    await first;
+    expect(t.driver.getStatus()).toEqual({ state: 'unavailable', why: 'needs-captions' });
+  });
+});
+
+describe('saved plans', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    globalThis.indexedDB = new IDBFactory();
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('come back for the same file only', async () => {
+    const { loadPlan, savePlan, clearPlans } = await import('../player/adaptive/speedMapStore');
+    await savePlan('v1', 500, { spans: PLAN });
+    expect(await loadPlan('v1', 500)).toEqual({ spans: PLAN });
+    expect(await loadPlan('v1', 501)).toBeNull(); // another file with the same name
+    expect(await loadPlan('v2', 500)).toBeNull();
+    await clearPlans();
+    expect(await loadPlan('v1', 500)).toBeNull();
+  });
+});

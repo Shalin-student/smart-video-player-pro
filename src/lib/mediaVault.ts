@@ -48,10 +48,6 @@ export function getActiveObjectUrlCount(): number {
   return activeVideoUrls.size;
 }
 
-export function getActiveObjectUrlForVideo(videoId: string): string | undefined {
-  return activeVideoUrls.get(videoId);
-}
-
 export function revokeVideoObjectUrl(videoId: string): void {
   const existing = activeVideoUrls.get(videoId);
   if (!existing) return;
@@ -200,20 +196,6 @@ export async function getVideoBlob(videoId: string): Promise<Blob | null> {
   }
 }
 
-export async function deleteVideoBlob(videoId: string): Promise<void> {
-  try {
-    const db = await openMediaDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(BLOBS_STORE, 'readwrite');
-      tx.objectStore(BLOBS_STORE).delete(videoId);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    // ignore
-  }
-}
-
 export async function deleteVideoAssets(videoIds: string[]): Promise<void> {
   if (videoIds.length === 0) return;
   videoIds.forEach((id) => revokeVideoObjectUrl(id));
@@ -228,21 +210,6 @@ export async function deleteVideoAssets(videoIds: string[]): Promise<void> {
         blobs.delete(id);
         handles.delete(id);
       });
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {
-    // ignore
-  }
-}
-
-export async function saveFileHandle(videoId: string, handle: FileSystemFileHandle): Promise<void> {
-  try {
-    void requestPersistentStorage();
-    const db = await openMediaDb();
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(FILE_HANDLES_STORE, 'readwrite');
-      tx.objectStore(FILE_HANDLES_STORE).put(handle, videoId);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -407,6 +374,20 @@ export async function acquireVideoObjectUrl(videoId: string): Promise<{
   }
 
   return null;
+}
+
+/** The file on the disk, for reading only. Never asks for permission and never copies anything. */
+export async function getPlayableFile(videoId: string): Promise<Blob | null> {
+  const handle = await getFileHandle(videoId);
+  if (handle) {
+    try {
+      const allowed = (await handle.queryPermission?.({ mode: 'read' })) ?? 'granted';
+      if (allowed === 'granted') return await handle.getFile();
+    } catch {
+      return null; // the drive is not connected or the file was moved
+    }
+  }
+  return sessionVideoFiles.get(videoId) ?? (await getVideoBlob(videoId));
 }
 
 // Silently rehydrate a single local video URL on demand from an already-permitted FileSystemFileHandle
