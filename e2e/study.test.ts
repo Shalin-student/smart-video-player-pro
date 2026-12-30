@@ -222,6 +222,30 @@ describe('tools on the paused video', () => {
     expect(await videoNow(page)).toMatchObject({ time, playing: false });
   });
 
+  it('Escape keeps a text that was typed, and only the cross throws it away', async () => {
+    const page = await start();
+    await openStudio(page);
+    const SHEET = '.studio-frame .sheet';
+    const ink = async () => {
+      await wait(300);
+      const at = await pointOn(page, SHEET, 1920);
+      return inkIn(page, SHEET, at(0, 0), at(1920, 1080));
+    };
+    const write = async () => {
+      await page.locator('.stage').hover({ position: { x: 300, y: 400 } });
+      await page.keyboard.press('Tab');
+      await page.keyboard.type('Keep me');
+    };
+    expect(await ink()).toBe(0);
+    await write();
+    await page.keyboard.press('Escape');
+    const kept = await ink();
+    expect(kept).toBeGreaterThan(200);
+    await write();
+    await page.getByRole('button', { name: 'Throw this text away' }).click();
+    expect(Math.abs((await ink()) - kept)).toBeLessThan(kept / 10);
+  });
+
   it('a selected drawing moves, grows at its corners and is deleted', async () => {
     const page = await start();
     await openStudio(page);

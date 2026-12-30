@@ -118,7 +118,7 @@ export const TypingField: React.FC<TypingFieldProps> = ({ store, typing, onPaper
             <button type="button" className="is-yes" onClick={() => store.finishTyping()} title="Place the text (Enter)">
               <Check size={16} /> Place
             </button>
-            <button type="button" onClick={store.cancelTyping} aria-label="Cancel" title="Cancel (Esc)">
+            <button type="button" onClick={store.cancelTyping} aria-label="Throw this text away" title="Throw this text away">
               <X size={16} />
             </button>
           </div>

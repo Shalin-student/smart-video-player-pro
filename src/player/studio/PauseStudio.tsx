@@ -293,9 +293,9 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
       textWidth: (x) => FRAME_W - x - 24,
       onTypingKey: (event) => {
         if (event.type !== 'keydown') return;
-        if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') store.finishTyping();
-        else if (event.key === 'Escape') store.cancelTyping();
-        else return;
+        // Escape keeps the text too, like in the notebook. Only the button with the cross throws it away
+        if ((event.key !== 'Enter' || event.shiftKey) && event.key !== 'Tab' && event.key !== 'Escape') return;
+        store.finishTyping();
         event.preventDefault();
       },
     };
