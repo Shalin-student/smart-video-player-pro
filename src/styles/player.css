@@ -1188,6 +1188,14 @@
   }
 }
 
+/* Paper in place of a black screen, as long as the notebook is loading */
+.notebook-soon {
+  position: absolute;
+  z-index: 30;
+  inset: 0;
+  background: var(--canvas);
+}
+
 /* ---------- Quick note ---------- */
 
 .note-back {

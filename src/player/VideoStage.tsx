@@ -1357,7 +1357,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
             )}
 
             {inNotebook && video && connected && !mini && (
-              <Suspense fallback={null}>
+              <Suspense fallback={<div className="notebook-soon" />}>
                 <Notebook
                   key={video.id}
                   videoId={video.id}
