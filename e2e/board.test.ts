@@ -227,11 +227,53 @@ it('gives a YouTube lecture its title picture, with a time that works', async ()
   await tube((player) => player.seekTo(300));
   await wait(300);
   await page.keyboard.press('s');
-  await card(page).getByText('does not let apps copy its picture').waitFor();
+  await card(page).getByText('hides its picture from apps').waitFor();
   const { width, height } = await cardPicture(page);
   expect(width / height).toBeCloseTo(16 / 9, 1);
   await card(page).getByRole('button', { name: 'Open', exact: true }).click();
   await tube((player) => player.seekTo(10));
   await pills(page).first().click();
   await expect.poll(() => tube((player) => Math.floor(player.getCurrentTime()))).toBe(300);
+
+  // The browser gives the real picture from the screen, after the student allowed it once
+  await page.getByRole('button', { name: 'Back to the video' }).click();
+  await page.addStyleTag({ content: '.fake-youtube { position: absolute; inset: 0; width: 100%; height: 100% }' });
+  await page.evaluate(() => {
+    document.querySelector('.fake-youtube')!.innerHTML =
+      '<div style="position:absolute;inset:0;padding:30px 40px;background:#1e4a38;color:#eee;font:44px sans-serif">a : b = 3 : 5<br>a + b = 64<br>x = 8</div>' +
+      '<div style="position:absolute;right:40px;bottom:0;width:190px;height:260px;background:#2828a0;border-radius:90px 90px 0 0"></div>';
+  });
+  await tube((player) => player.seekTo(100));
+  await wait(300);
+  await page.keyboard.press('s');
+  await card(page).getByRole('button', { name: 'Take the real board' }).click();
+  await expect.poll(() => card(page).getByRole('button', { name: 'Whole picture' }).count(), { timeout: 8000 }).toBe(1);
+  const real = await coloursOf(page, (await cardPicture(page)).src);
+  expect(real.chalk).toBeGreaterThan(1000);
+  expect(real.shirt).toBe(0);
+  // From now on it is one click. The buttons of the player are not on the picture
+  await tube((player) => player.seekTo(200));
+  await wait(300);
+  await page.locator('.stage').hover();
+  await page.getByTestId('board-to-notebook').click();
+  await expect.poll(() => card(page).innerText()).toContain('3:2');
+  await card(page).getByRole('button', { name: 'Whole picture' }).click();
+  await card(page).getByRole('button', { name: 'Only the board' }).waitFor();
+  const whole = await cardPicture(page);
+  expect(whole.width / whole.height).toBeGreaterThan(1.5);
+  const yellow = await page.evaluate(async (url) => {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 1] > 180 && data[i + 2] < 110) count += 1;
+    return count;
+  }, whole.src);
+  expect(yellow).toBe(0);
 });

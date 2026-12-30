@@ -85,6 +85,17 @@ describe('finding the board', () => {
     expect(part.x * LOOK_W).toBeGreaterThan(130);
   });
 
+  it('leaves a person in one colour away, who is nearly as wide as a box', () => {
+    const lecture = new Lecture().write(12, 12, 14).write(12, 30, 12);
+    for (let row = 192; row < LOOK_H; row++) {
+      const cut = row < 218 ? Math.round(26 - Math.sqrt(26 ** 2 - (218 - row) ** 2)) : 0;
+      lecture.box(400 + cut, row, 64 - 2 * cut, 1, [40, 40, 160]);
+    }
+    const part = findBoard(lecture.dots);
+    expect(shows(part, lecture.written)).toBe(true);
+    expect(part.w).toBeLessThan(0.5);
+  });
+
   it('never cuts anything off that is written, wherever it is', () => {
     let seed = 11;
     const random = (to: number) => {

@@ -1175,6 +1175,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 phone={phone}
                 onOpen={openNotebook}
                 onSwap={() => void board.swap()}
+                onReal={() => void board.takeReal()}
                 onSave={board.save}
                 onUndo={() => void board.undo()}
                 onClose={board.close}

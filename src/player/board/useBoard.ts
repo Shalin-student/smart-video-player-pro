@@ -5,6 +5,7 @@ import type { VideoFilters, VideoItem } from '../../types/player';
 import { formatTime } from '../../utils/format';
 import { downloadUrl, fileNamePart } from '../capture';
 import { grabFrame, isMoved, smallCopy } from './frame';
+import { canShareScreen, grabScreen, isScreenShared, shareScreen } from './screen';
 import type { InNotebook } from './toNotebook';
 
 const load = () => import('./toNotebook');
@@ -18,6 +19,8 @@ export interface BoardCardData {
   canSwap: boolean;
   isWhole: boolean;
   isStandIn: boolean;
+  /** The browser can give the real picture from the screen, when the student allows it. */
+  canShare: boolean;
   /** Where the board was on the screen, in pixels of the player. */
   from: { left: number; top: number; width: number; height: number } | null;
 }
@@ -48,7 +51,7 @@ export function useBoard(options: Options) {
     // At once, before anything else is loaded: this is the picture that the student wants
     const time = getTime();
     const el = video.sourceType === 'youtube' ? null : element.current;
-    const frame = grabFrame(el, filters);
+    let frame = grabFrame(el, filters);
     if (el && !frame) {
       onMessage('Play the video first');
       return null;
@@ -57,6 +60,7 @@ export function useBoard(options: Options) {
     const place = area.current;
     busy.current = true;
     try {
+      if (video.sourceType !== 'local' && place && isScreenShared()) frame = (await grabScreen(place)) ?? frame;
       const board = await load();
       const done = await board.toNotebook({ video, time, frame, small, drawing, notebookOpen });
       if (done === 'full') {
@@ -91,6 +95,7 @@ export function useBoard(options: Options) {
           canSwap: done.whole !== null,
           isWhole: false,
           isStandIn: done.isStandIn,
+          canShare: done.isStandIn && canShareScreen(),
           from,
         });
       return placed;
@@ -111,6 +116,21 @@ export function useBoard(options: Options) {
     if (now) (await load()).removeBoard(now.store, now.placed);
   }, []);
 
+  /** Asks once for the picture on the screen, and takes it in place of the title picture. */
+  const takeReal = useCallback(async () => {
+    const now = shown.current;
+    if (!(await shareScreen())) {
+      latest.current.onMessage('Without your permission, the title picture stays');
+      return;
+    }
+    if (now) (await load()).removeBoard(now.store, now.placed);
+    shown.current = null;
+    setCard(null);
+    // The browser shows a bar now, so the page moves
+    await new Promise((done) => setTimeout(done, 500));
+    await take([]);
+  }, [take]);
+
   const swap = useCallback(async () => {
     const now = shown.current;
     if (!now?.whole || !card) return;
@@ -125,5 +145,5 @@ export function useBoard(options: Options) {
     downloadUrl(card.picture.dataUrl, `${fileNamePart(video?.title ?? '')}_${formatTime(card.time).replace(/:/g, '-')}.jpg`);
   }, [card]);
 
-  return { take, card, close, undo, swap, save };
+  return { take, card, close, undo, swap, save, takeReal };
 }

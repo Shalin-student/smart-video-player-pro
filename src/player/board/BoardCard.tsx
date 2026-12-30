@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Crop, ImageDown, Maximize, Play, Undo2 } from 'lucide-react';
+import { BookOpen, Camera, Crop, ImageDown, Maximize, Play, Undo2 } from 'lucide-react';
 import '../../styles/board.css';
 import { formatTime } from '../../utils/format';
 import type { BoardCardData } from './useBoard';
@@ -12,13 +12,14 @@ interface BoardCardProps {
   phone: boolean;
   onOpen: () => void;
   onSwap: () => void;
+  onReal: () => void;
   onSave: () => void;
   onUndo: () => void;
   onClose: () => void;
 }
 
 /** Shows for a few seconds which part of the picture went into the notebook. The video plays on. */
-export const BoardCard: React.FC<BoardCardProps> = ({ card, phone, onOpen, onSwap, onSave, onUndo, onClose }) => {
+export const BoardCard: React.FC<BoardCardProps> = ({ card, phone, onOpen, onSwap, onReal, onSave, onUndo, onClose }) => {
   const box = useRef<HTMLDivElement | null>(null);
   const [held, setHeld] = useState(false);
   useEffect(() => {
@@ -56,11 +57,22 @@ export const BoardCard: React.FC<BoardCardProps> = ({ card, phone, onOpen, onSwa
         </button>
         <div className="board-card-main">
           <b>In your notebook, page {card.page}</b>
-          {card.isStandIn && <small>This website does not let apps copy its picture. The time still leads back here.</small>}
+          {card.isStandIn && (
+            <small>
+              {card.canShare
+                ? 'This website hides its picture from apps, so this is its title picture. Allow this tab once, and you get the real board.'
+                : 'This website hides its picture from apps, so this is its title picture. The time still leads back here.'}
+            </small>
+          )}
           <div className="board-card-actions">
             <button type="button" className="btn is-small is-yellow" onClick={onOpen}>
               <BookOpen size={15} /> Open
             </button>
+            {card.canShare && (
+              <button type="button" className="btn is-small is-mint" onClick={onReal} aria-label="Take the real board">
+                <Camera size={15} /> <span>Take the real board</span>
+              </button>
+            )}
             {card.canSwap && (
               <button type="button" className="btn is-small" onClick={onSwap} aria-label={card.isWhole ? 'Only the board' : 'Whole picture'}>
                 {card.isWhole ? <Crop size={15} /> : <Maximize size={15} />} <span>{card.isWhole ? 'Only the board' : 'Whole picture'}</span>

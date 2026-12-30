@@ -256,7 +256,12 @@ function markTeacher(
     const colours = new Map<number, number>();
     for (const block of own) colours.set(surfaces[block], (colours.get(surfaces[block]) ?? 0) + 1);
     const isBox = own.length > (to - from + 1) * (area.bottom - top + 1) * 0.88 && Math.max(...colours.values()) > own.length * 0.6;
-    const letters = own.filter((block) => turns[block] >= 4).length;
+    // Its own outline is no writing
+    const letters = own.filter((block) => {
+      let inside = true;
+      forNeighbours(block, (next) => (inside &&= things[next] === thing));
+      return inside && turns[block] >= 4;
+    }).length;
     if (to - from + 1 <= cols * 0.6 && !(isBox && letters >= 6)) for (const block of own) teacher[block] = 1;
     from = to;
   }

@@ -148,6 +148,11 @@
   }
 }
 
+/* For the blink of an eye only the video itself is on the screen, to take its picture from there */
+[data-photographed] :is(.stage > :not(.picture), .pip, .toast-stack) {
+  visibility: hidden !important;
+}
+
 /* In the notebook: the buttons that lie on the drawn times */
 .time-pill {
   position: absolute;
