@@ -6,7 +6,8 @@ import { planFromCues, slowDownForDenseCues } from '../player/adaptive/cuePlanne
 import { FRAMES_PER_SEC, FrameMeter } from '../player/adaptive/frames';
 import { findPhrases, planFromFrames } from '../player/adaptive/planner';
 import { ScanReply, ScanRequest } from '../player/adaptive/scanTypes';
-import { nextAdaptiveRate, slowestBetween, speedAt, SpeedMap, SpeedSpan } from '../player/adaptive/speedMap';
+import { goalAt, nextAdaptiveRate, speedAt, SpeedMap, SpeedSpan } from '../player/adaptive/speedMap';
+import type { LecturePlan } from '../player/adaptive/speedMapStore';
 import { SpeedController } from '../player/speed/SpeedController';
 import { SubtitleCue } from '../types/player';
 
@@ -142,25 +143,54 @@ describe('following the plan', () => {
     ],
   };
 
-  it('brakes before the voice starts and speeds up gently after it', () => {
-    let rate = 1.8;
+  /** Plays from `from` to `to` and returns [time, speed] for every tick. */
+  const follow = (from: number, to: number, first: number) => {
+    let rate = first;
     const ticks: [number, number][] = [];
-    for (let time = 9; time < 21; time += 0.1 * rate) {
+    for (let time = from; time < to; time += 0.1 * rate) {
       rate = nextAdaptiveRate(map, time, rate) ?? rate;
       ticks.push([time, rate]);
     }
+    return ticks;
+  };
+
+  it('fades: slower in time before the voice starts, faster softly after it', () => {
+    const ticks = follow(5, 29, 1.8);
     const at = (time: number) => ticks.find(([t]) => t >= time)![1];
-    expect(at(9.2)).toBe(1.8);
-    expect(at(10)).toBeLessThanOrEqual(1.05);
+    expect(at(6)).toBe(1.8);
+    expect(at(8.5)).toBeLessThan(1.65);
+    expect(at(8.5)).toBeGreaterThan(1.15);
+    expect(at(10)).toBeLessThanOrEqual(1.04);
     expect(at(15)).toBe(1);
-    const back = ticks.filter(([t]) => t > 20).map(([, r]) => r);
-    back.slice(1).forEach((r, i) => expect(r - back[i]).toBeLessThanOrEqual(0.151));
+    expect(at(27)).toBe(1.8);
+    // Never a jump that somebody could hear
+    ticks.slice(1).forEach(([, rate], i) => {
+      expect(rate - ticks[i][1]).toBeLessThanOrEqual(0.031);
+      expect(ticks[i][1] - rate).toBeLessThanOrEqual(0.051);
+    });
+  });
+
+  it('a short breath changes the speed only a little', () => {
+    const spans = [
+      { start: 0, end: 10, rate: 1.2 },
+      { start: 10, end: 11, rate: 1.8 },
+      { start: 11, end: 20, rate: 1.2 },
+    ];
+    let rate = 1.2;
+    let top = 0;
+    for (let time = 8; time < 13; time += 0.1 * rate) {
+      rate = nextAdaptiveRate({ spans }, time, rate) ?? rate;
+      top = Math.max(top, rate);
+    }
+    expect(top).toBeLessThan(1.45);
+    expect(rate).toBe(1.2);
   });
 
   it('knows nothing outside of the plan', () => {
     expect(speedAt(map, 31)).toBeNull();
     expect(speedAt(null, 1)).toBeNull();
-    expect(slowestBetween(map, 9, 11)).toBe(1);
+    expect(goalAt(map, 9.9, 1.8)).toBeLessThan(1.1);
+    expect(goalAt(map, 40, 1)).toBeNull();
     expect(nextAdaptiveRate(map, 40, 1.2)).toBeNull();
   });
 });
@@ -219,7 +249,7 @@ class FakeWorker implements ScanWorker {
   }
 }
 
-function setup({ known = null as SpeedMap | null, file = new Blob(['sound']) as Blob | null } = {}) {
+function setup({ known = null as LecturePlan | null, file = new Blob(['sound']) as Blob | null } = {}) {
   const speed = new SpeedController(1.25);
   const workers: FakeWorker[] = [];
   let time = 0;
@@ -268,26 +298,26 @@ describe('AdaptiveDriver', () => {
     expect(t.goTo(1)).toBe(1.25);
     t.worker().say({ type: 'plan', spans: PLAN, done: false, progress: 0.3 });
     expect(t.driver.getStatus()).toEqual({ state: 'reading', percent: 30 });
-    expect(t.goTo(2, 5)).toBe(1.4);
-    expect(t.goTo(25, 5)).toBe(1.8);
-    expect(t.goTo(40, 5)).toBe(1);
+    expect(t.goTo(2, 8)).toBe(1.4);
+    expect(t.goTo(25, 20)).toBe(1.8);
+    expect(t.goTo(40, 20)).toBe(1);
   });
 
   it('saves the finished plan and uses it the next time without reading again', async () => {
     const t = setup();
     await t.open();
     t.worker().say({ type: 'plan', spans: PLAN, done: true, progress: 1 });
-    expect(t.savePlan).toHaveBeenCalledWith('v1', 5, { spans: PLAN });
+    expect(t.savePlan).toHaveBeenCalledWith('v1', 5, { spans: PLAN, scenes: [] });
     expect(t.driver.getStatus()).toEqual({ state: 'ready' });
 
-    const again = setup({ known: { spans: PLAN } });
+    const again = setup({ known: { spans: PLAN, scenes: [] } });
     await again.open();
     expect(again.driver.getStatus()).toEqual({ state: 'ready' });
     expect(again.worker().sent.some((m) => m.type === 'scan')).toBe(false);
   });
 
   it('has the right speed at once after a jump', async () => {
-    const t = setup({ known: { spans: PLAN } });
+    const t = setup({ known: { spans: PLAN, scenes: [] } });
     await t.open();
     t.goTo(25, 5);
     expect(t.jump(50)).toBe(1);
@@ -295,12 +325,59 @@ describe('AdaptiveDriver', () => {
   });
 
   it('plays a repeated explanation at 1.0x until the place where the student went back', async () => {
-    const t = setup({ known: { spans: PLAN } });
+    const t = setup({ known: { spans: PLAN, scenes: [] } });
     await t.open();
     t.goTo(15, 5);
     expect(t.jump(8)).toBe(1);
     expect(t.goTo(12, 5)).toBe(1);
-    expect(t.goTo(15.5, 5)).toBe(1.4);
+    expect(t.goTo(15.5, 20)).toBe(1.4);
+  });
+
+  it('looks at the picture too: slower while the teacher writes, faster when he looks at the class', async () => {
+    const t = setup();
+    await t.open();
+    expect(t.worker().sent).toContainEqual(expect.objectContaining({ type: 'look', from: 0, seen: [] }));
+    t.worker().say({ type: 'plan', spans: [{ start: 0, end: 100, rate: 1.3 }], done: true, progress: 1 });
+    t.worker().say({
+      type: 'scenes',
+      spans: [
+        { start: 0, end: 40, scene: 'writing' },
+        { start: 40, end: 70, scene: 'facing' },
+      ],
+    });
+    expect(t.goTo(20, 20)).toBe(1.09);
+    expect(t.driver.getStatus()).toEqual({ state: 'ready', now: 'writing' });
+    expect(t.goTo(60, 40)).toBe(1.49);
+    expect(t.driver.getStatus()).toEqual({ state: 'ready', now: 'facing' });
+    expect(t.goTo(90, 40)).toBe(1.3);
+    expect(t.worker().sent).toContainEqual({ type: 'at', time: 90 });
+    // What was seen is kept for the next time
+    t.driver.close();
+    expect(t.savePlan).toHaveBeenLastCalledWith(
+      'v1',
+      5,
+      expect.objectContaining({ scenes: expect.arrayContaining([{ start: 40, end: 70, scene: 'facing' }]) })
+    );
+  });
+
+  it('reads the picture at a new place after a jump, but only when it is not known there', async () => {
+    vi.useFakeTimers();
+    try {
+      const t = setup({ known: { spans: PLAN, scenes: [{ start: 0, end: 50, scene: 'other' }] } });
+      await t.open();
+      const looks = () => t.worker().sent.filter((m) => m.type === 'look').length;
+      expect(looks()).toBe(1);
+      t.jump(80);
+      t.jump(85);
+      vi.advanceTimersByTime(600);
+      expect(looks()).toBe(2);
+      t.worker().say({ type: 'scenes', spans: [{ start: 85, end: 95, scene: 'other' }] });
+      t.jump(92);
+      vi.advanceTimersByTime(600);
+      expect(looks()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('uses captions when the sound cannot be read, and says so when there are none', async () => {
@@ -310,7 +387,7 @@ describe('AdaptiveDriver', () => {
     expect(without.goTo(5)).toBe(1.25);
     without.driver.setCaptions([cue(0, 4, FORMULA)], 0);
     expect(without.driver.getStatus()).toEqual({ state: 'captions' });
-    expect(without.goTo(20, 8)).toBe(1.8);
+    expect(without.goTo(20, 30)).toBe(1.8);
 
     const silent = setup();
     await silent.open();
@@ -319,7 +396,7 @@ describe('AdaptiveDriver', () => {
   });
 
   it('stops everything when it is switched off', async () => {
-    const t = setup({ known: { spans: PLAN } });
+    const t = setup({ known: { spans: PLAN, scenes: [] } });
     await t.open();
     t.goTo(25, 5);
     t.driver.close();
@@ -328,7 +405,7 @@ describe('AdaptiveDriver', () => {
   });
 
   it('a slow answer for the last lecture never reaches the next one', async () => {
-    const t = setup({ known: { spans: PLAN } });
+    const t = setup({ known: { spans: PLAN, scenes: [] } });
     const first = t.driver.open(
       { videoId: 'old', duration: 100, getFile: () => new Promise((done) => setTimeout(() => done(new Blob(['x'])), 20)) },
       [],
@@ -349,8 +426,9 @@ describe('saved plans', () => {
 
   it('come back for the same file only', async () => {
     const { loadPlan, savePlan, clearPlans } = await import('../player/adaptive/speedMapStore');
-    await savePlan('v1', 500, { spans: PLAN });
-    expect(await loadPlan('v1', 500)).toEqual({ spans: PLAN });
+    const plan: LecturePlan = { spans: PLAN, scenes: [{ start: 0, end: 12.5, scene: 'writing' }] };
+    await savePlan('v1', 500, plan);
+    expect(await loadPlan('v1', 500)).toEqual(plan);
     expect(await loadPlan('v1', 501)).toBeNull(); // another file with the same name
     expect(await loadPlan('v2', 500)).toBeNull();
     await clearPlans();

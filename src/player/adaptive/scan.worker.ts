@@ -1,15 +1,23 @@
 /// <reference lib="webworker" />
 import { AudioSampleSink, BlobSource, Input, MATROSKA, MP4, QTFF, WEBM } from 'mediabunny';
+import { LOOK_HEIGHT, LOOK_WIDTH, toGrey } from './board';
+import { FaceFinder } from './faces';
 import { FRAMES_PER_SEC, FrameMeter } from './frames';
+import { pictures } from './pictures';
 import { planFromFrames } from './planner';
 import type { ScanReply, ScanRequest } from './scanTypes';
+import { addScenes, firstUnseen, SceneReader, type SceneSpan } from './scenes';
 
-// Reads the sound of a lecture ahead of the player and plans its speed.
-// Nothing is copied or kept: every piece of sound is measured and dropped again.
+// Reads a lecture ahead of the player: its sound for a speed plan, and its picture to know what the teacher does.
+// Nothing is copied or kept: every piece is measured and dropped again. Nothing leaves this computer.
 
 const reply = (message: ScanReply) => postMessage(message);
 let job = 0;
+let lookJob = 0;
 let clock: ReturnType<typeof setInterval> | null = null;
+/** Where the student is. The picture is only read a little ahead of that. */
+let studentAt = 0;
+const AHEAD_SEC = 150;
 
 self.onmessage = (event: MessageEvent<ScanRequest>) => {
   const message = event.data;
@@ -19,17 +27,38 @@ self.onmessage = (event: MessageEvent<ScanRequest>) => {
     clock = message.on ? setInterval(() => reply({ type: 'tick' }), 100) : null;
     return;
   }
-  job += 1;
-  if (message.type === 'scan') void scan(job, message);
+  if (message.type === 'at') {
+    studentAt = message.time;
+    return;
+  }
+  if (message.type === 'scan') {
+    job += 1;
+    void scan(job, message);
+    return;
+  }
+  lookJob += 1;
+  studentAt = message.from;
+  // Without the picture, the sound alone decides
+  look(lookJob, message).catch(() => {});
 };
+
+const inputs = new WeakMap<Blob, Input>();
+/** Reading the table of contents of a long lecture takes a moment, so it is read only once. */
+function open(file: Blob): Input {
+  let input = inputs.get(file);
+  if (!input) {
+    input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, WEBM, MATROSKA] });
+    inputs.set(file, input);
+  }
+  return input;
+}
 
 const rest = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 async function scan(id: number, request: Extract<ScanRequest, { type: 'scan' }>): Promise<void> {
   const { file, from } = request;
   try {
-    const input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, WEBM, MATROSKA] });
-    const track = await input.getPrimaryAudioTrack();
+    const track = await open(file).getPrimaryAudioTrack();
     if (!track || !(await track.canDecode())) {
       if (id === job) reply({ type: 'failed', reason: track ? 'codec' : 'silent' });
       return;
@@ -113,5 +142,74 @@ async function scan(id: number, request: Extract<ScanRequest, { type: 'scan' }>)
     if (id === job) reply({ type: 'plan', spans: planFromFrames(voice, hiss), done: true, progress: 1 });
   } catch (error) {
     if (id === job) reply({ type: 'failed', reason: 'file', detail: String(error) });
+  }
+}
+
+let faces: Promise<FaceFinder> | null = null;
+function loadFaces(): Promise<FaceFinder> {
+  faces ??= fetch(new URL('./faces.bin', import.meta.url))
+    .then((answer) => {
+      if (!answer.ok) throw new Error(answer.statusText);
+      return answer.arrayBuffer();
+    })
+    .then((data) => new FaceFinder(data));
+  faces.catch(() => (faces = null));
+  return faces;
+}
+
+/** Looks at the picture every few seconds of the lecture: does the teacher write, or look at the class? */
+async function look(id: number, request: Extract<ScanRequest, { type: 'look' }>): Promise<void> {
+  const { file } = request;
+  const wanted = () => id === lookJob;
+  const [track, finder] = await Promise.all([open(file).getPrimaryVideoTrack(), loadFaces()]);
+  if (!track || !(await track.canDecode())) return;
+  const duration = request.duration > 0 ? request.duration : await track.computeDuration();
+  const canvas = new OffscreenCanvas(LOOK_WIDTH, LOOK_HEIGHT);
+  const paper = canvas.getContext('2d', { willReadFrequently: true, alpha: false })!;
+  paper.imageSmoothingQuality = 'high';
+  let seen = request.seen;
+  let from = firstUnseen(seen, request.from);
+  while (wanted() && from < duration - 1) {
+    const start = from;
+    const reader = new SceneReader((grey) => finder.looksAtUs(grey));
+    let news: SceneSpan[] = [];
+    let sentAt = 0;
+    let workStart = performance.now();
+    const add = (spans: SceneSpan[]) => spans.forEach((span) => span.end > start && news.push({ ...span, start: Math.max(start, span.start) }));
+    const send = () => {
+      sentAt = performance.now();
+      if (news.length === 0) return;
+      seen = addScenes(seen, news);
+      reply({ type: 'scenes', spans: news });
+      news = [];
+    };
+    const near = async (time: number) => {
+      // The next half minute is ready: from here on, leave half of the time to the video
+      if (time > studentAt + 30) await rest(Math.min(400, performance.now() - workStart));
+      while (wanted() && time > studentAt + AHEAD_SEC) {
+        send();
+        await rest(1000);
+      }
+      workStart = performance.now();
+      // What is known already is not read again
+      return wanted() && firstUnseen(seen, time) - time < 20;
+    };
+    let end = start;
+    // The board has to be known before something new can be seen on it, so it begins a little earlier
+    for await (const sample of pictures(track, Math.max(0, start - 8), near)) {
+      end = sample.timestamp;
+      paper.fillRect(0, 0, LOOK_WIDTH, LOOK_HEIGHT);
+      sample.drawWithFit(paper, { fit: 'contain' });
+      sample.close();
+      if (!wanted()) return;
+      const grey = new Uint8Array(LOOK_WIDTH * LOOK_HEIGHT);
+      toGrey(paper.getImageData(0, 0, LOOK_WIDTH, LOOK_HEIGHT).data, grey);
+      add(reader.add(end, grey));
+      if (performance.now() - sentAt > 700) send();
+    }
+    add(reader.finish());
+    send();
+    if (end <= start) return;
+    from = firstUnseen(seen, end);
   }
 }

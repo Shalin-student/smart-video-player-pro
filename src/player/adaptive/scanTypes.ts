@@ -1,8 +1,17 @@
-import { SpeedSpan } from './speedMap';
+import type { SceneSpan } from './scenes';
+import type { SpeedSpan } from './speedMap';
 
-export type ScanRequest = { type: 'scan'; file: Blob; from: number; duration: number } | { type: 'stop' } | { type: 'clock'; on: boolean };
+export type ScanRequest =
+  /** Read the sound, first from `from` to the end, then the part before it. */
+  | { type: 'scan'; file: Blob; from: number; duration: number }
+  /** Look at the picture from `from` on, a little ahead of the student. `seen` is known already. */
+  | { type: 'look'; file: Blob; from: number; duration: number; seen: SceneSpan[] }
+  /** Where the student is now. */
+  | { type: 'at'; time: number }
+  | { type: 'clock'; on: boolean };
 
 export type ScanReply =
   | { type: 'tick' }
   | { type: 'plan'; spans: SpeedSpan[]; done: boolean; progress: number }
+  | { type: 'scenes'; spans: SceneSpan[] }
   | { type: 'failed'; reason: 'silent' | 'codec' | 'file'; detail?: string };

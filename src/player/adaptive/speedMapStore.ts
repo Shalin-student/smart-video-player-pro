@@ -1,4 +1,5 @@
-import { SpeedMap, SpeedSpan } from './speedMap';
+import type { Scene, SceneSpan } from './scenes';
+import type { SpeedSpan } from './speedMap';
 
 // Finished speed plans, so a lecture is read only once. A plan is a few kilobytes of numbers:
 // no sound and no video is ever stored. It lives in its own database, so older versions of the
@@ -15,7 +16,18 @@ interface StoredPlan {
   usedAt: number;
   /** start, end, rate, start, end, rate, ... */
   numbers: Float32Array;
+  /** The same for what the teacher does. Older plans do not have it, then it is read later. */
+  scenes?: Float32Array;
 }
+
+/** What is known about a lecture: its speeds by the sound, and what the teacher does in the picture. */
+export interface LecturePlan {
+  spans: SpeedSpan[];
+  scenes: SceneSpan[];
+}
+
+/** Their places are stored, so never change the order. */
+const SCENES: Scene[] = ['other', 'writing', 'facing'];
 
 let db: Promise<IDBDatabase> | null = null;
 
@@ -42,7 +54,7 @@ function done(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export async function loadPlan(videoId: string, fileSize: number): Promise<SpeedMap | null> {
+export async function loadPlan(videoId: string, fileSize: number): Promise<LecturePlan | null> {
   try {
     const store = (await open()).transaction(STORE, 'readonly').objectStore(STORE);
     const plan = await new Promise<StoredPlan | undefined>((resolve, reject) => {
@@ -55,19 +67,24 @@ export async function loadPlan(videoId: string, fileSize: number): Promise<Speed
     for (let i = 0; i + 2 < plan.numbers.length; i += 3) {
       spans.push({ start: plan.numbers[i], end: plan.numbers[i + 1], rate: Math.round(plan.numbers[i + 2] * 100) / 100 });
     }
-    return spans.length > 0 ? { spans } : null;
+    const scenes: SceneSpan[] = [];
+    const seen = plan.scenes ?? new Float32Array();
+    for (let i = 0; i + 2 < seen.length; i += 3) scenes.push({ start: seen[i], end: seen[i + 1], scene: SCENES[seen[i + 2]] ?? 'other' });
+    return spans.length > 0 ? { spans, scenes } : null;
   } catch {
     return null;
   }
 }
 
-export async function savePlan(videoId: string, fileSize: number, map: SpeedMap): Promise<void> {
+export async function savePlan(videoId: string, fileSize: number, plan: LecturePlan): Promise<void> {
   try {
-    const numbers = new Float32Array(map.spans.length * 3);
-    map.spans.forEach((span, i) => numbers.set([span.start, span.end, span.rate], i * 3));
+    const numbers = new Float32Array(plan.spans.length * 3);
+    plan.spans.forEach((span, i) => numbers.set([span.start, span.end, span.rate], i * 3));
+    const scenes = new Float32Array(plan.scenes.length * 3);
+    plan.scenes.forEach((span, i) => scenes.set([span.start, span.end, SCENES.indexOf(span.scene)], i * 3));
     const tx = (await open()).transaction(STORE, 'readwrite');
     const store = tx.objectStore(STORE);
-    store.put({ version: PLAN_VERSION, fileSize, usedAt: Date.now(), numbers } satisfies StoredPlan, videoId);
+    store.put({ version: PLAN_VERSION, fileSize, usedAt: Date.now(), numbers, scenes } satisfies StoredPlan, videoId);
     const count = store.count();
     count.onsuccess = () => {
       if (count.result <= MAX_PLANS) return;

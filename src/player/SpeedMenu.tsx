@@ -3,7 +3,7 @@ import { Bookmark, Sliders, Timer, TriangleAlert, Zap } from 'lucide-react';
 import { StudyTimer, useTimer } from '../app/StudyTimer';
 import { SwitchRow } from '../components/SwitchRow';
 import { formatTime } from '../utils/format';
-import { AdaptiveDriver, AdaptiveStatus } from './adaptive/AdaptiveDriver';
+import { AdaptiveDriver, AdaptiveReason, AdaptiveStatus } from './adaptive/AdaptiveDriver';
 import { SpeedController } from './speed/SpeedController';
 import { formatSpeed, useSpeed } from './speed/useSpeed';
 import type { StudyTab } from './StudySidebar';
@@ -34,14 +34,22 @@ interface SpeedMenuProps extends SpeedPickerProps {
 /** The speed is right in the player, but the video really runs at another one. */
 export const heldText = (real: number) => `Something in this browser holds the video at ${formatSpeed(real)}.`;
 
+const REASONS: Record<AdaptiveReason, string> = {
+  writing: 'The teacher writes: a little slower',
+  facing: 'The teacher looks at you: faster',
+  other: 'Tuned to this teacher',
+  quiet: 'Nobody talks: fastest',
+  repeated: 'Once more, slowly',
+};
+
 function adaptiveText(status: AdaptiveStatus): string {
   switch (status.state) {
     case 'off':
-      return 'Slow for fast talk, quick through pauses';
+      return 'Slower while the teacher writes, faster when he looks at you';
     case 'reading':
       return `Listening ahead… ${status.percent}%`;
     case 'ready':
-      return 'Tuned to this teacher';
+      return status.now ? REASONS[status.now] : 'Tuned to this teacher';
     case 'captions':
       return 'Following the captions';
     case 'unavailable':
