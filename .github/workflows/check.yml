@@ -1,0 +1,32 @@
+name: Check
+
+# Runs for every branch except main. For main, deploy.yml runs these steps before the website is updated.
+on:
+  push:
+    branches-ignore: ['main']
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Types and build
+        run: npm run build
+      - name: Unit tests
+        run: npm test
+      - name: Tests in a real Chrome
+        run: npm run test:browser
