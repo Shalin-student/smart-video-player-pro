@@ -1,3 +1,4 @@
+import { ownTouch } from '../app/ownTouch';
 import { loadBadge } from '../game/badges';
 import { rankAt } from '../game/ranks';
 import { Camera } from './Camera';
@@ -341,6 +342,7 @@ export class Telescope {
     const { signal } = this.stop;
     const on = <K extends keyof HTMLElementEventMap>(name: K, run: (event: HTMLElementEventMap[K]) => void, passive = true) =>
       canvas.addEventListener(name, run, { signal, passive });
+    signal.addEventListener('abort', ownTouch(canvas));
 
     on('pointerdown', (event) => {
       if (event.pointerType === 'mouse' && event.button !== 0) return;

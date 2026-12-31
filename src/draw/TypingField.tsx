@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef } from 'react';
 import { Check, Move, X } from 'lucide-react';
+import { ownTouch } from '../app/ownTouch';
 import { lineStepOf, measureTextActionBounds } from '../lib/pauseCanvas';
 import { DrawStore, Typing, useDraw } from './DrawStore';
 import { fieldShift, measuring, TEXT_PAD_X, TEXT_PAD_Y, wrapText } from './text';
@@ -112,7 +113,7 @@ export const TypingField: React.FC<TypingFieldProps> = ({ store, typing, onPaper
         />
         {!onPaper && (
           <div className="typing-tools">
-            <button type="button" onPointerDown={drag} aria-label="Move the text">
+            <button ref={ownTouch} type="button" onPointerDown={drag} aria-label="Move the text">
               <Move size={16} />
             </button>
             <button type="button" className="is-yes" onClick={() => store.finishTyping()} title="Place the text (Enter)">

@@ -1,4 +1,5 @@
-import React, { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ownTouch } from '../app/ownTouch';
 import { Bookmark, VideoItem } from '../types/player';
 import { formatTime } from '../utils/format';
 import { PlaybackClock, useClock } from './clock';
@@ -28,6 +29,7 @@ export const Timeline: React.FC<TimelineProps> = memo(({ clock, video, bookmarks
   const duration = useClock(clock, (c) => c.duration);
   const second = useClock(clock, (c) => Math.floor(c.time), asleep);
 
+  useEffect(() => ownTouch(bar.current), []);
   useLayoutEffect(() => {
     if (asleep) return;
     const draw = () => {

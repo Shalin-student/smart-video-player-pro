@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Captions, CheckCircle2, Circle, GripVertical, Home, PanelLeftClose, PanelLeftOpen, Play, Plus, Trash2, Youtube } from 'lucide-react';
 import '../styles/sidebar.css';
+import { ownTouch } from '../app/ownTouch';
 import { chaptersOf } from '../app/lectures';
 import { Playlist, VideoItem } from '../types/player';
 import { formatTime, getVideoDisplayMeta } from '../utils/format';
@@ -73,7 +74,12 @@ const LectureRow = memo<RowProps>(({ video, index, active, missing, removable, m
           <button type="button" aria-label={`Remove ${cleanTitle}`} onClick={(event) => onRemove(video.id, event.detail === 0)}>
             <Trash2 size={15} />
           </button>
-          <span className="lecture-grip" title="Drag to change the order (or Alt + arrow keys)" onPointerDown={(event) => onGrab(event, video.id)}>
+          <span
+            ref={ownTouch}
+            className="lecture-grip"
+            title="Drag to change the order (or Alt + arrow keys)"
+            onPointerDown={(event) => onGrab(event, video.id)}
+          >
             <GripVertical size={16} />
           </span>
         </span>

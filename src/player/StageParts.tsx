@@ -17,6 +17,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { ownTouch } from '../app/ownTouch';
 import { PartySignIcon } from '../components/rank/PartySignIcon';
 import type { Party } from '../game/parties';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
@@ -87,6 +88,7 @@ interface MiniBarProps {
 
 export const MiniPlayerBar: React.FC<MiniBarProps> = (p) => (
   <div
+    ref={ownTouch}
     className="mini-bar"
     title="Drag to move, double-click to put it back"
     onPointerDown={(event) => !(event.target as HTMLElement).closest('button') && p.onDragStart(event)}
@@ -163,6 +165,7 @@ export const NotebookPip: React.FC<NotebookPipProps> = (p) => {
   );
   return (
     <div
+      ref={ownTouch}
       className={`pip ${small ? 'is-small' : ''} ${awake ? 'is-awake' : ''}`}
       data-testid="nb-corner-pip"
       onPointerDown={(event) => {

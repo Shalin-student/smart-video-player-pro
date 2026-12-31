@@ -1,4 +1,5 @@
 import { RefObject, useEffect, useRef } from 'react';
+import { ownTouch } from '../app/ownTouch';
 
 interface Gestures {
   /** Up / down swipes change brightness (left) and volume (right). Only while the player fills the screen. */
@@ -25,6 +26,8 @@ const sideOf = (x: number, box: DOMRect) => {
 export function useStageGestures(area: RefObject<HTMLElement | null>, enabled: boolean, gestures: Gestures): void {
   const latest = useRef(gestures);
   latest.current = gestures;
+  const { swipes } = gestures;
+  useEffect(() => (enabled && swipes ? ownTouch(area.current) : undefined), [area, enabled, swipes]);
 
   useEffect(() => {
     const el = area.current;

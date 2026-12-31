@@ -296,7 +296,7 @@ it('works with a finger on a phone', async () => {
   const large = (await box(page).boundingBox())!;
   expect(large.width - small.width).toBeGreaterThan(50);
   expect(large.x).toBeCloseTo(small.x, 0);
-  await wait(350);
+  await wait(100);
   await page.getByRole('button', { name: 'Capture' }).tap();
   await cut(page).waitFor({ state: 'detached' });
   await showButtons();

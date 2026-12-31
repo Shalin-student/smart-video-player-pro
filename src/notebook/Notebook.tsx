@@ -19,6 +19,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react';
+import { ownTouch } from '../app/ownTouch';
 import { Calculator } from '../draw/Calculator';
 import { DrawStore, useDraw } from '../draw/DrawStore';
 import { useFingers } from '../draw/fingers';
@@ -298,6 +299,7 @@ const Notebook: React.FC<NotebookProps> = ({
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
   }, [draft, zoomTo, pullEnd]);
+  useEffect(() => ownTouch(desk.current), []);
 
   /* ---------- Typing ---------- */
 

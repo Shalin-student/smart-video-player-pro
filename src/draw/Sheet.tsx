@@ -26,6 +26,7 @@ import {
   translateAction,
 } from '../lib/pauseCanvas';
 import '../styles/draw.css';
+import { ownTouch } from '../app/ownTouch';
 import { WhiteboardPage } from '../types/player';
 import { DrawStore, useDraw } from './DrawStore';
 import { isHand } from './fingers';
@@ -579,6 +580,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
     const onLeave = () => setHovered(null);
 
     const below = under?.current;
+    const letGo = ownTouch(el);
     below?.addEventListener('pointerdown', onDownBelow, true);
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
@@ -588,6 +590,7 @@ export const Sheet: React.FC<SheetProps> = memo(({ store, page, width, height, o
     el.addEventListener('dblclick', onDouble);
     return () => {
       drop();
+      letGo();
       below?.removeEventListener('pointerdown', onDownBelow, true);
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointermove', onMove);

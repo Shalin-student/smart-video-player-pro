@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Camera, Crop, Image, Trash2 } from 'lucide-react';
 import '../../styles/cut.css';
+import { ownTouch } from '../../app/ownTouch';
 import { boxBetween, Grip, GRIPS, moveBox, sizeBox, Spot } from './box';
 import type { Part } from './findBoard';
 import type { CutStep } from './useCut';
@@ -74,6 +75,8 @@ const CutBox: React.FC<CutBoxProps> = ({ step, picture, onTake, onFindBoard, onA
     if (frame && place)
       Object.assign(frame.style, { left: `${place.left}px`, top: `${place.top}px`, width: `${place.width}px`, height: `${place.height}px` });
   }, [frame, place]);
+
+  useEffect(() => ownTouch(root.current), [frame]);
 
   const capture = () => {
     if (!box || captured) return;

@@ -1,5 +1,6 @@
 import { CHAPTERS, clock } from './chapters';
 import { HOUR } from './hour';
+import { ownTouch } from '../src/app/ownTouch';
 import { playStory } from '../src/components/maker/playStory';
 
 /* The front page is a lecture, and this is its player: the bar at the bottom, a board to draw on, and Taara on the timeline. */
@@ -208,6 +209,7 @@ export function play(welcome: HTMLElement): void {
     hint.textContent = 'In the app, the lecture waits below your ink.';
     lineTo(event);
   });
+  ownTouch(paper);
   paper.addEventListener('pointermove', (event) => from?.id === event.pointerId && lineTo(event));
   for (const name of ['pointerup', 'pointercancel'] as const) paper.addEventListener(name, () => (from = null));
   pens.addEventListener('click', (event) => {

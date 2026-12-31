@@ -210,3 +210,82 @@ describe('fingers and pens in the notebook', () => {
     expect(await inkIn(page, PAGE, at(290, 240), at(480, 276))).toBeGreaterThan(200);
   });
 });
+
+/* Chrome goes on with a quick movement, and the next tap only ended it: the button under the finger heard nothing. See src/app/ownTouch.ts */
+describe('a tap right after a quick finger', () => {
+  /** The finger is still fast when it leaves the screen. */
+  const swipe = async (fingers: Fingers, [x, y]: Point, [dx, dy]: Point) => {
+    await fingers.move([
+      [
+        [x, y],
+        [x + dx, y + dy],
+      ],
+    ]);
+    await wait(150);
+  };
+  /** One tap on a tool switches it on. */
+  const tapOn = async (page: Page, tool: string) => {
+    await page.getByTestId(tool).first().tap();
+    await expect.poll(() => page.getByTestId(tool).first().getAttribute('data-active'), { timeout: 1500 }).toBe('');
+  };
+
+  it('reaches the tools and the small video in the notebook', async () => {
+    const { page, fingers } = await start(PHONE_SIDEWAYS);
+    await openNotebook(page);
+    const at = await pointOn(page, PAGE, 1480);
+    // The paper is moved
+    await swipe(fingers, at(500, 500), [0, -120]);
+    await tapOn(page, 'tool-pen');
+    // A line is drawn
+    await swipe(fingers, [360, 200], [150, 40]);
+    await tapOn(page, 'tool-eraser');
+    // The small video is moved
+    const small = (await page.locator('.picture.is-pip').boundingBox())!;
+    await swipe(fingers, [small.x + small.width / 2, small.y + small.height / 2], [-90, -30]);
+    const { playing } = await videoNow(page);
+    await page.getByTestId('nb-pip-play-pause').tap();
+    await expect.poll(async () => (await videoNow(page)).playing, { timeout: 1500 }).toBe(!playing);
+  });
+
+  it('reaches the buttons of the player, and the tools on the paused video', async () => {
+    const { page, fingers } = await start(PHONE_SIDEWAYS);
+    await page.getByTestId('fullscreen-button').tap();
+    await wait(600);
+    const show = async () => {
+      if (!(await page.getByTestId('player-controls').getAttribute('class'))!.includes('is-hidden')) return;
+      await fingers.tap([60, 60]);
+      await wait(350);
+    };
+    // Louder with a finger on the right side
+    await show();
+    await swipe(fingers, [700, 220], [0, -90]);
+    await show();
+    await page.getByTestId('play-button').tap();
+    await expect.poll(async () => (await videoNow(page)).playing, { timeout: 1500 }).toBe(true);
+    // Another place on the seek bar
+    await show();
+    const bar = (await page.locator('.timeline').boundingBox())!;
+    await swipe(fingers, [bar.x + bar.width * 0.2, bar.y + bar.height / 2], [bar.width * 0.2, 0]);
+    await page.getByTestId('play-button').tap();
+    await expect.poll(async () => (await videoNow(page)).playing, { timeout: 1500 }).toBe(false);
+    // A line on the paused video
+    await show();
+    await page.getByRole('button', { name: 'Write on the video' }).tap();
+    await tapOn(page, 'tool-pen');
+    await wait(700);
+    await swipe(fingers, [380, 190], [130, 40]);
+    await tapOn(page, 'tool-eraser');
+  });
+
+  it('reaches the buttons of the universe', async () => {
+    const { page, fingers } = await start(PHONE);
+    await page.evaluate(() => (window.location.hash = 'universe'));
+    await page.getByTestId('universe').waitFor();
+    await wait(1500);
+    const help = page.getByRole('button', { name: 'What the stars mean' });
+    await swipe(fingers, [200, 430], [-120, 60]);
+    const before = await help.getAttribute('aria-expanded');
+    await help.tap();
+    await expect.poll(() => help.getAttribute('aria-expanded'), { timeout: 1500 }).not.toBe(before);
+  });
+});

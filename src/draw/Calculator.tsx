@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, GripHorizontal, X } from 'lucide-react';
+import { ownTouch } from '../app/ownTouch';
 import { evaluateMathExpression } from '../lib/pauseCanvas';
 import { isTyping } from '../player/keys';
 import { useDrag } from '../player/useDrag';
@@ -96,7 +97,7 @@ export const Calculator: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       data-own-scroll
       style={drag.place ? { left: drag.place.x, top: drag.place.y, right: 'auto' } : undefined}
     >
-      <div className="calc-head" onPointerDown={drag.startDrag}>
+      <div ref={ownTouch} className="calc-head" onPointerDown={drag.startDrag}>
         <GripHorizontal size={16} />
         <strong>Calculator</strong>
         <button type="button" aria-pressed={more} title="More functions" onClick={() => setMore(!more)}>
