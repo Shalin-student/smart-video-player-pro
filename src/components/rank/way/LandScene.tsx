@@ -105,6 +105,8 @@ export const LandScene: React.FC<LandSceneProps> = ({ land, now, rating, isPasse
   const isOpen = isAwake(0);
   const k = shape.isTiny ? 0.52 : shape.isNarrow ? 0.62 : 0.96;
   const { name, motto, sign } = ERAS[era];
+  // The road ends at GOD. No way leads on below him
+  const roads = era === ERAS.length - 1 ? shape.roads.slice(0, 3) : shape.roads;
   const isRoadDone = (i: number) => (i < 3 ? isAwake(i) : isPassed && isAwake(2));
   return (
     <section
@@ -131,7 +133,7 @@ export const LandScene: React.FC<LandSceneProps> = ({ land, now, rating, isPasse
         <g className={isOpen ? '' : 'is-plain'} transform={`translate(${shape.gate.x} ${shape.gate.y + 9}) scale(${k})`}>
           <Gate era={era} isOpen={isOpen} id={`gate-${era}`} />
         </g>
-        {shape.roads.map((road, i) => (
+        {roads.map((road, i) => (
           <g key={i} className="road">
             <path className="road-edge" d={pathOf(road)} />
             <path className="road-top" d={pathOf(road)} />
@@ -181,19 +183,10 @@ export const LandScene: React.FC<LandSceneProps> = ({ land, now, rating, isPasse
                 <h4>
                   {isNow ? now.title : rank.name} <b lang="hi">{rank.hindi}</b>
                 </h4>
-                {isNow && (
-                  <span className="stop-here">
-                    You are here <Steps step={now.step} />
-                  </span>
-                )}
+                {isNow && <span className="stop-here">You are here {now.ahead && <Steps step={now.step} />}</span>}
                 <p className="stop-about">
                   {!isReached && <Lock size={13} aria-label="Not yet" />} {rank.about}
-                  {rank.starEvery && (
-                    <span className="stop-star">
-                      ★ every {rank.starEvery}
-                      {rank.id === 'god' ? ', for ever' : ' points'}
-                    </span>
-                  )}
+                  {rank.starEvery && <span className="stop-star">★ every {rank.starEvery} points</span>}
                 </p>
                 <p className="stop-saying">{rank.saying}</p>
               </div>
@@ -202,18 +195,7 @@ export const LandScene: React.FC<LandSceneProps> = ({ land, now, rating, isPasse
           );
         })}
       </ol>
-      {nowAt >= 0 && (
-        <Walker
-          shape={shape}
-          nr={nowAt + 1}
-          part={partOfRoad(rating)}
-          lit={lit}
-          rating={rating}
-          goal={now.nextName}
-          left={now.next - rating}
-          isStill={isStill}
-        />
-      )}
+      {nowAt >= 0 && <Walker shape={shape} nr={nowAt + 1} part={partOfRoad(rating)} lit={lit} rating={rating} ahead={now.ahead} isStill={isStill} />}
     </section>
   );
 };

@@ -181,7 +181,7 @@ describe('ranks', () => {
   it('are the eighteen of the list, three in each era', () => {
     LIST.forEach(([name, hindi, about, from, to], i) => {
       for (const rating of [from, to]) expect(rankAt(rating)).toMatchObject({ name, title: name, hindi, about, star: 0, era: Math.floor(i / 3) });
-      expect(rankAt(from).next).toBe(to + 1);
+      expect(rankAt(from).ahead!.at).toBe(to + 1);
     });
     expect(ERAS.map((era) => era.name)).toEqual([
       'The Awakening',
@@ -194,8 +194,8 @@ describe('ranks', () => {
     ]);
   });
 
-  it('go on with the stars of ANANTA, then Chakravarti, and GOD from 10,000 without an end', () => {
-    const titles = [4400, 4799, 4800, 5200, 5600, 6000, 6399, 6400, 9599, 9600, 9999, 10_000, 10_499, 10_500, 11_000, 1_000_000];
+  it('go on with the stars of ANANTA, then Chakravarti, and end with GOD at 10,000', () => {
+    const titles = [4400, 4799, 4800, 5200, 5600, 6000, 6399, 6400, 9599, 9600, 9999, 10_000, 10_500, 1_000_000];
     expect(titles.map((rating) => rankAt(rating).title)).toEqual([
       'ANANTA ★1',
       'ANANTA ★1',
@@ -210,29 +210,33 @@ describe('ranks', () => {
       'Chakravarti',
       'GOD',
       'GOD',
-      'GOD ★1',
-      'GOD ★2',
-      'GOD ★1980',
+      'GOD',
     ]);
-    expect(rankAt(9599)).toMatchObject({ next: 9600, nextName: 'Chakravarti' });
-    expect(rankAt(9999).nextName).toBe('GOD');
+    expect(rankAt(9599).ahead).toMatchObject({ at: 9600, name: 'Chakravarti' });
+    expect(rankAt(9999).ahead).toMatchObject({ step: 10_000, stepName: 'GOD', name: 'GOD' });
+  });
+
+  it('have nothing above GOD: no star, no step and no next one', () => {
+    for (const rating of [10_000, 10_499, 25_000]) expect(rankAt(rating)).toMatchObject({ full: 'GOD', star: 0, step: 0, ahead: null, part: 1 });
+    expect(RANKS.at(-1)!.starEvery).toBeUndefined();
   });
 
   it('have three steps, so the next one is never far away', () => {
-    expect(rankAt(1400)).toMatchObject({ step: 1, full: 'Sadhak I', nextStep: 1450, nextStepName: 'Sadhak II', part: 0 });
-    expect(rankAt(1475)).toMatchObject({ step: 2, nextStep: 1500, part: 0.5 });
-    expect(rankAt(1549)).toMatchObject({ step: 3, full: 'Sadhak III', nextStep: 1550, nextStepName: 'Daksh' });
+    expect(rankAt(1400)).toMatchObject({ step: 1, full: 'Sadhak I', ahead: { step: 1450, stepName: 'Sadhak II' }, part: 0 });
+    expect(rankAt(1475)).toMatchObject({ step: 2, ahead: { step: 1500 }, part: 0.5 });
+    expect(rankAt(1549)).toMatchObject({ step: 3, full: 'Sadhak III', ahead: { step: 1550, stepName: 'Daksh' } });
     // Everybody begins at 0, on the first step of the first rank
-    expect(rankAt(START_RATING)).toMatchObject({ full: 'Jigyasu I', nextStep: 267, next: 800, part: 0 });
+    expect(rankAt(START_RATING)).toMatchObject({ full: 'Jigyasu I', ahead: { step: 267, at: 800 }, part: 0 });
     expect(START_RATING).toBe(0);
     let steps = 0;
-    for (let at = START_RATING; at < 20_000; steps++) {
-      const { nextStep } = rankAt(at);
-      expect(nextStep).toBeGreaterThan(at);
-      expect(nextStep - at).toBeLessThanOrEqual(at < 800 ? 267 : 167);
-      at = nextStep;
+    let at = START_RATING;
+    for (let { ahead } = rankAt(at); ahead; { ahead } = rankAt(at), steps++) {
+      expect(ahead.step).toBeGreaterThan(at);
+      expect(ahead.step - at).toBeLessThanOrEqual(at < 800 ? 267 : 167);
+      at = ahead.step;
     }
-    expect(steps).toBeGreaterThan(130);
+    expect(at).toBe(10_000);
+    expect(steps).toBeGreaterThan(90);
   });
 
   it('come fast at the start, and never stop coming', () => {
@@ -753,6 +757,17 @@ describe('the first day', () => {
     const lower = { ...second.state, game: { ...second.state.game, rating: 790, news: [] } };
     const { news } = watch(lower, 'c', 0, HOUR, second.end).state.game;
     expect(news.filter(({ kind, title }) => kind === 'rank' && title === 'Pathik')).toEqual([]);
+  });
+
+  it('is quiet about steps when GOD is reached, because nothing is above him', () => {
+    const begin = start();
+    const near: Playing = { ...begin, game: { ...begin.game, rating: 9998, best: 9998, news: [] } };
+    const reached = watch(near, 'a', 0, HOUR, at(9));
+    expect(reached.state.game.news.filter(({ kind }) => kind === 'rank' || kind === 'step')).toMatchObject([{ kind: 'rank', title: 'GOD' }]);
+    const later = watch({ ...reached.state, game: { ...reached.state.game, news: [] } }, 'b', 0, HOUR, reached.end);
+    expect(later.state.game.rating).toBeGreaterThan(reached.state.game.rating);
+    expect(kinds(later.state)).not.toContain('step');
+    expect(kinds(later.state)).not.toContain('rank');
   });
 
   it('messages go away when they were read, and points survive a deleted history', () => {

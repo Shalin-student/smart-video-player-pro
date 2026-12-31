@@ -34,13 +34,13 @@ export const RankStrip: React.FC<RankStripProps> = ({ game, dailyStats, onOpen, 
       </span>
       <span className="rank-strip-way">
         <span>
-          <b>{rank.title}</b> <Steps step={rank.step} /> <span className="num">{game.rating.toLocaleString('en-IN')}</span>
+          <b>{rank.title}</b> {rank.ahead && <Steps step={rank.step} />} <span className="num">{game.rating.toLocaleString('en-IN')}</span>
         </span>
         <span className="meter">
           <span style={{ width: `${Math.max(2, rank.part * 100)}%` }} />
         </span>
         <small>
-          {rank.nextStep - game.rating} points to {rank.nextStepName}
+          {rank.ahead ? `${rank.ahead.step - game.rating} points to ${rank.ahead.stepName}` : 'The end of the road. Nothing is above it.'}
         </small>
       </span>
       <span className="rank-strip-chips">

@@ -387,10 +387,10 @@
     scale 0.35s cubic-bezier(0.3, 1.8, 0.5, 1);
 }
 .walker.is-right .walker-says {
-  transform-origin: 0 80%;
+  transform-origin: 0 50%;
 }
 .walker.is-left .walker-says {
-  transform-origin: 100% 80%;
+  transform-origin: 100% 50%;
 }
 .walker.is-there .walker-says {
   opacity: 1;
@@ -407,6 +407,10 @@
   height: 11px;
   border: solid #0a0a0a;
   background: #ffffff;
+}
+.walker-says.is-low::after {
+  bottom: auto;
+  top: 8px;
 }
 .walker.is-right .walker-says::after {
   left: -8.5px;

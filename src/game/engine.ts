@@ -74,8 +74,8 @@ function rate(state: Playing, by: number, now: Date): Playing {
   if (rating <= best) return next;
   const [rank, old] = [rankAt(rating), rankAt(best)];
   if (rank.title !== old.title) return tell(next, now, { kind: 'rank', title: rank.title, text: rank.about });
-  if (rank.step === old.step) return next;
-  return tell(next, now, { kind: 'step', title: rank.full, text: `${rank.nextStep - rating} points to ${rank.nextStepName}` });
+  if (rank.step === old.step || !rank.ahead) return next;
+  return tell(next, now, { kind: 'step', title: rank.full, text: `${rank.ahead.step - rating} points to ${rank.ahead.stepName}` });
 }
 
 /** All XP so far, and what is left to spend. */

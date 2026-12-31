@@ -34,8 +34,8 @@ export const RankCard: React.FC<{ state: Playing }> = ({ state }) => {
   const era = ERAS[rank.era];
   const streak = calculateStreaks(dailyStats, undefined, undefined, game.frozen);
   const title = itemOf(game.wears.title)?.name;
-  const left = rank.nextStep - game.rating;
-  const lectures = lecturesTo(game.rating, rank.nextStep, usualMinutes(state));
+  const { ahead } = rank;
+  const left = ahead ? ahead.step - game.rating : 0;
   return (
     <section className="rank-card card" style={{ '--rank': rank.color } as React.CSSProperties} data-testid="rank-card">
       <div className="rank-main">
@@ -47,20 +47,27 @@ export const RankCard: React.FC<{ state: Playing }> = ({ state }) => {
             {title && <span className="chip rank-title">{title}</span>}
           </span>
           <h2 data-testid="rank-name">
-            {rank.title} <Steps step={rank.step} />
+            {rank.title} {ahead && <Steps step={rank.step} />}
           </h2>
           <span className="rank-hindi">
             <b lang="hi">{rank.hindi}</b> {rank.about}
           </span>
-          <span className="meter is-tall is-steps" aria-hidden="true">
+          <span className={`meter is-tall ${ahead ? 'is-steps' : ''}`} aria-hidden="true">
             <span style={{ width: `${Math.max(2, rank.part * 100)}%` }} />
           </span>
-          <p>
-            <b className="num" data-testid="to-next-rank">
-              {left}
-            </b>{' '}
-            {left === 1 ? 'point' : 'points'} to <b>{rank.nextStepName}</b>, about {count(lectures, 'lecture')}
-          </p>
+          {ahead ? (
+            <p>
+              <b className="num" data-testid="to-next-rank">
+                {left}
+              </b>{' '}
+              {left === 1 ? 'point' : 'points'} to <b>{ahead.stepName}</b>, about{' '}
+              {count(lecturesTo(game.rating, ahead.step, usualMinutes(state)), 'lecture')}
+            </p>
+          ) : (
+            <p>
+              You walked the whole road. <b>Nothing is above GOD.</b>
+            </p>
+          )}
         </div>
         <div className="rank-rating">
           <small>Rating</small>
@@ -70,13 +77,13 @@ export const RankCard: React.FC<{ state: Playing }> = ({ state }) => {
           <small>
             Best <span className="num">{inLakhs(game.best)}</span>
           </small>
-          {rank.nextRank.id !== rank.id && (
+          {ahead && ahead.rank.id !== rank.id && (
             <span className="rank-coming">
-              <Badge rank={rank.nextRank} isLocked isSmall />
+              <Badge rank={ahead.rank} isLocked isSmall />
               <small>
-                Next: <b>{rank.nextRank.name}</b>
+                Next: <b>{ahead.rank.name}</b>
                 <br />
-                <span className="num">{rank.next - game.rating}</span> points
+                <span className="num">{ahead.at - game.rating}</span> points
               </small>
             </span>
           )}

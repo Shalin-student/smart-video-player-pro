@@ -444,7 +444,8 @@ export function drawTaara(ctx: CanvasRenderingContext2D, x: number, y: number, s
   ctx.save();
   if (flair > 2) {
     const middle = y - (s.hip + 40) * k;
-    const light = ctx.createRadialGradient(x, middle, size * 0.1, x, middle, size * 0.86);
+    // Not wider than the picture that `Walker` has for her
+    const light = ctx.createRadialGradient(x, middle, size * 0.08, x, middle, size * 0.61);
     light.addColorStop(0, 'rgba(255,233,138,0.95)');
     light.addColorStop(1, 'rgba(255,233,138,0)');
     ctx.globalAlpha = 0.72 + 0.14 * sin(clock * 2.6);

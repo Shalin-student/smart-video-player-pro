@@ -32,11 +32,11 @@ export function landsOf(rating: number, best: number, history: [day: string, rat
   });
 }
 
-/** How much of the road from the rank of today to the next one is done, from 0 to 1. The last road goes from star to star. */
+/** How much of the road from the rank of today to the next one is done, from 0 to 1. No road leads away from GOD. */
 export function partOfRoad(rating: number): number {
   const now = rankAt(rating);
   const next = RANKS[RANKS.findIndex(({ id }) => id === now.id) + 1];
-  if (!next) return now.part;
+  if (!next) return 0;
   const { from } = RANKS.find(({ id }) => id === now.id)!;
   return Math.max(0, Math.min(1, (rating - from) / (next.from - from)));
 }

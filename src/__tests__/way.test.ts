@@ -40,9 +40,8 @@ describe('the seven lands', () => {
     expect(partOfRoad(875)).toBe(0.5);
     // From ANANTA to Chakravarti it is one long road, although stars come in between
     expect(partOfRoad(7000)).toBe(0.5);
-    // Behind GOD the road goes from star to star
-    expect(partOfRoad(10_250)).toBe(0.5);
-    expect(partOfRoad(10_500)).toBe(0);
+    // No road leads away from GOD: she sits at his feet
+    for (const rating of [10_000, 10_250, 12_345]) expect(partOfRoad(rating)).toBe(0);
   });
 });
 

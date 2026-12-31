@@ -20,7 +20,7 @@ export interface Rank {
   color: string;
   /** Its place in `ERAS`. */
   era: number;
-  /** Some ranks have stars: a new one after so many points, up to the next rank. The last one goes on for ever. */
+  /** ANANTA has stars: a new one after so many points, up to the next rank. */
   starEvery?: number;
 }
 
@@ -245,38 +245,40 @@ export const RANKS: Rank[] = [
     from: 10_000,
     color: '#fff1b8',
     era: 6,
-    starEvery: 500,
   },
 ];
 
-/** Every rank, and every star, has so many small steps. So the next one is always near. */
+/** Every rank and every star has so many small steps, so the next one is always near. Only GOD has none: he is the end of the road. */
 export const STEPS = 3;
 const ROMAN = ['I', 'II', 'III'];
 
 /** Everybody starts here. The second rank comes after about five lectures. */
 export const START_RATING = 0;
 
+/** What the student walks to. */
+export interface Ahead {
+  /** Where the next step begins, and its name. */
+  step: number;
+  stepName: string;
+  /** Where the next rank or star begins, and its name. */
+  at: number;
+  name: string;
+  rank: Rank;
+}
 export interface RankNow extends Rank {
-  /** 0 when this rank has no stars, or before the first one. Then 1, 2, 3 …, for GOD without an end. */
+  /** 0 when this rank has no stars. Then 1, 2, 3 … */
   star: number;
-  /** 1, 2 or 3. */
+  /** 1, 2 or 3. GOD has no steps: 0. */
   step: number;
   /** The name with its star, and with its step. */
   title: string;
   full: string;
-  /** Where the next step begins, and its name. */
-  nextStep: number;
-  nextStepName: string;
-  /** Where the next rank or star begins, and its name. There is always one. */
-  next: number;
-  nextName: string;
-  nextRank: Rank;
-  /** How much of the way to it is done, from 0 to 1. */
+  /** Null for GOD: nothing is above him. */
+  ahead: Ahead | null;
+  /** How much of the way to the next rank or star is done, from 0 to 1. */
   part: number;
 }
 
-/** GOD is alone at first, and its stars come after that. ANANTA begins with its first star. */
-const firstStar = (rank: Rank) => (rank.id === 'god' ? 0 : 1);
 const titleOf = (rank: Rank, star: number) => (star > 0 ? `${rank.name} ★${star}` : rank.name);
 
 /** One place on the ladder, without looking at the steps in it. */
@@ -287,16 +289,17 @@ function placeAt(rating: number): { rank: Rank; star: number; from: number; to: 
   if (!rank.starEvery) return { rank, star: 0, from: rank.from, to: end };
   const passed = Math.floor((rating - rank.from) / rank.starEvery);
   const from = rank.from + passed * rank.starEvery;
-  return { rank, star: passed + firstStar(rank), from, to: Math.min(end, from + rank.starEvery) };
+  return { rank, star: passed + 1, from, to: Math.min(end, from + rank.starEvery) };
 }
 
 export function rankAt(rating: number): RankNow {
   const { rank, star, from, to } = placeAt(rating);
+  const title = titleOf(rank, star);
+  if (to === Infinity) return { ...rank, from, star, step: 0, title, full: title, ahead: null, part: 1 };
   const starts = Array.from({ length: STEPS }, (_, i) => Math.round(from + ((to - from) * i) / STEPS));
   const step = Math.max(1, starts.filter((start) => rating >= start).length);
   const next = placeAt(to);
-  const title = titleOf(rank, star);
-  const nextName = titleOf(next.rank, next.star);
+  const name = titleOf(next.rank, next.star);
   return {
     ...rank,
     from,
@@ -304,11 +307,13 @@ export function rankAt(rating: number): RankNow {
     step,
     title,
     full: `${title} ${ROMAN[step - 1]}`,
-    nextStep: step < STEPS ? starts[step] : to,
-    nextStepName: step < STEPS ? `${title} ${ROMAN[step]}` : nextName,
-    next: to,
-    nextName,
-    nextRank: next.rank,
+    ahead: {
+      step: step < STEPS ? starts[step] : to,
+      stepName: step < STEPS ? `${title} ${ROMAN[step]}` : name,
+      at: to,
+      name,
+      rank: next.rank,
+    },
     part: Math.max(0, Math.min(1, (rating - from) / (to - from))),
   };
 }

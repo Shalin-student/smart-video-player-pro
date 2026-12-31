@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import type { Ahead } from '../../../game/ranks';
 import { pointOn, Shape, standOn } from '../../../game/way';
 import { drawTaara, flairOf, SECONDS, Stance } from '../../../universe/taara';
 
@@ -11,8 +12,8 @@ interface WalkerProps {
   /** The yellow part of the road, which grows with her steps. */
   lit: React.RefObject<SVGPathElement | null>;
   rating: number;
-  goal: string;
-  left: number;
+  /** Where she walks to. Null at the end of the road: she sits at the feet of GOD. */
+  ahead: Ahead | null;
   isStill: boolean;
 }
 
@@ -20,18 +21,60 @@ const BEAT_S = 0.6;
 const RUN_S = 1.38;
 /** Her picture is larger than she is: she jumps, and her scarf flies. All numbers are parts of her height. */
 const BOX = { width: 1.24, height: 1.42, x: 0.62, y: 1.27 };
+/** Her words are next to her helmet. All numbers are parts of her height, from the lower side of her picture and from its edge. */
+const WORDS = { up: 0.66, side: 1.04 };
+const LOWEST_PX = 140;
+
+/** So far down her words have to go until they hide neither the words of a rank nor a stone. */
+function wayDown(words: HTMLElement, feet: { x: number; y: number }, tall: number, isOnTheLeft: boolean): number {
+  const land = words.closest('.land')!;
+  const frame = land.getBoundingClientRect();
+  const others: DOMRect[] = [...land.querySelectorAll('.stone')].map((stone) => stone.getBoundingClientRect());
+  for (const text of land.querySelectorAll('.stop-text')) {
+    const nodes = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    while (nodes.nextNode()) {
+      range.selectNode(nodes.currentNode);
+      others.push(...range.getClientRects());
+    }
+  }
+  const { offsetWidth: width, offsetHeight: height } = words;
+  const picture = frame.left + feet.x - BOX.x * tall;
+  const left = isOnTheLeft ? picture + (BOX.width - WORDS.side) * tall - width : picture + WORDS.side * tall;
+  const top = frame.top + feet.y + (BOX.height - BOX.y - WORDS.up) * tall - height;
+  const isFree = (down: number) =>
+    others.every((box) => box.right < left - 3 || box.left > left + width + 3 || box.bottom < top + down + 2 || box.top > top + down + height + 2);
+  for (let down = 0; down < LOWEST_PX; down += 4) if (isFree(down)) return down;
+  return 0;
+}
 
 /** Taara stands on the road where the student is. She runs there as soon as somebody looks, and jumps for joy when somebody clicks on her. */
-export const Walker: React.FC<WalkerProps> = ({ shape, nr, part, lit, rating, goal, left, isStill }) => {
+export const Walker: React.FC<WalkerProps> = ({ shape, nr, part, lit, rating, ahead, isStill }) => {
   const canvas = useRef<HTMLCanvasElement>(null);
   const place = useRef<HTMLDivElement>(null);
+  const words = useRef<HTMLSpanElement>(null);
+  const [down, setDown] = useState(0);
   const joyFrom = useRef(-Infinity);
   const start = standOn(shape, nr, 0);
   const end = standOn(shape, nr, part);
   const goalSide = pointOn(shape.roads[nr], end).x > shape.width / 2 ? 'left' : 'right';
   const { width, tall } = shape;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    let isGone = false;
+    const look = () => !isGone && setDown(wayDown(words.current!, pointOn(shape.roads[nr], end), tall, goalSide === 'left'));
+    look();
+    // The letters can still change their width
+    void document.fonts.ready.then(look);
+    return () => {
+      isGone = true;
+    };
+    // The shape is a new object every time, but it only changes with the width
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width, nr, end, tall, goalSide, rating]);
+
+  // Before the first picture, so that she never stands in the corner of the land
+  useLayoutEffect(() => {
     const road = shape.roads[nr];
     const element = canvas.current!;
     const context = element.getContext('2d')!;
@@ -107,10 +150,24 @@ export const Walker: React.FC<WalkerProps> = ({ shape, nr, part, lit, rating, go
   return (
     <div ref={place} className={`walker is-${goalSide}`} data-testid="walker" style={{ width: BOX.width * tall, height: BOX.height * tall }}>
       <canvas ref={canvas} role="img" aria-label="Taara" />
-      <span className="walker-says" style={{ bottom: tall * 0.66, [goalSide === 'left' ? 'right' : 'left']: tall * 1.04 }}>
-        <b className="num">{left.toLocaleString('en-IN')}</b> {left === 1 ? 'point' : 'points'}
-        <br />
-        to {goal}
+      <span
+        ref={words}
+        className={`walker-says ${down > 24 ? 'is-low' : ''}`}
+        style={{ bottom: tall * WORDS.up - down, [goalSide === 'left' ? 'right' : 'left']: tall * WORDS.side }}
+      >
+        {ahead ? (
+          <>
+            <b className="num">{(ahead.at - rating).toLocaleString('en-IN')}</b> {ahead.at - rating === 1 ? 'point' : 'points'}
+            <br />
+            to {ahead.name}
+          </>
+        ) : (
+          <>
+            <b>You did it!</b>
+            <br />
+            The road ends here
+          </>
+        )}
       </span>
     </div>
   );

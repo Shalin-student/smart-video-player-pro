@@ -1,6 +1,7 @@
 import type { Page } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openApp, wait } from './app';
+import { openDay } from '../src/game/engine';
 import { studentLibrary } from './library';
 
 const touch = { hasTouch: true, isMobile: true };
@@ -29,17 +30,30 @@ const openWay = async (options: Parameters<typeof openApp>[0] = {}, seen?: numbe
   await page.keyboard.press('Alt+6');
   await page.getByTestId('rank-tab-rank').click();
   await page.getByTestId('land-6').waitFor();
+  if (isStill) await page.locator('.walker.is-there').waitFor();
   return page;
+};
+/** The library of a student with this rating. */
+const libraryAt = (rating: number) => {
+  const library = openDay(studentLibrary(), new Date());
+  return { ...library, game: { ...library.game, rating, best: rating, history: [[library.game.day, rating] as [string, number]] } };
 };
 
 /** Words, stones, badges and Taara that lie on each other. */
 const collisions = (page: Page) =>
   page.evaluate(() => {
     const boxOf = (el: Element) => {
+      if (el.matches('.stone, .stop-badge, .stop-here, .walker-says')) return el.getBoundingClientRect();
       // The words themselves, and not the empty rest of their line
+      const lines: DOMRect[] = [];
+      const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       const range = document.createRange();
-      range.selectNodeContents(el);
-      return el.childNodes.length > 0 && !el.matches('.stone, .stop-badge, .stop-here') ? range.getBoundingClientRect() : el.getBoundingClientRect();
+      while (nodes.nextNode()) {
+        range.selectNode(nodes.currentNode);
+        lines.push(...range.getClientRects());
+      }
+      const [left, top] = [Math.min(...lines.map((line) => line.left)), Math.min(...lines.map((line) => line.top))];
+      return new DOMRect(left, top, Math.max(...lines.map((line) => line.right)) - left, Math.max(...lines.map((line) => line.bottom)) - top);
     };
     const found: string[] = [];
     for (const land of document.querySelectorAll('.land')) {
@@ -52,8 +66,9 @@ const collisions = (page: Page) =>
         for (const other of parts.slice(i + 1)) {
           const wide = Math.min(box.right, other.box.right) - Math.max(box.left, other.box.left);
           const high = Math.min(box.bottom, other.box.bottom) - Math.max(box.top, other.box.top);
-          // Lines of letters are higher than the letters, so two of them may touch a little
-          if (wide > 3 && high > 5) found.push(`${name} lies on ${other.name} (${Math.round(wide)} × ${Math.round(high)})`);
+          // Lines of letters are higher than the letters, so two of them may touch a little. A badge is round
+          if (wide > (/badge/.test(name + other.name) ? 9 : 3) && high > 5)
+            found.push(`${name} lies on ${other.name} (${Math.round(wide)} × ${Math.round(high)})`);
         }
       });
     }
@@ -71,6 +86,33 @@ describe('The way of a student', () => {
       for (let i = 1; i < tops.length; i++) expect(tops[i] - tops[i - 1]).toBeGreaterThan(130);
       expect(await collisions(page)).toEqual([]);
     });
+
+  // Everybody begins at 0. Right after a new rank, she sits next to its words
+  it.each([
+    [0, 360, 780, touch],
+    [2800, 320, 568, touch],
+    [4410, 430, 932, touch],
+    [30, 1024, 768, {}],
+    [3310, 1536, 864, {}],
+  ])('hides no words behind what Taara says, with a rating of %i on a screen of %i × %i', async (rating, width, height, device) => {
+    const page = await openWay({ library: libraryAt(rating), viewport: { width, height }, ...device }, undefined, true);
+    expect(await page.locator('.walker-says').innerText()).toMatch(/points?\s+to /);
+    // Her words come up softly
+    await wait(500);
+    expect(await collisions(page)).toEqual([]);
+  });
+
+  it('ends at GOD: no star, no step and no road after him', async () => {
+    const page = await openWay({ library: libraryAt(12_345) }, undefined, true);
+    expect((await page.getByTestId('rank-name').innerText()).trim()).toBe('GOD');
+    expect(await page.getByTestId('rank-card').innerText()).toContain('Nothing is above GOD.');
+    expect(await page.getByTestId('land-6').locator('.road').count()).toBe(3);
+    expect(await page.getByTestId('land-5').locator('.road').count()).toBe(4);
+    expect(await page.locator('.walker-says').innerText()).toMatch(/The road ends here/);
+    expect(await page.getByTestId('rank-card').innerText()).not.toMatch(/★|Next:/);
+    await page.keyboard.press('Alt+2');
+    expect(await page.getByTestId('rank-strip').innerText()).toMatch(/^GOD\s+12,345\s+The end of the road/);
+  });
 
   it('shows the place of the student, where Taara runs to and jumps for joy', async () => {
     const page = await openWay();
