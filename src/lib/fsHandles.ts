@@ -2,6 +2,7 @@ import { SubtitleTrack, VideoItem } from '../types/player';
 import {
   comparePaths,
   generateId,
+  isHidden,
   isSubtitleFile,
   isVideoFile,
   stripExtension,
@@ -163,6 +164,7 @@ async function walkDirectory(
   if (!dirHandle.entries) return results;
 
   for await (const [name, handle] of dirHandle.entries()) {
+    if (isHidden(name)) continue;
     const rel = prefix ? `${prefix}/${name}` : name;
     if (handle.kind === 'directory') {
       try {

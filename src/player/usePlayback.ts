@@ -1,6 +1,9 @@
 import { MutableRefObject, RefCallback, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isSomebodyThere } from '../game/honest';
+import { cannotPlay, hasNoEnd, PlayError, whyItFails } from '../lib/damage';
+import { getPlayableFile } from '../lib/mediaVault';
 import { VideoItem } from '../types/player';
+import { formatTime } from '../utils/format';
 import { PlaybackClock } from './clock';
 import { Media, plainEmbedMedia, videoMedia } from './media';
 import { originals } from './speed/originals';
@@ -57,7 +60,7 @@ export interface Playback {
   starting: boolean;
   /** It played at least once since it was opened. */
   started: boolean;
-  error: string | null;
+  error: PlayError | null;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -72,8 +75,8 @@ export interface Playback {
   saveProgress: () => void;
 }
 
-const CANNOT_DECODE =
-  'This browser cannot play this video format (often MKV with HEVC or AC-3 sound). Convert it once with: ffmpeg -i lecture.mkv -c:v libx264 -c:a aac lecture.mp4';
+/** How far to jump over a damaged place in a file, in seconds. The next readable picture can be ten seconds away. */
+const JUMPS = [2, 5, 12, 25, 50];
 
 export function usePlayback(options: PlaybackOptions): Playback {
   const { video, clock, speed, volume, muted, range } = options;
@@ -87,10 +90,12 @@ export function usePlayback(options: PlaybackOptions): Playback {
   const ready = useRef(false);
   const skipped = useRef({ intro: false, outro: false });
   const lastLost = useRef({ id: '', at: 0 });
+  /** The damaged place of a file that the player is trying to leave behind. */
+  const damage = useRef({ id: '', from: 0, to: 0, tries: 0, wasPlaying: false });
   const [playing, setPlaying] = useState(false);
   const [starting, setStarting] = useState(false);
   const [started, setStarted] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PlayError | null>(null);
   const [recorder] = useState(() => new WatchRecorder((progress) => latest.current.onProgress(progress), undefined, isSomebodyThere));
   const [watch] = useState(() => new SpeedWatch((real) => speed.measured(real)));
 
@@ -99,12 +104,26 @@ export function usePlayback(options: PlaybackOptions): Playback {
 
   /* ---------- Playing ---------- */
 
+  /** Loads the open file once more and goes on at this second. After an error, a <video> does nothing else. */
+  const reopen = useCallback((at: number, andPlay: boolean) => {
+    const { video: opened, start } = latest.current;
+    const el = videoRef.current;
+    if (!el || !opened) return;
+    start.current = { videoId: opened.id, at, play: andPlay };
+    ready.current = false;
+    setStarting(andPlay);
+    originals.load(el);
+  }, []);
+  /** An error came in the middle of a lecture. The part before it can still be watched. */
+  const isStuck = useCallback(() => ready.current && Boolean(videoRef.current?.error), []);
+
   const play = useCallback(() => {
+    if (isStuck()) return reopen(clock.time, true);
     void media.current
       ?.play()
       .catch(() => {})
       .finally(() => setStarting(false));
-  }, []);
+  }, [clock, isStuck, reopen]);
 
   const loaded = useCallback(
     (opened: VideoItem, duration: number) => {
@@ -131,6 +150,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       const { video: opened, start } = latest.current;
       if (!ready.current && opened) start.current = { videoId: opened.id, at: to, play: start.current?.play ?? false };
       if (!ready.current || !target) return;
+      if (isStuck()) return reopen(to, damage.current.wasPlaying);
       const from = clock.time;
       const end = target.getDuration() || clock.duration;
       const time = Math.max(0, end > 0 ? Math.min(end, to) : to);
@@ -140,7 +160,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       recorder.tick(time, end, speed.wanted(), target.isPlaying());
       latest.current.onSeeked(from, time);
     },
-    [clock, recorder, speed, watch]
+    [clock, recorder, speed, watch, isStuck, reopen]
   );
 
   const onTime = useCallback(
@@ -153,6 +173,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       recorder.tick(time, duration, speed.wanted(), isPlaying);
       if (isPlaying) watch.sample(time, performance.now(), speed.wanted());
       if (!isPlaying || !opened) return;
+      if (time > damage.current.to + 1) damage.current.tries = 0; // it plays behind the damaged place
       if (loop.a !== null && loop.b !== null) return;
       if (skipIntro > 0 && !skipped.current.intro && time < skipIntro && duration > skipIntro + 2) {
         skipped.current.intro = true;
@@ -232,27 +253,53 @@ export function usePlayback(options: PlaybackOptions): Playback {
     [loaded]
   );
 
+  const explain = useCallback(async (opened: VideoItem, second: number | null) => {
+    const isLocal = opened.sourceType === 'local';
+    const why = isLocal ? await whyItFails(await getPlayableFile(opened.id), second) : cannotPlay('Check the link and your internet.');
+    if (latest.current.video?.id === opened.id) setError(why);
+  }, []);
+
+  /** Players on a computer play on behind a damaged place of a file. A browser gives up there, so this helps it over. */
+  const leaveDamage = useCallback(
+    async (opened: VideoItem) => {
+      const last = damage.current;
+      // Nothing was played since the last jump: it is still the same place
+      const isSame = last.tries > 0 && last.id === opened.id && clock.time > last.from - 1 && clock.time < last.to + 1;
+      const { from, tries } = isSame ? last : { from: clock.time, tries: 0 };
+      const to = from + (JUMPS[tries] ?? Infinity);
+      const file = opened.sourceType === 'local' ? await getPlayableFile(opened.id) : null;
+      if (to > clock.duration - 1 || (file && (await hasNoEnd(file)))) return explain(opened, from);
+      if (latest.current.video?.id !== opened.id) return;
+      damage.current = { id: opened.id, from, to, tries: tries + 1, wasPlaying: last.wasPlaying };
+      latest.current.say(`This file is damaged here. Going on at ${formatTime(to)}`);
+      reopen(to, last.wasPlaying);
+    },
+    [clock, explain, reopen]
+  );
+
   const loadFailed = useCallback(
     (el: HTMLVideoElement) => {
       const { video: opened, onLost, start } = latest.current;
       if (!opened || !el.getAttribute('src')) return;
       const wasPlaying = !el.paused;
+      damage.current.wasPlaying = wasPlaying;
       recorder.flush();
       setPlaying(false);
       setStarting(false);
+      const isDamaged = el.error?.code === MediaError.MEDIA_ERR_DECODE;
+      if (isDamaged && clock.time > 0) return void leaveDamage(opened);
       // A missing drive and an unknown format look the same here. Open the file once more:
       // when that fails again at once, it is the format.
       const now = performance.now();
       const again = lastLost.current.id === opened.id && now - lastLost.current.at < 10_000;
-      if (opened.sourceType === 'local' && !again && el.error?.code !== MediaError.MEDIA_ERR_DECODE) {
+      if (opened.sourceType === 'local' && !again && !isDamaged) {
         lastLost.current = { id: opened.id, at: now };
         // As soon as the file is back, go on at the same second
         start.current = { videoId: opened.id, at: clock.time, play: wasPlaying };
         onLost(opened.id);
-      } else if (opened.sourceType === 'local') setError(CANNOT_DECODE);
-      else setError('This video could not be loaded. Check the link and your internet.');
+      } else void explain(opened, null);
     },
-    [clock, recorder]
+    [clock, recorder, explain, leaveDamage]
   );
 
   // One <video> element shows every lecture, so the browser goes on allowing it to play by itself.
@@ -320,7 +367,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
     onEnded: finished,
     onError: (message) => {
       setStarting(false);
-      setError(message);
+      setError(cannotPlay(message));
     },
   });
 

@@ -1,5 +1,6 @@
+import type { Page } from 'playwright-core';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addFolder, type App, loaded, openApp, openLecture, savedVideos, videoNow, wait } from './app';
+import { addFolder, type App, loaded, openApp, openLecture, pickSpeed, savedVideos, videoNow, wait } from './app';
 
 let app: App;
 afterEach(async () => {
@@ -118,4 +119,66 @@ it('shows the folders of a course as chapters, each one with its lectures in the
   await page.keyboard.press('x');
   await expect.poll(rows).toContain('Ch 1 Ratio 1/2');
   expect(app.errors).toEqual([]);
+});
+
+describe('files that are not as they should be', () => {
+  /** Changes a file of the folder: only its first part is there, or a piece in its middle is nonsense. */
+  const spoil = (page: Page, name: string, { keep = 1, nonsense = [0, 0] }: { keep?: number; nonsense?: [from: number, to: number] }) =>
+    page.evaluate(
+      async ({ name, keep, nonsense }) => {
+        const course = await (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths');
+        const file = await course.getFileHandle(name, { create: true });
+        const data = new Uint8Array(await (await file.getFile()).arrayBuffer());
+        for (let i = Math.round(data.length * nonsense[0]); i < data.length * nonsense[1]; i++) data[i] = (i * 131 + (i >> 5)) & 255;
+        const out = await file.createWritable();
+        await out.write(data.subarray(0, Math.round(data.length * keep)));
+        await out.close();
+      },
+      { name, keep, nonsense }
+    );
+
+  it('a damaged place is left behind, and the lecture goes on with its speed', async () => {
+    app = await openApp();
+    const { page } = app;
+    await spoil(page, '03 Teacher.mp4', { nonsense: [0.4, 0.46] });
+    await addFolder(page);
+    await openLecture(page, 'Teacher');
+    await loaded(page);
+    await pickSpeed(page, 1.5);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('3');
+    if (!(await videoNow(page)).playing) await page.keyboard.press('k');
+    await page.getByText(/^This file is damaged here\. Going on at 0:\d\d$/).waitFor();
+    await expect.poll(async () => (await videoNow(page)).time, { timeout: 15_000 }).toBeGreaterThan(24);
+    expect(await videoNow(page)).toMatchObject({ playing: true, rate: 1.5 });
+    expect(await page.getByRole('alert').count()).toBe(0);
+  });
+
+  it('a download that stopped in its middle says so, and what is there can be watched', async () => {
+    app = await openApp();
+    const { page } = app;
+    await spoil(page, '03 Teacher.mp4', { keep: 0.5 });
+    await spoil(page, '02 Percent.mp4', { keep: 0 });
+    await spoil(page, '._03 Teacher.mp4', { keep: 0 });
+    await addFolder(page);
+    // What a Mac writes next to every file is no lecture
+    expect(await page.locator('.lecture-title').allInnerTexts()).toEqual(['Ratio', 'Percent', 'Teacher']);
+    await openLecture(page, 'Teacher');
+    await loaded(page);
+    await page.keyboard.press('4');
+    if (!(await videoNow(page)).playing) await page.keyboard.press('k');
+    const problem = page.getByRole('alert');
+    await problem.getByRole('heading', { name: 'The end of this file is missing' }).waitFor();
+    await page.keyboard.press('0');
+    await expect.poll(async () => (await videoNow(page)).time, { timeout: 5000 }).toBeGreaterThan(0.5);
+    expect((await videoNow(page)).playing).toBe(true);
+    expect(await problem.count()).toBe(0);
+
+    await openLecture(page, 'Percent');
+    await problem.getByRole('heading', { name: 'This file is empty' }).waitFor();
+    // The next lecture is not touched by it
+    await openLecture(page, 'Ratio');
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+    expect(await problem.count()).toBe(0);
+  });
 });

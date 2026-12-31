@@ -175,12 +175,19 @@ export function parseYouTubeUrl(url: string): { videoId?: string; playlistId?: s
 const VIDEO_EXTS = /\.(mp4|webm|ogv|ogg|mkv|mov|m4v|avi|3gp)$/i;
 const SUB_EXTS = /\.(srt|vtt)$/i;
 
+/**
+ * What a system puts next to the real files: notes of a Mac about every video (`._01 Ratio.mp4`), half downloads
+ * and the trash of a phone (`.pending-…`, `.trashed-…`), the trash of a USB stick.
+ */
+export const isHidden = (name: string): boolean => /^(\.|\$recycle\.bin$|system volume information$)/i.test(name);
+const isInSight = ({ name, webkitRelativePath: path }: File) => !(path ? path.split('/').slice(1) : [name]).some(isHidden);
+
 export function isVideoFile(file: File): boolean {
-  return file.type.startsWith('video/') || VIDEO_EXTS.test(file.name);
+  return (file.type.startsWith('video/') || VIDEO_EXTS.test(file.name)) && isInSight(file);
 }
 
 export function isSubtitleFile(file: File): boolean {
-  return SUB_EXTS.test(file.name);
+  return SUB_EXTS.test(file.name) && isInSight(file);
 }
 
 export interface NormalizedExternalMedia {

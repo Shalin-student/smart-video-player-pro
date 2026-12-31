@@ -1072,8 +1072,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
               {player.error && video && !mini && (
                 <div className="stage-card" role="alert">
-                  <h2>This video cannot play here</h2>
-                  <p>{player.error}</p>
+                  <h2>{player.error.title}</h2>
+                  <p>{player.error.text}</p>
                   <div className="stage-card-actions">
                     {isYouTube && (
                       <a
