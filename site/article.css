@@ -351,8 +351,8 @@ body {
 
 /* ---------- The film ---------- */
 
-.g-film {
-  margin: 0 0 18px;
+.w .g-paper .g-film {
+  margin: 0 0 32px;
 }
 .g-film video {
   display: block;

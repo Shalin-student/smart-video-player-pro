@@ -65,7 +65,7 @@ export const Article: React.FC<PageProps & { page: GuidePage; next: GuidePage }>
       ))}
     </>
   );
-  const parts = partsOf(body + questions, 'The steps');
+  const parts = partsOf(body + questions, page.hasFilm ? 'The film' : 'The steps');
   const total = secondsOf(body + questions);
   return (
     <div className={`w g is-${page.colour}`}>
