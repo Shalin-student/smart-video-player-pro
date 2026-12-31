@@ -56,6 +56,19 @@
   align-items: center;
   gap: clamp(28px, 4vw, 70px);
 }
+/* The window of a laptop is wide but low. Both buttons have to be in it from the start */
+@media (min-width: 861px) {
+  .w-start {
+    padding-top: clamp(20px, min(4.4vw, 5.5svh), 72px);
+  }
+  .w-start h1 {
+    margin-bottom: clamp(14px, 2.4svh, 22px);
+    font-size: clamp(45px, min(6vw, 9.8svh), 104px);
+  }
+  .w-start .w-go {
+    margin-top: clamp(18px, 3svh, 28px);
+  }
+}
 .w-tag {
   font-size: 15px;
   font-weight: 700;

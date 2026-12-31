@@ -32,6 +32,22 @@ describe('front page', () => {
     expect(app.errors).toEqual([]);
   });
 
+  it('has both buttons on the first screen of a normal laptop', async () => {
+    app = await openApp({ isNew: true });
+    const { page } = app;
+    await page.getByRole('group', { name: 'Play this page' }).waitFor();
+    for (const [width, height] of [
+      [1280, 600],
+      [1366, 625],
+      [1536, 730],
+      [1920, 945],
+    ]) {
+      await page.setViewportSize({ width, height });
+      const [buttons, bar] = await page.evaluate(() => ['.w-go', '.w-bar'].map((name) => document.querySelector(name)!.getBoundingClientRect()));
+      expect(buttons.bottom, `in a window of ${width} x ${height}`).toBeLessThan(bar.top);
+    }
+  });
+
   it('does not stand in the way of somebody who follows a link into the app', async () => {
     app = await openApp({ isNew: true });
     const { page } = app;
