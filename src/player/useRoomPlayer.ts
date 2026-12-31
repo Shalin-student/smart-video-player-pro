@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { PlayerPort } from '../together/playback';
 import type { AnyRoom } from '../together/Room';
 import { PlaybackClock } from './clock';
+import { isApple } from './speed/apple';
 import { SpeedController } from './speed/SpeedController';
 import type { Playback } from './usePlayback';
 
@@ -41,7 +42,7 @@ export function useRoomPlayer(own: Playback, options: RoomPlayerOptions): Playba
       },
       pause,
       seek,
-      canNudge: () => !latest.current.options.isYouTube,
+      reins: () => (latest.current.options.isYouTube ? 'rough' : isApple ? 'jumps' : 'fine'),
       isMuted: () => latest.current.options.isMuted,
       getSpeed: () => speed.own(),
       setRoomSpeed: (rate) => speed.setRoom(rate),

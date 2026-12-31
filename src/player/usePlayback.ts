@@ -8,6 +8,7 @@ import { PlaybackClock } from './clock';
 import { Media, plainEmbedMedia, videoMedia } from './media';
 import { originals } from './speed/originals';
 import { SpeedController } from './speed/SpeedController';
+import { isApple } from './speed/apple';
 import { SpeedWatch } from './speed/SpeedWatch';
 import { connectVideo } from './speed/targets';
 import { hasUnknownSound } from './unknownSound';
@@ -85,6 +86,7 @@ export interface Playback {
 const JUMPS = [0, 2, 5, 12, 25, 50];
 /** After that much playing, something must have come out of the file. */
 const HEARD_MS = 3000;
+const ASLEEP_MS = 1800;
 
 export function usePlayback(options: PlaybackOptions): Playback {
   const { video, clock, speed, volume, muted, range } = options;
@@ -109,7 +111,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
   const complete = useRef(new Set<string>());
   const playingSince = useRef(0);
   const [recorder] = useState(() => new WatchRecorder((progress) => latest.current.onProgress(progress), undefined, isSomebodyThere));
-  const [watch] = useState(() => new SpeedWatch((real) => speed.measured(real)));
+  const [watch] = useState(() => new SpeedWatch((real) => speed.measured(real), isApple));
 
   const videoId = video?.id;
   const src = video?.src;
@@ -250,6 +252,22 @@ export function usePlayback(options: PlaybackOptions): Playback {
     }, 40);
     return () => window.clearInterval(timer);
   }, [playing, a, b, speed]);
+
+  // After a change of the speed, Safari can stand still although it plays. A tiny jump wakes it up
+  useEffect(() => {
+    if (!isApple || !playing) return;
+    let last = { time: -1, at: performance.now() };
+    const timer = window.setInterval(() => {
+      const el = videoRef.current;
+      const now = performance.now();
+      if (!el || el.paused || el.seeking || el.readyState < 3 || el.currentTime !== last.time) last = { time: el?.currentTime ?? -1, at: now };
+      else if (now - last.at > ASLEEP_MS) {
+        last.at = now;
+        el.currentTime += 0.01;
+      }
+    }, 300);
+    return () => window.clearInterval(timer);
+  }, [playing]);
 
   /* ---------- Files and web links ---------- */
 

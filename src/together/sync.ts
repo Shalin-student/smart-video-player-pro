@@ -4,9 +4,19 @@ import type { PlayState } from './wire';
 export const positionAt = ({ playing, position, at, rate }: PlayState, now: number): number =>
   playing ? position + (Math.max(0, now - at) / 1000) * rate : position;
 
-/** Beyond this, the player jumps. Below it, it only runs a bit slower or faster, which nobody hears. */
-const JUMP_S = 1.2;
-const JUMP_ROUGH_S = 0.7;
+/**
+ * How exactly a player can be led. `fine`: a very small change of its speed is possible, and nobody hears it.
+ * `jumps`: it stands still for a moment whenever its speed changes, so it only jumps (Safari).
+ * `rough`: it knows a few speeds, and tells its time only roughly (YouTube).
+ */
+export type Reins = 'fine' | 'jumps' | 'rough';
+
+/** Beyond `far` seconds, the player jumps, but not again before `pause` milliseconds. */
+const JUMPS: Record<Reins, { far: number; pause: number }> = {
+  fine: { far: 1.2, pause: 1500 },
+  jumps: { far: 0.25, pause: 4000 },
+  rough: { far: 0.7, pause: 5000 },
+};
 const START_S = 0.03;
 const STOP_S = 0.01;
 const CATCH_UP_S = 2.5;
@@ -23,10 +33,10 @@ export interface Correction {
  * What a guest does about the difference to the host. `drift` is in seconds, positive when the guest is ahead.
  * `last` is the nudge of the last time: it goes on until the difference is really gone, so the speed does not flicker.
  */
-export function correct(drift: number, last: number, canNudge: boolean, sinceJump: number): Correction {
+export function correct(drift: number, last: number, reins: Reins, sinceJump: number): Correction {
   const far = Math.abs(drift);
-  if (far > (canNudge ? JUMP_S : JUMP_ROUGH_S)) return { isJump: sinceJump > (canNudge ? 1500 : 5000), nudge: 1 };
-  if (!canNudge || far < (last === 1 ? START_S : STOP_S)) return { isJump: false, nudge: 1 };
+  if (far > JUMPS[reins].far) return { isJump: sinceJump > JUMPS[reins].pause, nudge: 1 };
+  if (reins !== 'fine' || far < (last === 1 ? START_S : STOP_S)) return { isJump: false, nudge: 1 };
   const nudge = Math.max(0.01, Math.min(MOST_NUDGE, far / CATCH_UP_S));
   return { isJump: false, nudge: 1 - (Math.sign(drift) * Math.round(nudge * 100)) / 100 };
 }

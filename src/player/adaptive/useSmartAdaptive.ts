@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { getPlayableFile } from '../../lib/mediaVault';
 import { SubtitleCue, VideoItem } from '../../types/player';
+import { isApple } from '../speed/apple';
 import { SpeedController } from '../speed/SpeedController';
 import { AdaptiveDriver } from './AdaptiveDriver';
 import { createWorker } from './createWorker';
@@ -20,7 +21,7 @@ interface Options {
 
 export function useSmartAdaptive({ on, speed, video, playing, cues = NO_CUES, cueOffset, getTime }: Options): AdaptiveDriver {
   const driverRef = useRef<AdaptiveDriver | null>(null);
-  driverRef.current ??= new AdaptiveDriver({ speed, getTime, createWorker, loadPlan, savePlan });
+  driverRef.current ??= new AdaptiveDriver({ speed, getTime, createWorker, loadPlan, savePlan, isCalm: isApple });
   const driver = driverRef.current;
 
   const videoId = video?.id;

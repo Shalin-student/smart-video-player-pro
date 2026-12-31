@@ -3,7 +3,7 @@ import { SpeedController } from '../speed/SpeedController';
 import { planFromCues, slowDownForDenseCues } from './cuePlanner';
 import { ScanReply, ScanRequest } from './scanTypes';
 import { addScenes, firstUnseen, mixScenes, type Scene, sceneAt, type SceneSpan } from './scenes';
-import { ADAPTIVE_MAX, ADAPTIVE_MIN, goalAt, nextAdaptiveRate, speedAt, SpeedMap, SpeedSpan } from './speedMap';
+import { ADAPTIVE_MAX, ADAPTIVE_MIN, calmRate, goalAt, nextAdaptiveRate, speedAt, SpeedMap, SpeedSpan } from './speedMap';
 import type { LecturePlan } from './speedMapStore';
 
 /** Why the speed is what it is right now. */
@@ -38,6 +38,8 @@ interface AdaptiveDeps {
   createWorker: () => ScanWorker;
   loadPlan: (videoId: string, fileSize: number) => Promise<LecturePlan | null>;
   savePlan: (videoId: string, fileSize: number, plan: LecturePlan) => Promise<void>;
+  /** Few changes instead of soft ones: every change costs a moment here. */
+  isCalm?: boolean;
 }
 
 /** After going back, the repeated part plays slowly, but not longer than this (seconds of video). */
@@ -72,6 +74,8 @@ export class AdaptiveDriver {
   private replayUntil = 0;
   private run = 0;
   private ticks = 0;
+  private changedAt = 0;
+  private wasRepeated = false;
   private settle: ReturnType<typeof setTimeout> | undefined;
   private status: AdaptiveStatus = { state: 'off' };
   private readonly listeners = new Set<() => void>();
@@ -235,13 +239,23 @@ export class AdaptiveDriver {
 
   private isRepeated(time: number): boolean {
     // A repeated explanation plays at 1.0x. Its pauses may still be skipped quickly.
-    return time < this.replayUntil && (speedAt(this.map, time) ?? 0) < ADAPTIVE_MAX;
+    return time < this.replayUntil && (this.deps.isCalm || (speedAt(this.map, time) ?? 0) < ADAPTIVE_MAX);
   }
 
   private tick(): void {
     const time = this.deps.getTime();
-    const next = nextAdaptiveRate(this.map, time, this.rate, this.isRepeated(time) ? ADAPTIVE_MIN : ADAPTIVE_MAX);
-    if (next !== null) this.rate = next;
+    const isRepeated = this.isRepeated(time);
+    const top = isRepeated ? ADAPTIVE_MIN : ADAPTIVE_MAX;
+    // The repeated part is over: the next change does not have to wait
+    if (this.wasRepeated && !isRepeated) this.changedAt = -Infinity;
+    this.wasRepeated = isRepeated;
+    const next = this.deps.isCalm
+      ? calmRate(this.map, time, this.rate, this.ticks - this.changedAt, top)
+      : nextAdaptiveRate(this.map, time, this.rate, top);
+    if (next !== null && next !== this.rate) {
+      this.rate = next;
+      this.changedAt = this.ticks;
+    }
     this.deps.speed.setAdaptiveRate(next);
     this.ticks += 1;
     if (this.ticks % TICKS_PER_SAVE === 0) this.save();
@@ -260,9 +274,10 @@ export class AdaptiveDriver {
 
   /** After a jump the right speed must be there at once, not step by step. */
   private jump(time = this.deps.getTime()): void {
-    const goal = goalAt(this.map, time, speedAt(this.map, time) ?? ADAPTIVE_MIN);
+    const goal = this.deps.isCalm ? calmRate(this.map, time, 0, Infinity) : goalAt(this.map, time, speedAt(this.map, time) ?? ADAPTIVE_MIN);
     if (goal === null) return;
     this.rate = this.isRepeated(time) ? ADAPTIVE_MIN : Math.round(goal * 100) / 100;
+    this.changedAt = this.ticks;
     this.deps.speed.setAdaptiveRate(this.rate);
   }
 

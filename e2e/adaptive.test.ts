@@ -81,6 +81,28 @@ it('Smart Adaptive slows down for fast talk and hurries through silence', async 
   expect((await videoNow(page)).rate).toBe(1.25);
 });
 
+/** There, a video stands still for a moment whenever its speed changes. */
+it('Smart Adaptive makes a few large changes instead of many small ones in Safari', async () => {
+  app = await openApp({ before: () => Object.defineProperty(Navigator.prototype, 'vendor', { get: () => 'Apple Computer, Inc.' }) });
+  const { page } = app;
+  await addFolder(page);
+  await pickSpeed(page, 1.25);
+  await page.getByTestId('smart-adaptive-toggle').click();
+  await openLecture(page, 'Teacher');
+  await openSpeedMenu(page);
+  await isReady(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('0');
+  const speeds = await recordSpeed(page);
+  await expect.poll(async () => (await videoNow(page)).time, { timeout: 45_000, interval: 300 }).toBeGreaterThan(30);
+  const seen = await speeds();
+  const at = (time: number) => seen.find((s) => s.time >= time)!.rate;
+  expect(at(15)).toBeGreaterThanOrEqual(1.4);
+  expect(at(21)).toBeLessThanOrEqual(1.1);
+  const changes = seen.slice(1).filter((s, i) => s.rate !== seen[i].rate);
+  expect(changes.length).toBeLessThanOrEqual(4);
+});
+
 it('holding Space works on top of Smart Adaptive', async () => {
   app = await openApp();
   const { page } = app;

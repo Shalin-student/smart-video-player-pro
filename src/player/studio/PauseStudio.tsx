@@ -377,16 +377,20 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
   }, [keeper]);
 
   // In fullscreen, Esc belongs to the browser: it ends the fullscreen, and the page does not hear of the key.
-  // With a drawing on the picture, the player still fills the window. So Esc only put the tool away, as it always does.
+  // With a drawing on the picture, the player goes on filling the window, and here Esc did what it always does.
   const wasNative = useRef(isNative);
   useEffect(() => {
     const isOver = wasNative.current && !isNative;
     wasNative.current = isNative;
     if (!isOver || !latest.current.p.open) return;
+    if (latest.current.asking) {
+      setAsking(false);
+      return;
+    }
     store.finishTyping();
     store.setTool('none');
     const hasKeys = !window.matchMedia('(pointer: coarse)').matches;
-    if (!latest.current.asking) latest.current.p.onSay(`Your drawing is still here${hasKeys ? ' · Esc again saves it' : ''}`);
+    latest.current.p.onSay(`Your drawing is still here${hasKeys ? ' · Esc again saves it' : ''}`);
   }, [isNative, store]);
 
   const { board } = p;

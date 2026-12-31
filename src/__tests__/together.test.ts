@@ -140,17 +140,21 @@ describe('the same second everywhere', () => {
     expect(positionAt({ ...state, playing: false }, 3000)).toBe(10);
   });
   it('corrects small differences with the speed, and jumps only for large ones', () => {
-    expect(correct(0.01, 1, true, 9999)).toEqual({ isJump: false, nudge: 1 });
-    expect(correct(0.1, 1, true, 9999).nudge).toBeLessThan(1);
-    expect(correct(-0.1, 1, true, 9999).nudge).toBeGreaterThan(1);
+    expect(correct(0.01, 1, 'fine', 9999)).toEqual({ isJump: false, nudge: 1 });
+    expect(correct(0.1, 1, 'fine', 9999).nudge).toBeLessThan(1);
+    expect(correct(-0.1, 1, 'fine', 9999).nudge).toBeGreaterThan(1);
     // It goes on until the difference is really gone, so the speed does not flicker
-    expect(correct(0.02, 0.98, true, 9999).nudge).toBeLessThan(1);
-    expect(correct(3, 1, true, 9999)).toEqual({ isJump: true, nudge: 1 });
+    expect(correct(0.02, 0.98, 'fine', 9999).nudge).toBeLessThan(1);
+    expect(correct(3, 1, 'fine', 9999)).toEqual({ isJump: true, nudge: 1 });
     // Not again and again, when a slow device needs a moment for a jump
-    expect(correct(3, 1, true, 200).isJump).toBe(false);
-    for (const drift of [-1.1, -0.4, 0.05, 0.3, 1.1]) expect(Math.abs(correct(drift, 1, true, 0).nudge - 1)).toBeLessThanOrEqual(0.061);
+    expect(correct(3, 1, 'fine', 200).isJump).toBe(false);
+    for (const drift of [-1.1, -0.4, 0.05, 0.3, 1.1]) expect(Math.abs(correct(drift, 1, 'fine', 0).nudge - 1)).toBeLessThanOrEqual(0.061);
     // YouTube only knows steps
-    expect(correct(0.3, 1, false, 9999)).toEqual({ isJump: false, nudge: 1 });
+    expect(correct(0.3, 1, 'rough', 9999)).toEqual({ isJump: false, nudge: 1 });
+    // Safari stands still at every change of the speed, so it only jumps, and not too often
+    expect(correct(0.1, 1, 'jumps', 9999)).toEqual({ isJump: false, nudge: 1 });
+    expect(correct(0.3, 1, 'jumps', 9999)).toEqual({ isJump: true, nudge: 1 });
+    expect(correct(0.3, 1, 'jumps', 2000)).toEqual({ isJump: false, nudge: 1 });
   });
   it('believes the quickest answer about the clock of the host', () => {
     const clock = new HostClock();
@@ -263,9 +267,13 @@ class Video implements PlayerPort {
   muted = false;
   mayStart = true;
   holds = false;
-  getTime = () => this.from.time + (this.playing ? ((performance.now() - this.from.at) / 1000) * this.rate : 0);
+  changes = 0;
+  jumps = 0;
+  /** `costMs`: so long it stands still after a jump and after every change of the speed, like in Safari. */
+  constructor(private readonly costMs = 0) {}
+  getTime = () => this.from.time + (this.playing ? (Math.max(0, performance.now() - this.from.at) / 1000) * this.rate : 0);
   private keep(run: () => void) {
-    this.from = { time: this.getTime(), at: performance.now() };
+    this.from = { time: this.getTime(), at: Math.max(performance.now(), this.from.at) };
     run();
   }
   isReady = () => true;
@@ -273,11 +281,20 @@ class Video implements PlayerPort {
   isAtEnd = () => false;
   play = () => this.keep(() => (this.playing = this.mayStart));
   pause = () => this.keep(() => (this.playing = false));
-  seek = (time: number) => void (this.from = { time, at: performance.now() });
-  canNudge = () => true;
+  seek = (time: number) => {
+    this.jumps += 1;
+    this.from = { time, at: performance.now() + this.costMs };
+  };
+  reins = () => (this.costMs > 0 ? 'jumps' : 'fine');
   isMuted = () => this.muted;
   getSpeed = () => (this.holds ? 2 : this.own);
-  setRoomSpeed = (rate: number | null) => this.keep(() => ((this.room = rate), (this.rate = rate ?? this.own)));
+  setRoomSpeed = (rate: number | null) => {
+    this.room = rate;
+    if ((rate ?? this.own) === this.rate) return;
+    this.changes += 1;
+    this.keep(() => (this.rate = rate ?? this.own));
+    this.from.at += this.costMs;
+  };
   pickSpeed = (rate: number) => this.keep(() => (this.own = this.rate = rate));
   hold = (on: boolean) => this.keep(() => ((this.holds = on), (this.rate = this.getSpeed())));
 }
@@ -340,6 +357,33 @@ describe('two players in one room', () => {
     expect(follower.playing).toBe(false);
     expect(gap()).toBeLessThan(0.001);
     expect(statuses[statuses.length - 1]).toMatchObject({ state: 'watching' });
+  });
+
+  it('stay together in Safari too, where the video stands still after every jump and every change of the speed', () => {
+    follow.detach(follower);
+    follower = new Video(400);
+    follow.attach(follower);
+    lead.play();
+    run(12_000);
+    expect(gap()).toBeLessThan(0.1);
+    expect(follower.changes).toBe(0);
+    // The host uses Smart Adaptive: his speed fades up and down
+    const [changes, jumps] = [follower.changes, follower.jumps];
+    for (const goal of [1.8, 1.2]) {
+      while (leader.own !== goal) {
+        const step = Math.max(-0.05, Math.min(0.03, goal - leader.own));
+        leader.pickSpeed(Math.round((leader.own + step) * 100) / 100);
+        run(100);
+      }
+      run(12_000);
+      expect(gap()).toBeLessThan(0.25);
+      expect(follower.rate).toBe(leader.own);
+    }
+    expect(follower.changes - changes).toBeLessThanOrEqual(3);
+    expect(follower.jumps - jumps).toBeLessThanOrEqual(6);
+    lead.pause();
+    run(800);
+    expect(gap()).toBeLessThan(0.001);
   });
 
   it('leaves the buttons to the host, but everybody may stop for himself', () => {

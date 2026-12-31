@@ -187,6 +187,7 @@ The mouse wheel changes the volume on the right half of the picture and the brig
 3. **The picture:** every few seconds it looks at one small picture. Thin new lines that stay on the board are writing. A small face finder knows whether somebody looks to the front. Dark, green and white boards, slides and tablets work.
 4. Both become one speed plan. It is saved, so the next time it is there at once.
 5. The speed fades from one part to the next within one to two seconds. If you jump back, that part plays at 1.0× the second time.
+6. In Safari and on an iPhone or iPad, a video stands still for a moment whenever its speed changes. There you get two or three larger changes in a minute instead of a fade.
 
 YouTube does not give its sound and picture to other websites. There the app uses captions, if you have added them.
 

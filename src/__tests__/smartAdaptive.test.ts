@@ -6,7 +6,7 @@ import { planFromCues, slowDownForDenseCues } from '../player/adaptive/cuePlanne
 import { FRAMES_PER_SEC, FrameMeter } from '../player/adaptive/frames';
 import { findPhrases, planFromFrames } from '../player/adaptive/planner';
 import { ScanReply, ScanRequest } from '../player/adaptive/scanTypes';
-import { goalAt, nextAdaptiveRate, speedAt, SpeedMap, SpeedSpan } from '../player/adaptive/speedMap';
+import { calmRate, goalAt, nextAdaptiveRate, speedAt, SpeedMap, SpeedSpan } from '../player/adaptive/speedMap';
 import type { LecturePlan } from '../player/adaptive/speedMapStore';
 import { SpeedController } from '../player/speed/SpeedController';
 import { SubtitleCue } from '../types/player';
@@ -186,6 +186,57 @@ describe('following the plan', () => {
     expect(rate).toBe(1.2);
   });
 
+  describe('in Safari, where the video stands still at every change', () => {
+    /** An hour like in a real class: he explains, takes a breath, writes on the board, is silent. */
+    const lesson = Array.from({ length: 90 }, (_, i) => i * 40).flatMap((at) => [
+      { start: at, end: at + 9, rate: 1.5 },
+      { start: at + 9, end: at + 10.5, rate: 1.8 },
+      { start: at + 10.5, end: at + 18, rate: 1.45 },
+      { start: at + 18, end: at + 32, rate: 1 },
+      { start: at + 32, end: at + 34, rate: 1.8 },
+      { start: at + 34, end: at + 40, rate: 1.6 },
+    ]);
+    const watch = (spans: SpeedSpan[], until: number) => {
+      let [rate, changed, tick, time] = [1.5, 0, 0, 0];
+      const seen: { time: number; rate: number }[] = [];
+      for (; time < until; tick++, time += 0.1 * rate) {
+        const next = calmRate({ spans }, time, rate, tick - changed)!;
+        if (next !== rate) [rate, changed] = [next, tick];
+        seen.push({ time, rate });
+      }
+      return { seen, minutes: tick / 600, changes: seen.filter(({ rate: now }, i) => i > 0 && now !== seen[i - 1].rate).length };
+    };
+
+    it('changes the speed only a few times in a minute, and wins as much time', () => {
+      const { minutes, changes } = watch(lesson, 3590);
+      expect(changes / minutes).toBeLessThan(4.5);
+      const planned = lesson.reduce((sum, { start, end, rate }) => sum + (end - start) / rate, 0) / 60;
+      expect(minutes / planned).toBeGreaterThan(0.9);
+      expect(minutes / planned).toBeLessThan(1.12);
+    });
+
+    it('is slow while he writes, until he is done', () => {
+      const { seen } = watch(lesson, 1200);
+      const writing = seen.filter(({ time }) => time % 40 > 19 && time % 40 < 31);
+      expect(Math.max(...writing.map(({ rate }) => rate))).toBeLessThanOrEqual(1.05);
+      expect(seen.find(({ time }) => time > 35)!.rate).toBeGreaterThan(1.4);
+    });
+
+    it('stays as it is for a short breath, and knows nothing outside of the plan', () => {
+      const spans = [
+        { start: 0, end: 20, rate: 1.2 },
+        { start: 20, end: 21, rate: 1.8 },
+        { start: 21, end: 60, rate: 1.2 },
+      ];
+      const later = watch(spans, 55).seen.filter(({ time }) => time > 10);
+      expect(new Set(later.map(({ rate }) => rate))).toEqual(new Set([1.2]));
+      expect(calmRate({ spans }, 61, 1.2, 999)).toBeNull();
+      expect(calmRate(null, 1, 1.2, 999)).toBeNull();
+      // What is heard again is never fast
+      expect(calmRate({ spans }, 1, 0, Infinity, 1)).toBe(1);
+    });
+  });
+
   it('knows nothing outside of the plan', () => {
     expect(speedAt(map, 31)).toBeNull();
     expect(speedAt(null, 1)).toBeNull();
@@ -249,7 +300,7 @@ class FakeWorker implements ScanWorker {
   }
 }
 
-function setup({ known = null as LecturePlan | null, file = new Blob(['sound']) as Blob | null } = {}) {
+function setup({ known = null as LecturePlan | null, file = new Blob(['sound']) as Blob | null, isCalm = false } = {}) {
   const speed = new SpeedController(1.25);
   const workers: FakeWorker[] = [];
   let time = 0;
@@ -263,6 +314,7 @@ function setup({ known = null as LecturePlan | null, file = new Blob(['sound']) 
     },
     loadPlan: async () => known,
     savePlan,
+    isCalm,
   });
   return {
     driver,
@@ -331,6 +383,30 @@ describe('AdaptiveDriver', () => {
     expect(t.jump(8)).toBe(1);
     expect(t.goTo(12, 5)).toBe(1);
     expect(t.goTo(15.5, 20)).toBe(1.4);
+  });
+
+  it('makes one change instead of many in Safari', async () => {
+    const spans = [
+      { start: 0, end: 60, rate: 1.3 },
+      { start: 60, end: 100, rate: 1.09 },
+    ];
+    const t = setup({ known: { spans, scenes: [] }, isCalm: true });
+    await t.open();
+    const rates: number[] = [];
+    for (let time = 30; time < 75; time += 0.13) rates.push(t.goTo(time));
+    // 1.25x is what the student had chosen, and near enough to 1.3x
+    expect([...new Set(rates)]).toEqual([1.25, 1.1]);
+    // Just before the teacher begins to write
+    expect(30 + rates.indexOf(1.1) * 0.13).toBeGreaterThan(58);
+    expect(30 + rates.indexOf(1.1) * 0.13).toBeLessThan(60);
+    // Once more: 1.0x at once, and not a second longer than until the place where he went back
+    expect(t.jump(30)).toBe(1);
+    expect(t.goTo(40, 200)).toBe(1);
+    expect(t.jump(35)).toBe(1);
+    expect(t.goTo(39.9, 5)).toBe(1);
+    expect(t.goTo(40.1)).toBe(1.3);
+    // Forward: the right speed at once
+    expect(t.jump(80)).toBe(1.1);
   });
 
   it('looks at the picture too: slower while the teacher writes, faster when he looks at the class', async () => {

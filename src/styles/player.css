@@ -41,6 +41,16 @@
 .streak svg {
   color: #ea580c;
 }
+/* The smallest phones: the clock is not in the middle there, so that it covers nothing */
+@media (max-width: 345px) {
+  .player-top {
+    grid-template-columns: auto auto 1fr;
+    gap: 6px;
+  }
+  .streak {
+    padding-inline: 7px;
+  }
+}
 .player-frame {
   width: 100%;
   max-width: calc((100dvh - 128px) * 16 / 9);

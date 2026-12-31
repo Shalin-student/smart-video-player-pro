@@ -1,4 +1,4 @@
-import { correct, positionAt } from './sync';
+import { correct, positionAt, type Reins } from './sync';
 import type { MemberState, PlayState, Status, Wish } from './wire';
 
 /** The player on this device, as the room sees it. */
@@ -12,8 +12,7 @@ export interface PlayerPort {
   play(): void;
   pause(): void;
   seek(time: number): void;
-  /** Very small changes of the speed are possible. YouTube only knows steps. */
-  canNudge(): boolean;
+  reins(): Reins;
   isMuted(): boolean;
   /** The speed that the student wants, without the room. */
   getSpeed(): number;
@@ -139,7 +138,7 @@ export class LeadingPlayback implements SharedPlayback {
     const playing = port.isPlaying() && !isLoading;
     const rate = port.getSpeed();
     // A video needs a moment to run evenly after its start, and YouTube only tells its time roughly
-    const tolerance = !playing ? 0.015 : port.canNudge() ? 0.03 : 0.15;
+    const tolerance = !playing ? 0.015 : port.reins() === 'rough' ? 0.15 : 0.03;
     const isSame =
       state !== null &&
       state.playing === playing &&
@@ -173,6 +172,11 @@ export class LeadingPlayback implements SharedPlayback {
 const ANSWER_MS = 1500;
 /** A jump takes a moment. The lecture runs on meanwhile. */
 const LEAD_S = 0.1;
+const LONGEST_LEAD_S = 1;
+/** So long after a jump, a player runs evenly again. */
+const SETTLED_MS = 1500;
+/** With Smart Adaptive, the speed of the host fades. A player that does not like changes waits until it stays the same. */
+const STEADY_MS = 1000;
 const TELL_MS = 2000;
 const START_MS = 1500;
 
@@ -203,6 +207,10 @@ export class FollowingPlayback implements SharedPlayback {
   private placed = { nr: -1, times: 0 };
   private nudge = 1;
   private jumpedAt = -Infinity;
+  /** In Safari, a jump takes longer on some devices than on others. After each one, this gets closer to the truth. */
+  private lead = LEAD_S;
+  private isLeadChecked = true;
+  private steady = { rate: 1, asked: 1, since: -Infinity };
   /** When this class started the player. A pause that comes later was made by somebody else. */
   private startedAt = -Infinity;
   private wasPlaying = false;
@@ -308,11 +316,24 @@ export class FollowingPlayback implements SharedPlayback {
   private join(): void {
     const { port, state } = this;
     if (!port || !state) return;
+    this.steady = { rate: state.rate, asked: state.rate, since: performance.now() };
     port.setRoomSpeed(state.rate);
-    port.seek(positionAt(state, this.events.hostNow()) + LEAD_S * state.rate);
+    this.jump(port, state);
     port.play();
-    this.jumpedAt = this.startedAt = performance.now();
+    this.startedAt = this.jumpedAt;
     this.nudge = 1;
+  }
+  private jump(port: PlayerPort, state: PlayState): void {
+    port.seek(positionAt(state, this.events.hostNow()) + this.lead * state.rate);
+    this.jumpedAt = performance.now();
+    this.isLeadChecked = false;
+  }
+  /** The speed of the host, but without its small steps where they would do harm. */
+  private speedOf(state: PlayState, reins: Reins, now: number): number {
+    const { steady } = this;
+    if (state.rate !== steady.asked) this.steady = { ...steady, asked: state.rate, since: now };
+    if (reins !== 'jumps' || now - this.steady.since > STEADY_MS) this.steady.rate = state.rate;
+    return this.steady.rate;
   }
   private setBlocked(isBlocked: boolean): void {
     if (this.isBlocked === isBlocked) return;
@@ -345,7 +366,7 @@ export class FollowingPlayback implements SharedPlayback {
       this.nudge = 1;
       this.drift = port.getTime() - state.position;
       if (this.placed.nr !== state.nr) this.placed = { nr: state.nr, times: 0 };
-      if (Math.abs(this.drift) > (port.canNudge() ? 0.03 : 0.3) && now - this.jumpedAt > 250 && this.placed.times < 4) {
+      if (Math.abs(this.drift) > (port.reins() === 'rough' ? 0.3 : 0.03) && now - this.jumpedAt > 250 && this.placed.times < 4) {
         this.placed.times++;
         this.jumpedAt = now;
         port.seek(state.position);
@@ -370,13 +391,18 @@ export class FollowingPlayback implements SharedPlayback {
     }
     this.setBlocked(false);
     this.drift = port.getTime() - positionAt(state, this.events.hostNow());
-    const { isJump, nudge } = correct(this.drift, this.nudge, port.canNudge(), now - this.jumpedAt);
-    if (isJump) {
-      this.jumpedAt = now;
-      port.seek(positionAt(state, this.events.hostNow()) + LEAD_S * state.rate);
+    const reins = port.reins();
+    if (reins === 'jumps' && !this.isLeadChecked && now - this.jumpedAt > SETTLED_MS) {
+      this.isLeadChecked = true;
+      this.lead = Math.max(0, Math.min(LONGEST_LEAD_S, this.lead - this.drift / state.rate));
     }
+    const rate = this.speedOf(state, reins, now);
+    const { isJump, nudge } = correct(this.drift, this.nudge, reins, now - this.jumpedAt);
+    // While the speed of the host fades, one jump at its end is enough
+    const isFading = reins === 'jumps' && rate !== state.rate && Math.abs(this.drift) < LONGEST_LEAD_S;
+    if (isJump && !isFading) this.jump(port, state);
     this.nudge = nudge;
-    port.setRoomSpeed(Math.round(state.rate * nudge * 1000) / 1000);
+    port.setRoomSpeed(Math.round(rate * nudge * 1000) / 1000);
     this.tell('watching', now);
   }
 

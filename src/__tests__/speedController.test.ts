@@ -149,9 +149,9 @@ describe('SpeedController', () => {
 
 describe('SpeedWatch', () => {
   /** Plays for `seconds`, with 4 samples per second. `real` is what the video does, `wanted` what it should do. */
-  function play(seconds: number, real: (t: number) => number, wanted: (t: number) => number) {
+  function play(seconds: number, real: (t: number) => number, wanted: (t: number) => number, hasToSettle = false) {
     const results: (number | null)[] = [];
-    const watch = new SpeedWatch((result) => results.push(result));
+    const watch = new SpeedWatch((result) => results.push(result), hasToSettle);
     let video = 0;
     for (let t = 0; t <= seconds; t += 0.25) {
       watch.sample(video, t * 1000, wanted(t));
@@ -159,6 +159,15 @@ describe('SpeedWatch', () => {
     }
     return { results, watch, video };
   }
+
+  it('does not blame anybody when Safari stands still for a moment at a change of the speed', () => {
+    const wanted = (t: number) => (t < 3 ? 1 : t < 7 ? 1.8 : 1.2);
+    const real = (t: number) => ((t >= 3 && t < 4) || (t >= 7 && t < 8) ? 0 : wanted(t));
+    expect(play(30, real, wanted).results.some((result) => result !== null)).toBe(true);
+    expect(play(30, real, wanted, true).results.filter((result) => result !== null)).toEqual([]);
+    // A video that is really held is still found
+    expect(play(30, () => 1, wanted, true).results).toContain(1);
+  });
 
   it('finds the real speed within a few seconds', () => {
     expect(
