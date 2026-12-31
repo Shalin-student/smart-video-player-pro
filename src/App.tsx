@@ -823,7 +823,8 @@ export function App() {
         )}
       </Suspense>
 
-      {view !== 'player' && (
+      {/* The player and the sky fill the whole window */}
+      {view !== 'player' && view !== 'universe' && (
         <footer className="credit" aria-label="Copyright">
           <span>© {new Date().getFullYear()} · made with ❤️ and ☕ by Shalin</span>
           {view !== 'story' && (

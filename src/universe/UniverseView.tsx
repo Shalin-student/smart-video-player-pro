@@ -285,10 +285,10 @@ export const UniverseView: React.FC<UniverseViewProps> = ({ state, isCovered, on
 
       <div className="universe-head" ref={head}>
         <div className="segment universe-switch" role="group" aria-label="How to show the library">
-          <button type="button" aria-pressed="false" onClick={() => onNavigate('home')}>
+          <button type="button" aria-pressed="false" aria-label="Cards" onClick={() => onNavigate('home')}>
             <LayoutGrid size={16} /> <span>Cards</span>
           </button>
-          <button type="button" aria-pressed="true">
+          <button type="button" aria-pressed="true" aria-label="Universe">
             <Orbit size={16} /> <span>Universe</span>
           </button>
         </div>

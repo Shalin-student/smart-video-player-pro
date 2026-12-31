@@ -167,6 +167,7 @@ The mouse wheel changes the volume on the right half of the picture and the brig
 - **Picture:** brightness, contrast, colour, warmth, zoom, rotate, mirror, and presets such as *Clear board* and *Dark slides*.
 - **Captions** (`.srt`, `.vtt`) find their lecture by name or number, in several languages, with five text sizes and a timing correction.
 - **Wide view, fullscreen, a mini player** on the other pages, and the small window of the browser over other programs.
+- **Broken downloads** are no dead end. The player jumps over a damaged place and goes on behind it, and it says so when the end of a file is missing.
 - **Study timer** with any number of minutes. At the end the video stops, and a full screen reminds you to take a break.
 
 </details>

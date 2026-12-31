@@ -308,7 +308,8 @@ export const Ribbon: React.FC<RibbonProps> = ({ store, label, on, lead, actions,
     const slot = 44;
     const [shownTools, restTools] = share(tools, Math.floor((room === 'bars' ? width : height) / slot));
     const others = [...history, ...actions];
-    const places = room === 'bars' ? Math.floor((width - 96) / slot) : Math.floor((height - 56) / slot);
+    // At the top there is a gap of 3 between the tools, and the first button. On the smallest phones it has no word (draw.css).
+    const places = room === 'bars' ? Math.floor((width - (width > 350 ? 108 : 66)) / (slot + 3)) : Math.floor((height - 56) / slot);
     const [shown, rest] = share(others, others.length <= places && restTools.length === 0 ? places : places - 1);
     content = (
       <>

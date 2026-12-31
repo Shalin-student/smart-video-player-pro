@@ -61,9 +61,9 @@ export const LoopBar: React.FC<{
     <button type="button" onClick={onB} className={b !== null ? 'is-set' : ''} title="End of the part (])">
       B <span>{b === null ? 'set end' : formatTime(b)}</span>
     </button>
-    {onClip && a !== null && b !== null && (
-      <button type="button" onClick={onClip} disabled={recording} title="Save this part as a video file">
-        <Scissors size={14} /> <span>{recording ? 'Recording…' : 'Save clip'}</span>
+    {onClip && (
+      <button type="button" onClick={onClip} disabled={recording} aria-label="Save clip" title="Save this part as a video file">
+        <Scissors size={14} /> <span className="loop-bar-words">{recording ? 'Recording…' : 'Save clip'}</span>
       </button>
     )}
     <button type="button" onClick={onClose} aria-label="Stop repeating" title="Stop repeating (\\)">

@@ -395,3 +395,8 @@
   font-weight: 800;
   color: var(--ink);
 }
+.storage dd.storage-note {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}

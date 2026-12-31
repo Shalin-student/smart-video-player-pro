@@ -192,6 +192,12 @@ const TellFriends: React.FC = () => {
   );
 };
 
+/** Chrome keeps a <video> and the whole page around it as long as there is something to load for it. */
+const letGo = (film: HTMLVideoElement | null) => () => {
+  film?.replaceChildren();
+  film?.load();
+};
+
 /** It is loaded only when somebody presses play. Without internet there is nothing to show. */
 const Film: React.FC<{ onPlay: () => void }> = ({ onPlay }) => {
   const { BASE_URL } = import.meta.env;
@@ -212,6 +218,7 @@ const Film: React.FC<{ onPlay: () => void }> = ({ onPlay }) => {
       </div>
       {/* The keys belong to the film while it has the focus, not to the lecture */}
       <video
+        ref={letGo}
         controls
         playsInline
         preload="none"

@@ -119,7 +119,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
         <div ref={list} className="finder-list" role="listbox" aria-label="Results">
           {entries.map((entry, i) => (
             <React.Fragment key={entry.id}>
-              {entry.group !== entries[i - 1]?.group && <h3>{entry.group}</h3>}
+              {entry.group !== entries[i - 1]?.group && <h3 aria-hidden="true">{entry.group}</h3>}
               <button type="button" role="option" aria-selected={i === at} onPointerMove={() => setAt(i)} onClick={() => choose(entry)}>
                 {entry.icon}
                 <span className="is-cut">{entry.title}</span>

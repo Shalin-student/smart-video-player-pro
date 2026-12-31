@@ -8,8 +8,11 @@ interface CaptionsProps {
   video: React.RefObject<HTMLVideoElement | null>;
   track: SubtitleTrack | null;
   style: SubtitleStyle;
-  /** Above the controls while they are visible, and at the top while the menu for captions is open: it shows every change there. */
-  place: 'low' | 'raised' | 'top';
+  /**
+   * Above the buttons while they are visible, higher with the bar for repeating a part, and behind the round buttons of a phone.
+   * At the top while the menu for captions is open: it shows every change there.
+   */
+  place: 'low' | 'raised' | 'high' | 'behind' | 'top';
   onLoadFile: () => void;
 }
 

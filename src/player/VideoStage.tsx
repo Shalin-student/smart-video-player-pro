@@ -405,7 +405,9 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   useEffect(() => {
     if (friendsDraw) setVisible(false);
   }, [friendsDraw]);
-  const controlsShown = visible || (!playing && !friendsDraw) || menu !== null;
+  /** The student is looking for the start or the end of the part, so the buttons for it stay. */
+  const isMarking = (loopBar || range.a !== null) && (range.a === null || range.b === null);
+  const controlsShown = visible || (!playing && !friendsDraw) || menu !== null || isMarking;
 
   /* ---------- Actions ---------- */
 
@@ -612,6 +614,16 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const smallScreen = useMedia('(max-width: 680px), (max-height: 480px)');
   /** Fingers, or not much room: the buttons lie on the picture itself. */
   const phone = useMedia('(hover: none) and (pointer: coarse)') || smallScreen;
+
+  // On a small screen, panels lie over the lower half. Who goes to fullscreen or to the notebook wants to see all of it.
+  const needsAll = smallScreen && (screen.active || inNotebook);
+  const friends = useRef(together);
+  friends.current = together;
+  useEffect(() => {
+    if (!needsAll) return;
+    chooseSidebar(null);
+    if (friends.current.panel) friends.current.onToggle();
+  }, [needsAll, chooseSidebar]);
 
   /* ---------- Notebook ---------- */
 
@@ -891,6 +903,18 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
       onSeekBy={seekBy}
     />
   );
+  const hasClip = !isYouTube && !isWebLink && video && range.a !== null && range.b !== null;
+  const repeatBar = (loopBar || range.a !== null) && connected && !mini && !inNotebook && !studioOpen && (
+    <LoopBar
+      a={range.a}
+      b={range.b}
+      recording={clip.recording}
+      onA={setLoopA}
+      onB={setLoopB}
+      onClip={hasClip ? () => clip.record(video.title, range.a!, range.b!) : null}
+      onClose={clearLoop}
+    />
+  );
   const captionMenu = video && (
     <CaptionMenu
       on={captionsOn}
@@ -920,6 +944,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
   return (
     <div className={`player ${mini ? 'is-mini' : (sidebar || together.panel) && !screen.active ? 'has-side' : ''}`}>
+      {!mini && video && <h1 className="sr-only">{video.title}</h1>}
       {mini && video && (
         <MiniPlayerBar
           title={video.title}
@@ -1136,7 +1161,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 video={player.videoRef}
                 track={track}
                 style={settings.subtitleStyle}
-                place={menu === 'captions' ? 'top' : controlsShown ? 'raised' : 'low'}
+                place={menu === 'captions' ? 'top' : !controlsShown ? 'low' : phone ? 'behind' : repeatBar ? 'high' : 'raised'}
                 onLoadFile={() => captionFile.current?.click()}
               />
             )}
@@ -1206,19 +1231,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 <Zap size={15} fill="currentColor" /> 2× while you hold
               </div>
             )}
-            {(loopBar || range.a !== null) && connected && !mini && !inNotebook && !studioOpen && (
-              <LoopBar
-                a={range.a}
-                b={range.b}
-                recording={clip.recording}
-                onA={setLoopA}
-                onB={setLoopB}
-                onClip={
-                  isYouTube || isWebLink || !video ? null : () => range.a !== null && range.b !== null && clip.record(video.title, range.a, range.b)
-                }
-                onClose={clearLoop}
-              />
-            )}
+            {!phone && controlsShown && repeatBar}
             {stats && video && !mini && (
               <StatsHud
                 clock={clock}
@@ -1237,6 +1250,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 speed={speed}
                 visible={controlsShown}
                 playing={playing}
+                repeat={repeatBar}
+                isMarking={isMarking}
                 adaptiveOn={adaptiveOn}
                 captionsOn={captionsOn}
                 fullscreen={screen.active}

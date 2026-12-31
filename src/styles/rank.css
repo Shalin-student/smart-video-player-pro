@@ -600,6 +600,9 @@
 [data-theme='neobrutalism'] .boss-hp b {
   color: #0a0a0a;
 }
+:is([data-theme='obsidian'], [data-theme='oled']) .boss-hp > span {
+  background: #cf3535;
+}
 .boss-prizes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

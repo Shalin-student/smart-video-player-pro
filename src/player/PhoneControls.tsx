@@ -16,6 +16,10 @@ interface PhoneControlsProps {
   fullscreen: boolean;
   hasPrevious: boolean;
   hasNext: boolean;
+  /** The buttons for repeating a part. They take the place of the time. */
+  repeat: React.ReactNode;
+  /** The student looks for the start or the end of that part, so the picture stays bright. */
+  isMarking: boolean;
   timeline: React.ReactNode;
   onTogglePlay: () => void;
   onPrevious: () => void;
@@ -31,7 +35,10 @@ interface PhoneControlsProps {
 export const PhoneControls: React.FC<PhoneControlsProps> = (p) => {
   const badge = useSpeed(p.speed, (s) => (p.adaptiveOn ? 'AUTO' : formatSpeed(s.manual)));
   return (
-    <div className={`phone ${p.visible ? '' : 'is-hidden'}`} data-testid="player-controls">
+    <div
+      className={`phone ${p.visible ? '' : 'is-hidden'} ${p.repeat ? 'has-repeat' : ''} ${p.isMarking ? 'is-marking' : ''}`}
+      data-testid="player-controls"
+    >
       <div className="phone-top">
         <button type="button" className="phone-btn" aria-label="Cut for the notebook" data-testid="cut-button" onClick={p.onCut}>
           <Crop size={21} strokeWidth={2.4} />
@@ -64,7 +71,7 @@ export const PhoneControls: React.FC<PhoneControlsProps> = (p) => {
         </button>
       </div>
       <div className="phone-bottom">
-        <TimeLabel clock={p.clock} asleep={!p.visible} />
+        {p.repeat || <TimeLabel clock={p.clock} asleep={!p.visible} />}
         {badge !== '1×' && (
           <span className="bar-badge num" data-testid="speed-badge">
             {badge}

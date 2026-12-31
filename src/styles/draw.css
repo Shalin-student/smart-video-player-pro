@@ -367,6 +367,11 @@
   margin: 4px 0 0;
   padding: 0;
 }
+@media (max-width: 350px) {
+  .ribbon-bar.is-top .ribbon-lead span {
+    display: none;
+  }
+}
 .ribbon-bar.is-right .ribbon-lead span {
   display: none;
 }

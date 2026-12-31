@@ -73,12 +73,14 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ state, onClearNotes,
         <div data-testid="browser-storage">
           <dt>Used by the app in this browser</dt>
           <dd>{used ? formatBytes(used.usage) || '0 B' : '…'}</dd>
-          <small>Playlists, progress, notes and pictures{used && used.quota > 0 ? `. Free: ${formatBytes(used.quota - used.usage)}` : ''}</small>
+          <dd className="storage-note">
+            Playlists, progress, notes and pictures{used && used.quota > 0 ? `. Free: ${formatBytes(used.quota - used.usage)}` : ''}
+          </dd>
         </div>
         <div data-testid="linked-videos">
           <dt>Your videos on your own disk</dt>
           <dd>{formatBytes(linked) || '0 B'}</dd>
-          <small>{count(local.length, 'video')}. They stay where they are, nothing is copied.</small>
+          <dd className="storage-note">{count(local.length, 'video')}. They stay where they are, nothing is copied.</dd>
         </div>
       </dl>
       {!copies.persistent && <p>Your browser may delete app data when the disk gets full. A backup from time to time keeps you safe.</p>}

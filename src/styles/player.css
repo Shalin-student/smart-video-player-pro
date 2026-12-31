@@ -371,6 +371,10 @@
   background: rgba(255, 255, 255, 0.2);
   color: #fff;
 }
+.bar-btn:is(:active, [aria-expanded='true']) .bar-badge {
+  background: rgba(0, 0, 0, 0.14);
+  color: inherit;
+}
 .time {
   padding: 0 8px;
   font-size: 13px;
@@ -473,6 +477,9 @@
 }
 .phone.is-hidden {
   opacity: 0;
+}
+.phone.is-marking {
+  background: none;
 }
 .phone:not(.is-hidden) :is(button, .timeline) {
   pointer-events: auto;
@@ -928,8 +935,17 @@
   pointer-events: none;
   transition: transform 0.18s ease;
 }
-.captions.is-raised {
+.captions:is(.is-raised, .is-behind) {
   transform: translateY(-78px);
+}
+.captions.is-high {
+  transform: translateY(-146px);
+}
+/* In a small upright picture the large round buttons are there. A tap on the picture brings the words back. */
+@container stage (max-width: 520px) {
+  .player-frame:not(.is-full) .captions.is-behind {
+    visibility: hidden;
+  }
 }
 .is-full .captions {
   bottom: calc(24px + var(--safe-bottom));
@@ -1057,6 +1073,22 @@
 }
 .loop-bar span {
   font-family: var(--font-num);
+}
+.phone-bottom .loop-bar {
+  position: static;
+  translate: none;
+  box-shadow: none;
+}
+.phone-bottom .loop-bar-words {
+  display: none;
+}
+@container stage (max-width: 420px) {
+  .phone-bottom .loop-bar ~ .bar-badge {
+    display: none;
+  }
+  .phone.has-repeat .phone-middle {
+    bottom: 34px;
+  }
 }
 
 .done {
@@ -1628,9 +1660,6 @@
   }
   .player:not(.is-mini) .picture:not(.is-pip) {
     border-radius: 0;
-  }
-  .loop-bar {
-    bottom: 96px;
   }
 }
 /* A phone held sideways: the whole height belongs to the video */
