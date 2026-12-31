@@ -3,6 +3,7 @@ import React, { startTransition } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { fetchAgain } from './lib/fetchAgain';
 import { initPwaInstallListener } from './lib/pwaInstall';
 
 initPwaInstallListener();
@@ -19,13 +20,14 @@ startTransition(() =>
   )
 );
 
-// A part of the app is missing on the server, because a new version came while this page was open
+// A part of the app got lost on its way, or it is missing on the server, because a new version came while this page was open
 window.addEventListener('vite:preloadError', (event) => {
   const last = Number(sessionStorage.getItem('svpp:reloaded') ?? 0);
   if (!navigator.onLine || Date.now() - last < 60_000) return;
   event.preventDefault();
   sessionStorage.setItem('svpp:reloaded', String(Date.now()));
-  window.location.reload();
+  const parts = document.querySelectorAll<HTMLLinkElement>('link:is([rel=modulepreload], [rel=stylesheet])');
+  void fetchAgain([...parts].map((link) => link.href)).then(() => window.location.reload());
 });
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

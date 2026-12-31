@@ -15,7 +15,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { FILM } from '../app/film';
+import { FILM, playLight } from '../app/film';
 import { SHORTCUTS } from '../player/shortcutList';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
 import '../styles/guide.css';
@@ -227,6 +227,7 @@ const Film: React.FC<{ onPlay: () => void }> = ({ onPlay }) => {
         poster={`${BASE_URL}pictures/${FILM.picture}.webp`}
         aria-label="Film: every button in five minutes"
         onPlay={onPlay}
+        onError={(event) => playLight(event.currentTarget, BASE_URL + FILM.file)}
         onKeyDown={(event) => event.stopPropagation()}
       >
         {FILM.sources.map((source, i) => (

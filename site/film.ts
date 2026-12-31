@@ -98,7 +98,10 @@ export const MISSIONS: [at: number, name: string, words: string][] = [
   ],
 ];
 
-/** A click on a time goes to that second of the film. Without this script, the link opens the film itself at the same second. */
+/**
+ * A click on a time goes to that second of the film. Without this script, the link opens the film itself at the same second.
+ * The error: the same as `playLight` in the app.
+ */
 export const FILM_SCRIPT = `(() => {
   const film = document.querySelector('.g-film video');
   const go = (second) => {
@@ -106,6 +109,13 @@ export const FILM_SCRIPT = `(() => {
     film.play().catch(() => {});
     film.scrollIntoView({ block: 'center' });
   };
+  const light = film.querySelector('source:last-of-type').src;
+  film.addEventListener('error', () => {
+    if (film.currentSrc === light) return;
+    const { currentTime } = film;
+    film.src = light;
+    go(currentTime);
+  });
   addEventListener('click', (event) => {
     const link = event.target.closest('[data-at]');
     if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;

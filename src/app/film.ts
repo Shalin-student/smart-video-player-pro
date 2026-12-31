@@ -13,3 +13,12 @@ export const FILM = {
   seconds: 304,
   day: '2026-12-31',
 };
+
+/** A browser can say that it knows AV1 and then fail at it, like Safari on some Macs. Then the light film goes on at the same second. */
+export function playLight(film: HTMLVideoElement, light: string): void {
+  if (film.currentSrc === new URL(light, window.location.href).href) return;
+  const { currentTime } = film;
+  film.src = light;
+  film.currentTime = currentTime;
+  void film.play().catch(() => {});
+}

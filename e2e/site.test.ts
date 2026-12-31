@@ -163,6 +163,30 @@ describe('the film', () => {
     expect(app.errors).toEqual([]);
   });
 
+  it.each(['film/', '#guide'])('goes on with the light file when the browser cannot play the large one after all: %s', async (place) => {
+    app = await openApp();
+    const { page } = app;
+    // The beginning of the file is as it should be, so the browser takes it. Only its pictures are broken
+    await page.route(/-1080p\.mp4$/, async (route) => {
+      const answer = await route.fetch();
+      const from = Number(/bytes (\d+)-/.exec(answer.headers()['content-range'] ?? '')?.[1] ?? 0);
+      const body = await answer.body();
+      await route.fulfill({ response: answer, body: body.fill(0, Math.max(0, Math.min(body.length, 1_000_000 - from))) });
+    });
+    await page.goto(inject('url') + place);
+    const film = page.locator('video[aria-label]');
+    await film.evaluate((el: HTMLVideoElement) => {
+      el.currentTime = 63;
+      return Promise.race([el.play().catch(() => {}), new Promise((done) => setTimeout(done, 3000))]);
+    });
+    await expect
+      .poll(() => film.evaluate((el: HTMLVideoElement) => el.currentSrc.split('/').pop()), { timeout: 20_000 })
+      .toBe('smart-video-player-pro.mp4');
+    await expect.poll(() => now(page), { timeout: 10_000 }).toMatchObject({ playing: true });
+    expect((await now(page)).time).toBeGreaterThanOrEqual(63);
+    expect((await now(page)).time).toBeLessThan(75);
+  });
+
   it('is in the guide of the app too, where the lecture stops for it', async () => {
     app = await openApp();
     const { page, context } = app;
