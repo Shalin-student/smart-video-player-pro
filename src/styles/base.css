@@ -1035,6 +1035,10 @@ textarea.field {
   color: #4ade80;
 }
 
+/* A page that is still on its way. The footer waits below it. */
+main[aria-busy='true'] {
+  min-height: 100vh;
+}
 .credit {
   display: flex;
   flex-wrap: wrap;

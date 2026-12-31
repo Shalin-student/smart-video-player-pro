@@ -51,7 +51,11 @@ const RankView = lazy(() => import('./components/rank/RankView').then((m) => ({ 
 const UniverseView = lazy(() => import('./universe/UniverseView').then((m) => ({ default: m.UniverseView })));
 const PlanningView = lazy(() => import('./components/PlanningView').then((m) => ({ default: m.PlanningView })));
 const Guide = lazy(() => import('./components/Guide').then((m) => ({ default: m.Guide })));
-const StoryView = lazy(() => import('./components/maker/StoryView').then((m) => ({ default: m.StoryView })));
+const StoryView = lazy(async () => {
+  const { StoryView, chalk } = await import('./components/maker/StoryView');
+  await chalk();
+  return { default: StoryView };
+});
 const ImportModal = lazy(() => import('./components/ImportModal').then((m) => ({ default: m.ImportModal })));
 const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 const CustomizeModal = lazy(() => import('./components/CustomizeModal').then((m) => ({ default: m.CustomizeModal })));
