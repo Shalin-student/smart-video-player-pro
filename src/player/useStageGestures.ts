@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useRef } from 'react';
+import { RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import { ownTouch } from '../app/ownTouch';
 
 interface Gestures {
@@ -29,7 +29,8 @@ export function useStageGestures(area: RefObject<HTMLElement | null>, enabled: b
   const { swipes } = gestures;
   useEffect(() => (enabled && swipes ? ownTouch(area.current) : undefined), [area, enabled, swipes]);
 
-  useEffect(() => {
+  // From the moment that the picture is there, like the keys
+  useLayoutEffect(() => {
     const el = area.current;
     if (!el || !enabled) return;
     let tapTimer = 0;

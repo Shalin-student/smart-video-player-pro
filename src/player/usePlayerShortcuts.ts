@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { isKeyboardFocused, isTyping, releaseClickedControls } from './keys';
 
 export interface PlayerActions {
@@ -44,7 +44,8 @@ export function usePlayerShortcuts(enabled: boolean, actions: PlayerActions, own
   const latest = useRef({ actions, owner });
   latest.current = { actions, owner };
 
-  useEffect(() => {
+  // Not a normal effect: that one may come a moment after the picture, and the first key of a fast student would be lost
+  useLayoutEffect(() => {
     if (!enabled) return;
     const space = { down: false, held: false, timer: 0 };
     const act = () => latest.current.actions;

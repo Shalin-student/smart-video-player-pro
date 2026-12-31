@@ -1,4 +1,4 @@
-import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type SafariElement = HTMLElement & { webkitRequestFullscreen?: () => void };
 
@@ -20,7 +20,8 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>): Fullscreen 
   const [fill, setFill] = useState(false);
   const sticky = useRef(false);
 
-  useEffect(() => {
+  // At once, like the keys: F may be pressed as soon as the player is there, and the answer comes only once
+  useLayoutEffect(() => {
     const onChange = () => {
       const now = Boolean(document.fullscreenElement);
       setNative(now);

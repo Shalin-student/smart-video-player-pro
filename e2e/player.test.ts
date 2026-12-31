@@ -23,6 +23,28 @@ const srt = (...lines: string[]) =>
   );
 const caption = (page: App['page']) => page.locator('.captions').innerText();
 
+describe('the keys', () => {
+  it.each(['k', 'f'])('count from the moment that the lecture is there: %s', async (key) => {
+    // Pressed by the page itself, as nobody else is that fast: right behind the commit that shows the player
+    app = await openApp({
+      before: () => {
+        const press = new MutationObserver(() => {
+          if (!document.querySelector('[data-picture]')) return;
+          press.disconnect();
+          const wanted = sessionStorage.getItem('first-key') ?? '';
+          for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { key: wanted }));
+        });
+        press.observe(document, { childList: true, subtree: true });
+      },
+    });
+    const { page } = app;
+    await page.evaluate((first) => sessionStorage.setItem('first-key', first), key);
+    await addFolder(page);
+    if (key === 'k') await expect.poll(async () => (await videoNow(page)).time).toBeGreaterThan(0.3);
+    else await expect.poll(() => isFullscreen(page).catch(() => false)).toBe(true);
+  });
+});
+
 describe('repeat', () => {
   it('starts the playlist from the top, or the same lecture again', async () => {
     const page = await start();
