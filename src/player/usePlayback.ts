@@ -78,8 +78,11 @@ export interface Playback {
   saveProgress: () => void;
 }
 
-/** How far to jump over a damaged place in a file, in seconds. The next readable picture can be ten seconds away. */
-const JUMPS = [2, 5, 12, 25, 50];
+/**
+ * How far to jump over a damaged place in a file, in seconds. The next readable picture can be ten seconds away.
+ * First the same second again: after a computer has slept, only its graphics card may have lost the picture.
+ */
+const JUMPS = [0, 2, 5, 12, 25, 50];
 /** After that much playing, something must have come out of the file. */
 const HEARD_MS = 3000;
 
@@ -294,7 +297,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       if (to > clock.duration - 1 || (file && (await hasNoEnd(file)))) return explain(opened, from);
       if (latest.current.video?.id !== opened.id) return;
       damage.current = { id: opened.id, from, to, tries: tries + 1, wasPlaying: last.wasPlaying };
-      latest.current.say(`This file is damaged here. Going on at ${formatTime(to)}`);
+      if (to > from) latest.current.say(`This file is damaged here. Going on at ${formatTime(to)}`);
       reopen(to, last.wasPlaying);
     },
     [clock, explain, reopen]
