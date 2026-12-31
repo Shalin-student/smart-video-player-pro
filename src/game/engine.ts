@@ -131,9 +131,9 @@ function onNewLadder(state: Playing, now: Date): Playing {
     const moved = patch(state, { ladder: LADDER, rating: fromZero(game.rating), best: fromZero(game.best), history });
     if (moved.game.rating === game.rating) return moved;
     return tell(moved, now, {
-      kind: 'step',
-      title: rankAt(moved.game.rating).full,
-      text: 'Everybody starts at 0 now, so your points are counted from there.',
+      kind: 'welcome',
+      title: `You are ${rankAt(moved.game.rating).title}`,
+      text: `Everybody starts at 0 now. Counted from there, your study so far is worth ${moved.game.rating} points.`,
     });
   }
   const { rating, history } = pastOf(state, state.game.day);

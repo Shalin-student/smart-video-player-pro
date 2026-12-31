@@ -729,7 +729,7 @@ describe('the first day', () => {
       },
     });
     const moved = openDay(old(700), at(11));
-    expect(moved.game).toMatchObject({ ladder: 3, rating: 0, best: 0, news: [{ kind: 'step', title: 'Jigyasu I' }] });
+    expect(moved.game).toMatchObject({ ladder: 3, rating: 0, best: 0, news: [{ kind: 'welcome', title: 'You are Jigyasu' }] });
     expect(openDay(moved, at(11))).toBe(moved);
     expect(openDay(old(640, 700), at(11)).game).toMatchObject({ rating: 0, best: 0 });
     const few = openDay(old(790, 820), at(11)).game;
