@@ -79,8 +79,21 @@ export default async function setup(project: TestProject) {
     try {
       if (!file) throw new Error('outside');
       const body = await readFile(file);
-      response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'access-control-allow-origin': '*' });
-      response.end(body);
+      const head = {
+        'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+        'access-control-allow-origin': '*',
+        'accept-ranges': 'bytes',
+      };
+      // Only a part of a film, so that it can jump
+      const [, from, to] = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? '') ?? [];
+      if (from === undefined) response.writeHead(200, head).end(body);
+      else {
+        const end = Math.min(body.length - 1, to ? Number(to) : body.length - 1);
+        const range = `bytes ${from}-${end}/${body.length}`;
+        response
+          .writeHead(206, { ...head, 'content-range': range, 'content-length': end - Number(from) + 1 })
+          .end(body.subarray(Number(from), end + 1));
+      }
     } catch {
       // Like GitHub Pages, which shows the page 404.html
       const lost = await readFile(join(built, '404.html')).catch(() => '');

@@ -1,6 +1,6 @@
 import { chromium, type Page } from 'playwright-core';
 import { afterEach, describe, expect, inject, it } from 'vitest';
-import { type App, openApp, wait } from './app';
+import { addFolder, type App, openApp, videoNow, wait } from './app';
 import { CHROME } from './chrome';
 
 let app: App | undefined;
@@ -99,7 +99,7 @@ describe('front page', () => {
   ])('fits on %s', async (_, viewport) => {
     app = await openApp({ isNew: true, viewport });
     const { page } = app;
-    for (const path of ['', 'guide/', 'youtube-playlist/', '404.html']) {
+    for (const path of ['', 'guide/', 'film/', 'youtube-playlist/', '404.html']) {
       await page.goto(inject('url') + path);
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);
     }
@@ -139,40 +139,82 @@ describe('other public pages', () => {
   });
 });
 
+describe('the film', () => {
+  const now = (page: Page) =>
+    page
+      .locator('video[aria-label]')
+      .evaluate((el: HTMLVideoElement) => ({ playing: !el.paused && el.readyState > 2, time: Math.floor(el.currentTime) }));
+
+  it('flies to a mission with one click', async () => {
+    app = await openApp({ isNew: true });
+    const { page } = app;
+    await page.goto(inject('url'));
+    await page.getByRole('link', { name: /^Watch the film \(/ }).click();
+    await page.getByRole('heading', { level: 1, name: 'Every button in five minutes' }).waitFor();
+    // Nothing of it is loaded before somebody wants to see it
+    expect(await page.locator('video').evaluate((el: HTMLVideoElement) => el.buffered.length)).toBe(0);
+    await page.getByRole('link', { name: 'Cut the board: play from 1:03' }).click();
+    await expect.poll(() => now(page)).toEqual({ playing: true, time: 63 });
+    expect(new URL(page.url()).hash).toBe('#t=63');
+    // From a list of search results, straight into one part
+    await page.goto(`${inject('url')}film/?t=207`);
+    await page.locator('video').evaluate((el: HTMLVideoElement) => el.play());
+    await expect.poll(async () => (await now(page)).time).toBeGreaterThanOrEqual(207);
+    expect(app.errors).toEqual([]);
+  });
+
+  it('is in the guide of the app too, where the lecture stops for it', async () => {
+    app = await openApp();
+    const { page, context } = app;
+    await addFolder(page);
+    await page.locator('.lectures').getByText('Teacher', { exact: true }).click();
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+    await page.keyboard.press('Alt+5');
+    const film = page.getByLabel('Film: every button in five minutes');
+    await film.evaluate((el: HTMLVideoElement) => el.play());
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(false);
+    expect(await now(page)).toMatchObject({ playing: true });
+    // Without internet there is no hole in the page
+    await context.setOffline(true);
+    await page.keyboard.press('Alt+2');
+    await page.keyboard.press('Alt+5');
+    await page.getByRole('heading', { name: 'Tell a friend' }).waitFor();
+    expect(await film.count()).toBe(0);
+  });
+});
+
 describe('story of the maker', () => {
-  it('writes itself on the board of the home page when somebody comes, and obeys its buttons', async () => {
+  it('has a page of its own, where it writes itself on the board without any button', async () => {
     app = await openApp();
     const { page } = app;
-    await page.locator('.home-maker').scrollIntoViewIfNeeded();
-    await story(page).scrollIntoViewIfNeeded();
+    await page.getByRole('heading', { name: 'My playlists' }).waitFor();
+    // Nothing stands between a student and his playlists
+    expect(await story(page).count()).toBe(0);
+    await page.getByRole('link', { name: 'Watch Shalin’s story' }).click();
+    await page.getByRole('heading', { level: 1, name: 'Shalin’s story' }).waitFor();
+    expect(new URL(page.url()).hash).toBe('#story');
+    expect(await page.evaluate(() => scrollY)).toBe(0);
     await expect.poll(() => written(page), { timeout: 8000 }).toBeGreaterThan(3);
-    await story(page).getByRole('button', { name: 'Pause' }).click();
-    const words = await written(page);
-    await wait(700);
-    expect(await written(page)).toBe(words);
-
-    // Straight into the last part, and to its end
-    await story(page)
-      .getByRole('button', { name: /^Speed/ })
-      .click();
-    await story(page)
-      .getByRole('button', { name: /^Speed/ })
-      .click();
-    await story(page).getByRole('button', { name: 'For you' }).press('Enter');
-    await story(page).getByRole('button', { name: 'Play the story again' }).waitFor({ timeout: 15_000 });
+    // There is nothing to press: no bar, no button, only he himself
+    expect(await story(page).getByRole('button').count()).toBe(1);
+    // It goes on by itself to its end, and stays there to be read
+    await page.clock.install();
+    await wait(300);
+    await page.clock.runFor(60_000);
     expect(await written(page)).toBe(await page.locator('.maker-part i').count());
-    expect(await page.locator('.maker-says').innerText()).toBe('Your turn!');
-
+    expect(await story(page).evaluate((el) => el.classList.contains('is-playing'))).toBe(false);
     await story(page).getByRole('button', { name: 'Say hello to Shalin Chaudhary' }).click();
     expect(await page.locator('.maker-says').innerText()).toBe('Namaste!');
     expect(await page.locator('.maker-me img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(400);
+    await page.goBack();
+    await page.getByRole('heading', { name: 'My playlists' }).waitFor();
     expect(app.errors).toEqual([]);
   });
 
   it('stops when nobody looks', async () => {
-    app = await openApp();
+    app = await openApp({ isNew: true });
     const { page } = app;
-    await page.locator('.home-maker').scrollIntoViewIfNeeded();
+    await page.goto(`${inject('url')}#maker`);
     await story(page).scrollIntoViewIfNeeded();
     await expect.poll(() => written(page), { timeout: 8000 }).toBeGreaterThan(1);
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));

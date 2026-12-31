@@ -348,3 +348,61 @@ body {
     top: 44px;
   }
 }
+
+/* ---------- The film ---------- */
+
+.g-film {
+  margin: 0 0 18px;
+}
+.g-film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 4px solid var(--ink);
+  background: #0d2a33;
+  box-shadow: 8px 8px 0 var(--ink);
+}
+.w .g-paper ol.g-missions {
+  padding: 0;
+  list-style: none;
+}
+.g-missions li {
+  display: grid;
+  grid-template-columns: 86px 1fr;
+  column-gap: 16px;
+  align-items: baseline;
+  padding: 14px 0;
+  border-top: 3px solid var(--ink);
+}
+.g-paper .g-missions li + li {
+  margin-top: 0;
+}
+.g-missions a {
+  grid-row: 1 / 3;
+  align-self: start;
+  padding: 9px 6px 8px;
+  border: 3px solid var(--ink);
+  background: var(--tint);
+  color: var(--ink);
+  font: 700 17px/1 var(--mono);
+  text-align: center;
+  text-decoration: none;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.g-missions a:hover {
+  background: var(--yellow);
+}
+.g-missions a:active {
+  translate: 3px 3px;
+  box-shadow: none;
+}
+.g-missions :is(h3, p) {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .g-missions li {
+    grid-template-columns: 70px 1fr;
+    column-gap: 12px;
+  }
+}

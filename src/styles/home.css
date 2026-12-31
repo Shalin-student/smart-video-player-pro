@@ -363,29 +363,6 @@
   padding: 24px 0;
   font-weight: 700;
 }
-.home-maker {
-  justify-self: center;
-  width: min(100%, 1120px);
-  margin-top: clamp(40px, 7vw, 96px);
-}
-.home-maker h2 {
-  max-width: 17ch;
-  margin: 0 0 clamp(16px, 2vw, 26px);
-  font: 800 clamp(30px, 4.6vw, 58px) / 0.98 var(--font-head);
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-  color: var(--ink);
-}
-/* As high as the story will be, so that the page does not grow while it loads */
-.home-maker-place {
-  min-height: min(50vw, 622px);
-}
-@media (max-width: 720px) {
-  .home-maker-place {
-    min-height: 800px;
-  }
-}
-
 @media (max-width: 1120px) {
   .home-head {
     grid-template-columns: auto 1fr auto;

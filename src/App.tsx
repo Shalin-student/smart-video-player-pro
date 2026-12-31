@@ -1,14 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BreakMessage } from './app/BreakMessage';
 import { exportLectureNotes } from './app/exportNotes';
 import { addReplay, applyProgress, deletePlaylist, neighbour, openLecture, patchPlaylist, patchVideo, toggleComplete } from './app/lectures';
 import { QuickMenu, THEMES } from './app/QuickMenu';
-import { hashFor, readRoute } from './app/routes';
+import { hashFor, readRoute, Route } from './app/routes';
 import type { Cheers as CheersCard } from './app/Cheers';
 import { StudyTimer, useTimer } from './app/StudyTimer';
 import { Confetti, ToastStack, ToastStore, Tone } from './app/toasts';
 import { useLibrary } from './app/useLibrary';
 import { useLocalFiles } from './app/useLocalFiles';
+import { usePlaces } from './app/usePlaces';
 import { useUndoRemove } from './app/useUndoRemove';
 import maker from './assets/maker/shalin-small.webp';
 import type { CardDraft } from './components/Flashcards';
@@ -50,6 +51,7 @@ const RankView = lazy(() => import('./components/rank/RankView').then((m) => ({ 
 const UniverseView = lazy(() => import('./universe/UniverseView').then((m) => ({ default: m.UniverseView })));
 const PlanningView = lazy(() => import('./components/PlanningView').then((m) => ({ default: m.PlanningView })));
 const Guide = lazy(() => import('./components/Guide').then((m) => ({ default: m.Guide })));
+const StoryView = lazy(() => import('./components/maker/StoryView').then((m) => ({ default: m.StoryView })));
 const ImportModal = lazy(() => import('./components/ImportModal').then((m) => ({ default: m.ImportModal })));
 const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
 const CustomizeModal = lazy(() => import('./components/CustomizeModal').then((m) => ({ default: m.CustomizeModal })));
@@ -154,30 +156,21 @@ export function App() {
   const [view, setView] = useState<AppView>(() => readRoute().view);
   const viewRef = useRef(view);
   viewRef.current = view;
-  /** The next screen was opened by the student, not by Back: it begins at its top. */
-  const atTop = useRef(false);
+  const goTo = usePlaces(view);
   const go = useCallback(
     (next: AppView) => {
       const { activePlaylistId, activeVideoId } = latest.current;
       setView(next);
       if (next !== 'rank') atMyPlace.current = false;
-      if (viewRef.current === next) return;
-      // A new entry in the history, so that Back on a phone goes to the last screen
-      window.history.pushState(null, '', hashFor(next, activePlaylistId, activeVideoId));
-      atTop.current = true;
+      if (viewRef.current !== next) goTo(hashFor(next, activePlaylistId, activeVideoId));
     },
-    [latest]
+    [latest, goTo]
   );
-  useLayoutEffect(() => {
-    if (atTop.current) window.scrollTo({ top: 0, behavior: 'instant' });
-    atTop.current = false;
-  }, [view]);
   const showPlayer = useCallback(() => go('player'), [go]);
   const goHome = useCallback(() => go('home'), [go]);
 
   useEffect(() => {
-    const onHashChange = () => {
-      const route = readRoute();
+    const show = (route: Route) => {
       setView(route.view);
       const playlist = latest.current.playlists.find((p) => p.id === route.playlistId);
       if (!playlist) return;
@@ -185,15 +178,17 @@ export function App() {
       const videoId = (known && route.videoId) || playlist.lastVideoId || playlist.videos[0]?.id;
       if (videoId) update((s) => (s.activeVideoId === videoId && s.activePlaylistId === playlist.id ? s : openLecture(s, playlist.id, videoId)));
     };
+    // The app may have written its own address again before this event comes, so only the event knows the new one for sure
+    const onHashChange = ({ newURL }: HashChangeEvent) => show(readRoute(new URL(newURL).hash));
     window.addEventListener('hashchange', onHashChange);
     // The address was changed while the app was starting
-    if (readRoute().view !== viewRef.current) onHashChange();
+    if (readRoute().view !== viewRef.current) show(readRoute());
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [latest, update]);
 
   useEffect(() => {
     const hash = hashFor(view, state.activePlaylistId, state.activeVideoId);
-    if (window.location.hash !== hash) window.history.replaceState(null, '', hash);
+    if (window.location.hash !== hash) window.history.replaceState(window.history.state, '', hash);
   }, [view, state.activePlaylistId, state.activeVideoId]);
 
   const playlist = useMemo(
@@ -816,9 +811,14 @@ export function App() {
           </main>
         )}
 
+        {view === 'story' && (
+          <main>
+            <StoryView onGoHome={goHome} onOpenQuickMenu={openMenu} />
+          </main>
+        )}
         {view === 'docs' && (
           <main>
-            <Guide onGoHome={goHome} onOpenQuickMenu={openMenu} />
+            <Guide onGoHome={goHome} onOpenQuickMenu={openMenu} onFilm={remote.pause} />
           </main>
         )}
       </Suspense>
@@ -826,7 +826,19 @@ export function App() {
       {view !== 'player' && (
         <footer className="credit" aria-label="Copyright">
           <span>© {new Date().getFullYear()} · made with ❤️ and ☕ by Shalin</span>
-          <img src={maker} width="112" height="112" alt="Shalin Chaudhary" loading="lazy" decoding="async" />
+          {view !== 'story' && (
+            <a
+              href="#story"
+              onClick={(event) => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+                event.preventDefault();
+                go('story');
+              }}
+            >
+              <img src={maker} width="112" height="112" alt="" loading="lazy" decoding="async" />
+              Watch Shalin’s story
+            </a>
+          )}
         </footer>
       )}
 

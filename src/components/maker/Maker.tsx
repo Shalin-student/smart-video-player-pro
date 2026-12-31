@@ -1,9 +1,8 @@
 import React from 'react';
-import { formatTime } from '../../utils/format';
-import { NAME, PARTS, type Part, SECONDS } from './story';
+import { NAME, PARTS, type Part } from './story';
 
 /*
- * The maker of the app is the teacher here, in a small player of its own: his story writes itself on the board.
+ * The maker of the app is the teacher here, and his story writes itself on the board, like a video without any buttons.
  * There is no state in it, so the front page can have it as plain HTML. `playStory` makes it play.
  */
 
@@ -39,8 +38,6 @@ const DOODLES: Record<Part, React.ReactNode> = {
     </>
   ),
 };
-
-const PLAY = 'M5 2.500v15L17.500 10z';
 
 export const Maker: React.FC<{ photo: string }> = ({ photo }) => (
   <div className="maker" data-maker>
@@ -94,27 +91,6 @@ export const Maker: React.FC<{ photo: string }> = ({ photo }) => (
         </svg>
         <b className="maker-name">{NAME}</b>
       </div>
-    </div>
-    <div className="maker-bar">
-      <button type="button" data-play aria-label="Play the story">
-        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
-          <path d={PLAY} fill="currentColor" />
-        </svg>
-      </button>
-      <span className="maker-time">
-        <span data-clock>{formatTime(SECONDS)}</span> / {formatTime(SECONDS)}
-      </span>
-      <div className="maker-track" data-track>
-        {PARTS.map(({ id, name, start, end }) => (
-          <button key={id} type="button" data-to={start.toFixed(2)} style={{ flexGrow: Math.round((end - start) * 100) }} aria-label={name}>
-            <i />
-          </button>
-        ))}
-        <canvas aria-hidden="true" />
-      </div>
-      <button type="button" className="maker-rate" data-rate aria-label="Speed 1×">
-        1×
-      </button>
     </div>
   </div>
 );

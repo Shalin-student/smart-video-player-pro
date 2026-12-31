@@ -18,6 +18,7 @@ const VIEWS: Record<string, AppView> = {
   quests: 'rank',
   docs: 'docs',
   guide: 'docs',
+  story: 'story',
   player: 'player',
 };
 

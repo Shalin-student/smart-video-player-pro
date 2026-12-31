@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Article, NotFound } from './Article';
 import { appData, AUTHOR, CHANGED, DESCRIPTION, NAME, person, QUESTIONS, SITE, TITLE } from './facts';
+import { FILM, FILM_SCRIPT, MISSIONS } from './film';
 import { GUIDES, type GuidePage } from './guides';
 import { Landing } from './Landing';
 
@@ -61,7 +62,27 @@ export const frontPage = (base: string) =>
     />
   );
 
-const articleData = ({ path, name, h1, description, questions, steps }: GuidePage) => ({
+const filmData = (path: string, name: string, description: string) => ({
+  '@type': 'VideoObject',
+  name,
+  description,
+  thumbnailUrl: `${SITE}pictures/${FILM.picture}.webp`,
+  contentUrl: SITE + FILM.file,
+  uploadDate: `${FILM.day}T09:00:00+05:30`,
+  duration: `PT${Math.floor(FILM.seconds / 60)}M${FILM.seconds % 60}S`,
+  inLanguage: 'en',
+  author: person,
+  transcript: MISSIONS.map(([, , words]) => words).join(' '),
+  hasPart: MISSIONS.map(([at, title], i) => ({
+    '@type': 'Clip',
+    name: title,
+    startOffset: at,
+    endOffset: MISSIONS[i + 1]?.[0] ?? FILM.seconds,
+    url: `${SITE}${path}?t=${at}`,
+  })),
+});
+
+const articleData = ({ path, name, h1, description, questions, steps, hasFilm }: GuidePage) => ({
   '@context': 'https://schema.org',
   '@graph': [
     {
@@ -91,6 +112,7 @@ const articleData = ({ path, name, h1, description, questions, steps }: GuidePag
         acceptedAnswer: { '@type': 'Answer', text: answer },
       })),
     },
+    ...(hasFilm ? [filmData(path, h1, description)] : []),
     ...(steps
       ? [
           {
@@ -136,7 +158,8 @@ export function guidePage(page: GuidePage, base: string, files: Files): string {
   const next = GUIDES[(GUIDES.indexOf(page) + 1) % GUIDES.length];
   return document(
     headOf({ title, description, path, kind: 'article', data: articleData(page) }),
-    renderToStaticMarkup(<Article page={page} next={next} base={base} pages={linksFrom(base)} portrait={files.portrait} />),
+    renderToStaticMarkup(<Article page={page} next={next} base={base} pages={linksFrom(base)} portrait={files.portrait} />) +
+      (page.hasFilm ? `\n    <script>${FILM_SCRIPT}</script>` : ''),
     base,
     files
   );
@@ -152,16 +175,23 @@ export const notFoundPage = (base: string, files: Files) =>
 
 /* ---------- Files for search engines and assistants ---------- */
 
-export const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
-${[{ path: '', pictures: PICTURES }, ...GUIDES.map(({ path }) => ({ path, pictures: [] }))]
-  .map(
-    ({ path, pictures }) => `  <url>
+const film = `
+    <video:video>
+      <video:thumbnail_loc>${SITE}pictures/${FILM.picture}.webp</video:thumbnail_loc>
+      <video:title>${NAME}: every button in five minutes</video:title>
+      <video:description>A small jet and Taara show every button of ${NAME}, in the real app.</video:description>
+      <video:content_loc>${SITE}${FILM.file}</video:content_loc>
+      <video:duration>${FILM.seconds}</video:duration>
+      <video:publication_date>${FILM.day}</video:publication_date>
+    </video:video>`;
+const urlOf = (path: string, more = '') => `  <url>
     <loc>${SITE}${path}</loc>
-    <lastmod>${CHANGED}</lastmod>${pictures.map((name) => `\n    <image:image><image:loc>${SITE}pictures/${name}</image:loc></image:image>`).join('')}
-  </url>`
-  )
-  .join('\n')}
+    <lastmod>${CHANGED}</lastmod>${more}
+  </url>`;
+export const sitemap = () => `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1">
+${urlOf('', PICTURES.map((name) => `\n    <image:image><image:loc>${SITE}pictures/${name}</image:loc></image:image>`).join(''))}
+${GUIDES.map(({ path, hasFilm }) => urlOf(path, hasFilm ? film : '')).join('\n')}
 </urlset>
 `;
 

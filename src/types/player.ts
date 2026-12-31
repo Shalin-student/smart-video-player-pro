@@ -15,7 +15,7 @@ export interface WhiteboardPage {
   updatedAt: string;
 }
 
-export type AppView = 'home' | 'universe' | 'player' | 'analytics' | 'planning' | 'rank' | 'docs';
+export type AppView = 'home' | 'universe' | 'player' | 'analytics' | 'planning' | 'rank' | 'docs' | 'story';
 
 export type VideoSourceType = 'demo' | 'local' | 'url' | 'youtube';
 

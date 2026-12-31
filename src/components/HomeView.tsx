@@ -29,7 +29,6 @@ import '../styles/home.css';
 import { AppView, Bookmark, DailyWatchStats, HubCustomization, Playlist, StudioProfile, VideoItem } from '../types/player';
 import { formatDurationHuman, formatTime, getVideoDisplayMeta } from '../utils/format';
 import { DigitalClock } from './DigitalClock';
-import { MakerSlot } from './maker/MakerSlot';
 import { RankStrip } from './rank/RankStrip';
 import { Select } from './Select';
 
@@ -311,7 +310,6 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
             </button>
           </p>
         )}
-        <MakerSlot />
       </section>
     </div>
   );

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { CHAPTERS } from '../../site/chapters';
 import { DESCRIPTION, QUESTIONS, SITE, TITLE } from '../../site/facts';
+import { FILM, MISSIONS } from '../../site/film';
 import { GUIDES } from '../../site/guides';
 import { frontHead, frontPage, guidePage, llms, notFoundPage, robots, sitemap } from '../../site/page';
 import { PARTS, SECONDS } from '../components/maker/story';
@@ -57,6 +58,10 @@ describe('the public pages', () => {
       if (link.startsWith('https://')) continue;
       const [address, hash] = link.split('#');
       const target = address === '' ? path : address.replace(/\?.*$/, '').replace(BASE, '');
+      if (/\.\w+$/.test(target)) {
+        expect(existsSync(`public/${target}`), link).toBe(true);
+        continue;
+      }
       expect(pages.has(target) || target === '404', link).toBe(true);
       if (hash && hash !== 'home') expect(ids(target === '404' ? html : pages.get(target)!), link).toContain(hash);
     }
@@ -97,16 +102,68 @@ describe('the public pages', () => {
   });
 });
 
+describe('the film', () => {
+  const html = pages.get('film/')!;
+
+  it('has a time for every part, one after the other, and every word to read', () => {
+    const times = MISSIONS.map(([at]) => at);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(times.at(-1)!).toBeLessThan(FILM.seconds);
+    const text = visible(html);
+    for (const [at, name, words] of MISSIONS) {
+      expect(html).toContain(`data-at="${at}"`);
+      expect(text).toContain(name);
+      expect(text).toContain(words);
+    }
+  });
+
+  it.each(FILM.sources)('$src is as long as the pages say, and starts to play before all of it is there', ({ src, type }) => {
+    const file = readFileSync(`public/${src}`);
+    const header = file.indexOf('mvhd');
+    expect(header).toBeGreaterThan(0);
+    expect(header).toBeLessThan(file.indexOf('mdat'));
+    expect(file.readUInt32BE(header + 20) / file.readUInt32BE(header + 16)).toBeCloseTo(FILM.seconds, 0);
+    // Nobody should wait for it on a slow phone
+    expect(file.length).toBeLessThan(src === FILM.file ? 30e6 : 40e6);
+    expect(html).toContain(src);
+    // A wrong name of the format would leave good browsers without the sharp film
+    const av1 = file.indexOf('av1C');
+    expect(av1 > 0).toBe(type.includes('av01'));
+    if (av1 > 0) {
+      const [profile, level] = [file[av1 + 5] >> 5, file[av1 + 5] & 31];
+      expect(type).toContain(`av01.${profile}.${String(level).padStart(2, '0')}M.08`);
+    }
+  });
+
+  it('can be found in a list of search results, with its parts', () => {
+    const [data] = all(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g).map((text) => JSON.parse(text));
+    const film = (data['@graph'] as { '@type': string }[]).find((part) => part['@type'] === 'VideoObject') as unknown as {
+      duration: string;
+      contentUrl: string;
+      hasPart: { startOffset: number; endOffset: number }[];
+    };
+    expect(film.duration).toBe('PT5M4S');
+    expect(film.contentUrl).toBe(SITE + FILM.file);
+    expect(film.hasPart).toHaveLength(MISSIONS.length);
+    for (const { startOffset, endOffset } of film.hasPart) expect(endOffset).toBeGreaterThan(startOffset);
+    expect(sitemap()).toContain(`<video:content_loc>${SITE}${FILM.file}</video:content_loc>`);
+  });
+});
+
 describe('the story of the maker', () => {
   it('has a time for every word, one after the other', () => {
-    const times = PARTS.flatMap(({ words }) => words.map(({ at }) => at));
-    expect(times).toEqual([...times].sort((a, b) => a - b));
-    expect(times.at(-1)!).toBeLessThan(SECONDS);
+    const words = PARTS.flatMap((part) => part.words);
+    for (const [i, { at, takes }] of words.entries()) expect(at + takes).toBeLessThan(words[i + 1]?.at ?? SECONDS);
     expect(SECONDS).toBeLessThan(60);
     for (const [i, part] of PARTS.entries()) {
       expect(part.words[0].at).toBeGreaterThanOrEqual(part.start);
-      if (i > 0) expect(part.start).toBeCloseTo(PARTS[i - 1].end);
+      if (i > 0) expect(part.start).toBeGreaterThan(PARTS[i - 1].words.at(-1)!.at);
     }
+  });
+
+  it('plays without any button', () => {
+    const board = front.slice(front.indexOf('class="maker"'), front.indexOf('id="questions"'));
+    expect(all(board, /<button [^>]*aria-label="([^"]+)"/g)).toEqual(['Say hello to Shalin Chaudhary']);
   });
 
   it('shows the marked words in yellow, and no stars', () => {

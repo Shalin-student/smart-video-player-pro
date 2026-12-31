@@ -1,5 +1,7 @@
 import React from 'react';
 import { SHORTCUTS } from '../src/player/shortcutList';
+import { clock } from './chapters';
+import { FILM, MISSIONS } from './film';
 import { Shot } from './parts';
 import { HourStrip } from './scenes';
 
@@ -17,6 +19,8 @@ export interface GuidePage {
   questions: [question: string, answer: string][];
   /** For "how to" pages: the steps, also for search engines. */
   steps?: [name: string, text: string][];
+  /** The page with the film. */
+  hasFilm?: boolean;
 }
 
 const Steps: React.FC<{ steps: [string, string][] }> = ({ steps }) => (
@@ -168,6 +172,65 @@ export const GUIDES: GuidePage[] = [
             />
           </React.Fragment>
         ))}
+      </>
+    ),
+  },
+  {
+    path: 'film/',
+    colour: 'orange',
+    name: 'Watch the film',
+    title: 'Film: every button in five minutes | Smart Video Player Pro',
+    description:
+      'A five minute film for beginners of every age: a small jet and Taara show every button of Smart Video Player Pro, in the real app, with all words to read.',
+    h1: 'Every button in five minutes',
+    lead: 'You are the pilot. A play button with wings and little Taara fly with you through the whole app, in 24 short missions. Turn the sound on.',
+    hasFilm: true,
+    questions: [
+      [
+        'Is this the real app?',
+        'Yes. Every picture inside of the window was taken from the app itself while it was used. Only the clouds, the jet and the big words are drawn around it.',
+      ],
+      ['Do I have to watch it?', 'No. You can start with your first lecture right away. The film is there when you wonder what a button does.'],
+      ['May I show it to my class or my friends?', 'Yes, please. Send them the address of this page. The film is free, like the app.'],
+    ],
+    body: ({ files }) => (
+      <>
+        <figure className="g-film">
+          <video
+            controls
+            playsInline
+            preload="none"
+            width="1280"
+            height="720"
+            poster={`${files}pictures/${FILM.picture}.webp`}
+            aria-label="The film: every button in five minutes"
+          >
+            {FILM.sources.map((source) => (
+              <source key={source.src} {...source} src={files + source.src} />
+            ))}
+          </video>
+        </figure>
+        <p>
+          Your browser does not show the film? <a href={files + FILM.file}>Open the film itself</a>.
+        </p>
+        <h2 id="missions">All missions</h2>
+        <p>Press a time, and the film flies there. Below each name you can read every word.</p>
+        <ol className="g-missions">
+          {MISSIONS.map(([at, name, words]) => (
+            <li key={at}>
+              <a href={`${files}${FILM.file}#t=${at}`} data-at={at} aria-label={`${name}: play from ${clock(at)}`}>
+                {clock(at)}
+              </a>
+              <h3>{name}</h3>
+              <p>{words}</p>
+            </li>
+          ))}
+        </ol>
+        <h2 id="made">What is real, and what is not</h2>
+        <p>
+          The lectures are drawn, so that no real teacher has to appear. The YouTube playlist in mission 2 is made up, for the same reason. The room
+          in mission 9 is a real one, with two browsers in it. The music was written for this film, and the voice comes from a computer.
+        </p>
       </>
     ),
   },

@@ -1,4 +1,24 @@
 /* Guide */
+.guide-film {
+  display: grid;
+  grid-template-columns: 1fr min(56%, 620px);
+  gap: var(--gap);
+  align-items: center;
+}
+.guide-film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #0d2a33;
+}
+@media (max-width: 760px) {
+  .guide-film {
+    grid-template-columns: 1fr;
+  }
+}
 .guide-topics {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));

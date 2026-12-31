@@ -13,7 +13,7 @@
         } catch (e) {}
         var isApp =
           (isKnown && !/[?&]about\b/.test(location.search)) ||
-          /^#\/?(home|library|player|universe|analytics|dashboard|planning|planner|rank|quests|docs|guide|join=|invite=|answer=)/.test(location.hash) ||
+          /^#\/?(home|library|player|universe|analytics|dashboard|planning|planner|rank|quests|docs|guide|story|join=|invite=|answer=)/.test(location.hash) ||
           (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
         root.className = isApp ? 'is-app' : 'is-page';
         var files = (window.appFiles = ['__APP__']);

@@ -4,6 +4,7 @@ import { ERAS, RANKS } from '../src/game/ranks';
 import { ChapterId, CHAPTERS, clock } from './chapters';
 import { CODE, QUESTIONS } from './facts';
 import { HOUR } from './hour';
+import { FILM } from './film';
 import { Foot, Play, Shot, Top } from './parts';
 import { Board, ClassRoom, HourStrip, Pair } from './scenes';
 
@@ -124,7 +125,9 @@ export const Landing: React.FC<LandingProps> = ({ base, files, badge, photo, por
                   <style>{'.w-go [data-play]{display:none!important}'}</style>
                 </noscript>
               </div>
-              <p className="w-no">No account, no upload, nothing to install.</p>
+              <p className="w-no">
+                No account, no upload, nothing to install. <a href={`${base}film/`}>Watch the film ({clock(FILM.seconds)})</a>
+              </p>
             </div>
             <figure className="w-stage">
               <ClassRoom />
@@ -308,6 +311,20 @@ export const Landing: React.FC<LandingProps> = ({ base, files, badge, photo, por
 
         <Chapter id="looks" title="No drawings now. This is the app.">
           <div className="w-film" tabIndex={0} role="group" aria-label="Pictures of the app">
+            <figure>
+              <a href={`${base}film/`} aria-label={`Watch the film, ${clock(FILM.seconds)}`}>
+                <Shot
+                  files={files}
+                  name={FILM.picture}
+                  alt="Taara flies on a play button with wings above the clouds"
+                  sizes="(max-width: 760px) 86vw, 900px"
+                />
+                <span className="w-btn is-yellow is-big">
+                  <Play /> <span className="w-mono">{clock(FILM.seconds)}</span>
+                </span>
+              </a>
+              <figcaption>The film: every button in five minutes.</figcaption>
+            </figure>
             {(
               [
                 ['player', 'The player with the list of lectures', 'The player. Your lectures on the left, everything else out of the way.'],

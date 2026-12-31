@@ -1027,14 +1027,28 @@ textarea.field {
 
 .credit {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 9px;
+  gap: 4px 16px;
   margin-top: auto;
   padding: 0 calc(16px + var(--safe-right)) calc(12px + var(--safe-bottom));
   font-size: 11px;
   font-weight: 700;
   color: var(--muted);
+}
+.credit a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--ink);
+  text-decoration: underline 2px;
+  text-underline-offset: 3px;
+}
+.credit a:hover {
+  text-decoration-thickness: 4px;
 }
 .credit img {
   width: 34px;

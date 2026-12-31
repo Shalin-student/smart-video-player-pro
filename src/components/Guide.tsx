@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BookOpen,
+  Clapperboard,
   Database,
   FolderOpen,
   Gauge,
@@ -14,6 +15,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { FILM } from '../app/film';
 import { SHORTCUTS } from '../player/shortcutList';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
 import '../styles/guide.css';
@@ -22,6 +24,8 @@ import { PageHead } from './PageHead';
 interface GuideProps {
   onGoHome: () => void;
   onOpenQuickMenu: () => void;
+  /** The film about the app starts: a lecture in the small player pauses. */
+  onFilm: () => void;
 }
 
 const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] }[] = [
@@ -97,8 +101,8 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
         Every lecture that you <b>really watch</b> raises your rating. From 80% on it counts. Jumping to the end or only ticking it off gives nothing.
       </>,
       <>
-        21 ranks wait for you, from <b>Jigyasu</b> to <b>GOD</b>, and each one has three steps. They stand along one road through seven lands. A new
-        rank fills its place with colours.
+        Everybody starts at 0, and the first lectures bring the largest jumps. 21 ranks wait for you, from <b>Jigyasu</b> to <b>GOD</b>. They stand
+        along one road through seven lands. A new rank fills its place with colours.
       </>,
       'Three quests every day, one boss every week. All quests open a surprise box, and a beaten boss gives a shield that saves your streak on a day off.',
       <>
@@ -188,11 +192,55 @@ const TellFriends: React.FC = () => {
   );
 };
 
+/** It is loaded only when somebody presses play. Without internet there is nothing to show. */
+const Film: React.FC<{ onPlay: () => void }> = ({ onPlay }) => {
+  const { BASE_URL } = import.meta.env;
+  const [isThere, setIsThere] = useState(() => navigator.onLine);
+  if (!isThere) return null;
+  return (
+    <section className="card card-pad guide-film">
+      <div className="guide-topic">
+        <h2 className="card-title">
+          <Clapperboard size={20} /> Every button in five minutes
+        </h2>
+        <p>You are the pilot. A play button with wings and Taara fly with you through the whole app, in 24 short missions.</p>
+        <div className="guide-buttons">
+          <a className="btn" href={BASE_URL + FILM.page} target="_blank" rel="noreferrer">
+            All missions, with every word
+          </a>
+        </div>
+      </div>
+      {/* The keys belong to the film while it has the focus, not to the lecture */}
+      <video
+        controls
+        playsInline
+        preload="none"
+        width="1280"
+        height="720"
+        poster={`${BASE_URL}pictures/${FILM.picture}.webp`}
+        aria-label="Film: every button in five minutes"
+        onPlay={onPlay}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {FILM.sources.map((source, i) => (
+          <source
+            key={source.src}
+            {...source}
+            src={BASE_URL + source.src}
+            onError={i === FILM.sources.length - 1 ? () => setIsThere(false) : undefined}
+          />
+        ))}
+      </video>
+    </section>
+  );
+};
+
 /** What the app can do, in short, and every key. */
-export const Guide: React.FC<GuideProps> = ({ onGoHome, onOpenQuickMenu }) => (
+export const Guide: React.FC<GuideProps> = ({ onGoHome, onOpenQuickMenu, onFilm }) => (
   <>
     <PageHead title="Guide" about="How everything works, and all keys" onGoHome={onGoHome} onOpenQuickMenu={onOpenQuickMenu} />
-    <main className="page-body">
+    <div className="page-body">
+      <Film onPlay={onFilm} />
       <div className="guide-topics">
         {TOPICS.map(({ title, icon, points }) => (
           <section key={title} className="card card-pad guide-topic">
@@ -252,6 +300,6 @@ export const Guide: React.FC<GuideProps> = ({ onGoHome, onOpenQuickMenu }) => (
           ))}
         </div>
       </section>
-    </main>
+    </div>
   </>
 );

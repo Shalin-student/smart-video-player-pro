@@ -5,8 +5,8 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { earlyApp, site } from './site/plugin';
 
-/** Pages and pictures for search engines and new visitors. The app works without them, so nobody has to save them. */
-const isForVisitors = (file: string) => /^(pictures|licenses)\/|\.(xml|txt)$/.test(file) || (file.endsWith('.html') && file !== 'index.html');
+/** The film, and pages and pictures for search engines and new visitors. The app works without them, so nobody has to save them. */
+const isForVisitors = (file: string) => /^(film|pictures|licenses)\/|\.(xml|txt)$/.test(file) || (file.endsWith('.html') && file !== 'index.html');
 
 /** Writes sw.js with the list of all files of this version, so that the whole app works without internet. */
 function serviceWorker(): Plugin {

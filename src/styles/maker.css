@@ -1,6 +1,6 @@
 /*
- * The maker of the app, as the teacher in a small player. The home page and the front page both use it, so every colour that comes from
- * a theme has a value of its own as well.
+ * The maker of the app, as the teacher in a small player. The app and the front page both use it, so every colour that comes from a theme
+ * has a value of its own as well.
  */
 
 @font-face {
@@ -16,6 +16,16 @@
   font-display: swap;
 }
 
+/* On its page in the app: as large as it can be without scrolling */
+.maker-place {
+  width: min(100%, 1240px);
+  margin: 0 auto;
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .maker-place {
+    width: min(100%, 1240px, (100dvh - 215px) * 1.95);
+  }
+}
 .maker {
   --m-ink: #0a0a0a;
   --m-chalk: #f6f3e8;
@@ -104,7 +114,6 @@
   width: 9px;
   height: 30px;
   opacity: 0;
-  transition: transform 0.13s linear;
   pointer-events: none;
 }
 .maker-chalk::before {
@@ -121,12 +130,8 @@
   opacity: 1;
 }
 /* Every word is written from the left to the right */
-.maker.is-live .maker-part i {
-  clip-path: inset(-20% 112% -20% -4%);
-}
-.maker.is-live .maker-part .is-said {
-  clip-path: inset(-20% -6% -20% -4%);
-  transition: clip-path 0.17s linear;
+.maker.is-live .maker-part i:not(.is-said) {
+  clip-path: inset(-20% calc((1 - var(--written, 0)) * 112% - 6%) -20% -4%);
 }
 .maker.is-live .maker-part:not(.is-on) path {
   stroke-dashoffset: 1.02;
@@ -257,78 +262,6 @@
   stroke-linecap: round;
 }
 
-/* ---------- The bar of the player ---------- */
-
-.maker-bar {
-  position: relative;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 9px 12px;
-  background: var(--m-ink);
-  color: #fff;
-}
-.maker .maker-bar > button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  min-width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm, 0);
-  background: #ffe033;
-  color: var(--m-ink);
-  font: 800 15px/1 var(--font-num, var(--mono));
-  cursor: pointer;
-}
-.maker .maker-bar > .maker-rate {
-  background: #fff;
-}
-.maker-time {
-  font: 700 14px/1 var(--font-num, var(--mono));
-  white-space: nowrap;
-}
-.maker-track {
-  position: relative;
-  display: flex;
-  flex: 1;
-  gap: 4px;
-  min-width: 0;
-  margin: 0 12px 0 14px;
-}
-.maker .maker-track button {
-  flex-basis: 0;
-  min-width: 0;
-  padding: 18px 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.maker-track i {
-  display: block;
-  height: 8px;
-  background: linear-gradient(#ffe033 0 0) 0 0 / calc(var(--done, 1) * 100%) 100% no-repeat #6b6b6b;
-}
-.maker-track button:hover i {
-  height: 14px;
-  margin-block: -3px;
-}
-.maker-track canvas {
-  position: absolute;
-  left: calc(var(--at, 1) * 100%);
-  bottom: 21px;
-  width: 72px;
-  height: 82px;
-  margin-left: -36px;
-  pointer-events: none;
-}
-.maker-bar :focus-visible {
-  outline: 3px solid #fff;
-  outline-offset: 2px;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .maker.is-playing .maker-voice {
     animation: maker-turn 26s linear infinite;
@@ -344,9 +277,6 @@
   }
   .maker.is-playing .maker-steam {
     animation: maker-steam 1.4s ease-in-out infinite alternate;
-  }
-  .maker.is-over .maker-bar > [data-play] {
-    animation: maker-again 1.6s ease-in-out 3;
   }
   .maker-says {
     animation: maker-says 0.28s cubic-bezier(0.3, 1.7, 0.5, 1);
@@ -372,11 +302,6 @@
   }
   to {
     translate: 0 -3px;
-  }
-}
-@keyframes maker-again {
-  50% {
-    scale: 1.12;
   }
 }
 @keyframes maker-says {
@@ -415,10 +340,6 @@
     top: calc(50% + 2px);
     font-size: clamp(18px, 5.4cqw, 25px);
   }
-  .maker-track canvas {
-    transform-origin: 50% 100%;
-    scale: 0.8;
-  }
   .maker-books {
     display: none;
   }
@@ -437,12 +358,6 @@
     right: 22px;
     bottom: -13px;
     border-width: 0 4px 4px 0;
-  }
-  .maker-time {
-    font-size: 0;
-  }
-  .maker-time span {
-    font-size: 14px;
   }
 }
 @media print {

@@ -340,6 +340,19 @@ describe('Knowledge Universe', () => {
     expect(await app.page.evaluate(() => window.location.hash)).toBe('#universe');
   });
 
+  it('opens when the app has written its own address again before it reads the new one', async () => {
+    app = await openApp({ files: [] });
+    const { page } = app;
+    await page.locator('#root header').first().waitFor();
+    // This happens when the library is loaded in the very moment in which a link is opened
+    await page.evaluate(() => {
+      window.location.hash = 'universe';
+      window.history.replaceState(null, '', '#home');
+    });
+    await page.getByTestId('universe').waitFor({ timeout: 4000 });
+    expect(await page.evaluate(() => window.location.hash)).toBe('#universe');
+  });
+
   it('is an invitation as long as the library is empty', async () => {
     app = await openApp({ files: [] });
     const { page } = app;

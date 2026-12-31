@@ -55,7 +55,7 @@ export const Top: React.FC<{ base: string; files: string; links: [address: strin
   </header>
 );
 
-/** At the end of every page: the other pages, and who made this. His name leads to his story. */
+/** At the end of every page: the other pages, and who made this, with a link to his story. */
 export const Foot: React.FC<{ links: [address: string, name: string][]; portrait: string; story: string }> = ({ links, portrait, story }) => (
   <footer className="w-foot">
     <nav aria-label="More pages">
@@ -68,7 +68,7 @@ export const Foot: React.FC<{ links: [address: string, name: string][]; portrait
     <a className="w-by" href={story}>
       <img src={portrait} width="112" height="112" alt="" loading="lazy" decoding="async" />
       <span>
-        <b>Shalin Chaudhary</b>
+        <b>Watch Shalin’s story</b>
         <small>© 2026 · made with ❤️ and ☕ by Shalin</small>
       </span>
     </a>
