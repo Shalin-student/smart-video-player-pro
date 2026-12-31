@@ -1,6 +1,8 @@
 // Vector annotation engine for Fullscreen Pause Study Studio & Notebook Mode (Windows 11 MS Paint-style)
 // Supports Selection, Exact Marquee Region Clipping, Move, Resize, Re-Edit Rich Text, 24 Shapes, 9 Brushes, Opacity, Fill Bucket & PDF Export
 
+import { drawTimePill, hasMoment } from '../draw/timePill';
+
 export type BrushStyle =
   | 'brush'
   | 'calligraphyBrush'
@@ -68,7 +70,6 @@ export type PaintTool =
   | 'eraser'
   | 'eyedropper'
   | 'zoom'
-  | 'crop'
   | ShapeKind;
 
 export type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
@@ -114,12 +115,19 @@ export interface StrokeBase {
   opacity?: number;
 }
 
+/** `p` is the pressure of a pen, from 0 to 1. A mouse or a finger has none. */
+export interface InkPoint {
+  x: number;
+  y: number;
+  p?: number;
+}
+
 export type FreehandAction = StrokeBase & {
   kind: 'pen' | 'highlighter' | 'eraser';
   brushStyle?: BrushStyle;
   /** Optional interior fill color when user clicks Fill Bucket inside a closed hand-drawn loop */
   fillColor?: string;
-  points: { x: number; y: number }[];
+  points: InkPoint[];
 };
 
 export type ShapeAction = StrokeBase & {
@@ -140,8 +148,16 @@ export type TextAction = StrokeBase &
     width?: number;
     /** Optional custom background color when clicked with Fill Bucket */
     bgColor?: string;
+    /** Distance between two lines, so that text stays on the lines of the paper. Default: 1.32 x fontSize */
+    lineStep?: number;
     text: string;
   };
+
+/** A second of a lecture. */
+export interface Moment {
+  videoId: string;
+  time: number;
+}
 
 export type ImageAction = StrokeBase & {
   kind: 'image';
@@ -150,6 +166,8 @@ export type ImageAction = StrokeBase & {
   w: number;
   h: number;
   dataUrl: string;
+  /** Where in a lecture this picture comes from. It gets a pill with the time, which leads back there. */
+  moment?: Moment;
 };
 
 export type PaintAction = FreehandAction | ShapeAction | TextAction | ImageAction;
@@ -298,11 +316,17 @@ export function makeActionId(): string {
   return `act-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** The same fonts as the rest of the app, also for Hindi and Gujarati. */
+export const INK_FONTS = "Jakarta, 'Plus Jakarta Sans', 'Nirmala UI', 'Noto Sans Devanagari', 'Noto Sans Gujarati', system-ui, sans-serif";
+
+export const lineStepOf = (text: { fontSize: number; lineStep?: number }) => text.lineStep ?? Math.round(text.fontSize * 1.32);
+
 export function buildFontString(action: TextFormatting, scale = 1): string {
   const style = action.italic ? 'italic ' : '';
   const weight = action.bold ? '700 ' : '500 ';
-  const px = Math.max(12, Math.round(action.fontSize * scale));
-  return `${style}${weight}${px}px "Plus Jakarta Sans", "Segoe UI", sans-serif`;
+  // Not rounded: at another zoom the words must keep their place on the page
+  const px = Math.round(action.fontSize * scale * 100) / 100;
+  return `${style}${weight}${px}px ${INK_FONTS}`;
 }
 
 /** Measures wrapped/multi-line bounds of a TextAction (works with or without a live 2D context). */
@@ -311,7 +335,7 @@ export function measureTextActionBounds(
   ctx?: CanvasRenderingContext2D | null
 ): BoundingBox {
   const lines = (action.text || ' ').split('\n');
-  const lineHeight = Math.round(action.fontSize * 1.32);
+  const lineHeight = lineStepOf(action);
   let maxW = 0;
 
   if (ctx) {
@@ -865,10 +889,10 @@ export function extractMarqueeRegionActions(
       }
       let anyInside = false;
       let anyOutside = false;
-      const outRuns: { x: number; y: number }[][] = [];
-      const inRuns: { x: number; y: number }[][] = [];
-      let curOut: { x: number; y: number }[] = [];
-      let curIn: { x: number; y: number }[] = [];
+      const outRuns: InkPoint[][] = [];
+      const inRuns: InkPoint[][] = [];
+      let curOut: InkPoint[] = [];
+      let curIn: InkPoint[] = [];
 
       const flushOut = () => {
         if (curOut.length >= 2) outRuns.push(curOut);
@@ -878,7 +902,7 @@ export function extractMarqueeRegionActions(
         if (curIn.length >= 2) inRuns.push(curIn);
         curIn = [];
       };
-      const pushPt = (arr: { x: number; y: number }[], p: { x: number; y: number }) => {
+      const pushPt = (arr: InkPoint[], p: InkPoint) => {
         const last = arr[arr.length - 1];
         if (!last || Math.hypot(last.x - p.x, last.y - p.y) > 0.25) arr.push(p);
       };
@@ -896,8 +920,8 @@ export function extractMarqueeRegionActions(
           const [t0, t1] = clip;
           const dx = p2.x - p1.x;
           const dy = p2.y - p1.y;
-          const cStart = { x: p1.x + dx * t0, y: p1.y + dy * t0 };
-          const cEnd = { x: p1.x + dx * t1, y: p1.y + dy * t1 };
+          const cStart = { ...p1, x: p1.x + dx * t0, y: p1.y + dy * t0 };
+          const cEnd = { ...p2, x: p1.x + dx * t1, y: p1.y + dy * t1 };
 
           if (t0 > 0.001) {
             anyOutside = true;
@@ -965,7 +989,7 @@ export function hitTestActionsInMarquee(
 
 /** Computes the exact union BoundingBox for one or many selected actions (MS-Paint group box). */
 export function getGroupBounds(
-  actions: PaintAction[],
+  actions: readonly PaintAction[],
   selectedIds: readonly string[],
   ctx?: CanvasRenderingContext2D | null
 ): BoundingBox | null {
@@ -1011,7 +1035,7 @@ export function translateAction(action: PaintAction, dx: number, dy: number): Pa
   if (isFreehandAction(action)) {
     return {
       ...action,
-      points: action.points.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+      points: action.points.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })),
     };
   }
   if (!isShapeAction(action)) return action;
@@ -1090,6 +1114,7 @@ export function resizeActionFromHandle(
     return {
       ...original,
       points: original.points.map((p) => ({
+        ...p,
         x: anchorX + (p.x - anchorX) * sx,
         y: anchorY + (p.y - anchorY) * sy,
       })),
@@ -1378,6 +1403,53 @@ function traceShapePath(
   }
 }
 
+/** A curve through the middle between every two points: fast movements get no corners. */
+function traceSmoothLine(ctx: CanvasRenderingContext2D, points: readonly InkPoint[], scaleX: number, scaleY: number): void {
+  const last = points[points.length - 1];
+  ctx.beginPath();
+  ctx.moveTo(points[0].x * scaleX, points[0].y * scaleY);
+  for (let i = 1; i < points.length - 1; i++) {
+    const { x, y } = points[i];
+    const next = points[i + 1];
+    ctx.quadraticCurveTo(x * scaleX, y * scaleY, ((x + next.x) / 2) * scaleX, ((y + next.y) / 2) * scaleY);
+  }
+  // A single point is a dot
+  const dot = points.length === 1 ? 0.5 : 0;
+  ctx.lineTo(last.x * scaleX + dot, last.y * scaleY + dot);
+}
+
+export const hasPressure = (points: readonly InkPoint[]) => points.some((point) => point.p !== undefined);
+
+/**
+ * The outline of a pen stroke that is thin with little and thick with much pressure. All parts turn the same
+ * way round, so they melt into one area and a see-through colour has no dark spots.
+ */
+function tracePressureLine(ctx: CanvasRenderingContext2D, points: readonly InkPoint[], size: number, scaleX: number, scaleY: number): void {
+  const scale = (scaleX + scaleY) / 2;
+  const radius = (point: InkPoint) => Math.max(0.35, (size * scale * (0.35 + 1.1 * (point.p ?? 0.5))) / 2);
+  ctx.beginPath();
+  points.forEach((point, i) => {
+    const x = point.x * scaleX;
+    const y = point.y * scaleY;
+    const r = radius(point);
+    ctx.moveTo(x + r, y);
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    const next = points[i + 1];
+    if (!next) return;
+    const nx = next.x * scaleX;
+    const ny = next.y * scaleY;
+    const length = Math.hypot(nx - x, ny - y);
+    if (length < 0.01) return;
+    const [ux, uy] = [(ny - y) / length, -(nx - x) / length];
+    const nr = radius(next);
+    ctx.moveTo(x + ux * r, y + uy * r);
+    ctx.lineTo(nx + ux * nr, ny + uy * nr);
+    ctx.lineTo(nx - ux * nr, ny - uy * nr);
+    ctx.lineTo(x - ux * r, y - uy * r);
+    ctx.closePath();
+  });
+}
+
 /** Renders any PaintAction cleanly at screen scale (1,1) or HD export scale (scaleX, scaleY). */
 export function drawActionOnContext(
   ctx: CanvasRenderingContext2D,
@@ -1413,16 +1485,7 @@ export function drawActionOnContext(
       ctx.restore();
     }
 
-    const tracePolyline = () => {
-      ctx.beginPath();
-      ctx.moveTo(action.points[0].x * scaleX, action.points[0].y * scaleY);
-      for (let i = 1; i < action.points.length; i++) {
-        ctx.lineTo(action.points[i].x * scaleX, action.points[i].y * scaleY);
-      }
-      if (action.points.length === 1) {
-        ctx.lineTo(action.points[0].x * scaleX + 0.5, action.points[0].y * scaleY + 0.5);
-      }
-    };
+    const tracePolyline = () => traceSmoothLine(ctx, action.points, scaleX, scaleY);
 
     const style: BrushStyle =
       action.kind === 'highlighter' ? 'marker' : action.brushStyle ?? 'brush';
@@ -1430,10 +1493,12 @@ export function drawActionOnContext(
     if (action.kind === 'eraser') {
       ctx.globalCompositeOperation = 'destination-out';
       ctx.strokeStyle = 'rgba(0,0,0,1)';
-      ctx.lineWidth = action.size * 3.4 * avgScale;
+      ctx.lineWidth = action.size * avgScale;
       tracePolyline();
       ctx.stroke();
     } else if (style === 'marker' || style === 'highlighter') {
+      // Like a real highlighter: the letters below stay dark
+      if (action.kind === 'highlighter' && onWhitePaper) ctx.globalCompositeOperation = 'multiply';
       ctx.globalAlpha = Math.min(0.62, baseOpacity * 0.56);
       ctx.lineCap = 'butt';
       ctx.strokeStyle = action.color;
@@ -1574,6 +1639,11 @@ export function drawActionOnContext(
       ctx.lineWidth = action.size * avgScale;
       tracePolyline();
       ctx.stroke();
+    } else if (hasPressure(action.points)) {
+      ctx.globalAlpha = baseOpacity;
+      ctx.fillStyle = action.color;
+      tracePressureLine(ctx, action.points, action.size, scaleX, scaleY);
+      ctx.fill();
     } else {
       // Default smooth round Brush / Pen
       ctx.globalAlpha = baseOpacity;
@@ -1588,8 +1658,8 @@ export function drawActionOnContext(
 
   if (action.kind === 'text') {
     const lines = (action.text || '').split('\n');
-    const fontSize = Math.max(12, action.fontSize * avgScale);
-    const lineHeight = fontSize * 1.32;
+    const fontSize = action.fontSize * avgScale;
+    const lineHeight = lineStepOf(action) * avgScale;
     const padX = 10 * avgScale;
     const padY = 6 * avgScale;
     ctx.font = buildFontString(action, avgScale);
@@ -1683,6 +1753,7 @@ export function drawActionOnContext(
       ctx.lineWidth = Math.max(1, avgScale);
       ctx.strokeRect(ix, iy, iw, ih);
     }
+    if (hasMoment(action)) drawTimePill(ctx, action, scaleX, scaleY, INK_FONTS);
     ctx.restore();
     return;
   }
@@ -1752,6 +1823,7 @@ export function drawActionOnContext(
   ctx.restore();
 }
 
+/** `15%` is 0.15, `200+10%` is 220 like on a pocket calculator, and `17%5` is the rest of the division. */
 export function evaluateMathExpression(expr: string): string {
   const cleaned = expr.replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
   if (!cleaned) return '0';
@@ -1762,21 +1834,33 @@ export function evaluateMathExpression(expr: string): string {
   let pos = 0;
   const peek = () => tokens[pos];
   const consume = () => tokens[pos++];
+  /** The last term was just a percentage, like the 10% in 200+10%. */
+  let isShare = false;
 
   const parseExpr = (): number => {
     let val = parseTerm();
     while (peek() === '+' || peek() === '-') {
       const op = consume();
-      const rhs = parseTerm();
+      const term = parseTerm();
+      const rhs = isShare ? val * term : term;
       val = op === '+' ? val + rhs : val - rhs;
     }
+    isShare = false;
     return val;
   };
   const parseTerm = (): number => {
     let val = parsePower();
+    isShare = false;
+    let single = true;
     while (peek() === '*' || peek() === '/' || peek() === '%') {
       const op = consume();
+      if (op === '%' && !/^[\d.(]/.test(peek() ?? '')) {
+        val /= 100;
+        isShare = single;
+        continue;
+      }
       const rhs = parsePower();
+      isShare = single = false;
       if (op === '*') val *= rhs;
       else if (op === '/') val = rhs === 0 ? NaN : val / rhs;
       else val = rhs === 0 ? NaN : val % rhs;
@@ -1810,7 +1894,7 @@ export function evaluateMathExpression(expr: string): string {
       if (peek() === ')') consume();
       return val;
     }
-    if (tok && /^\d*\.?\d+$/.test(tok)) {
+    if (tok && /^[\d.]+$/.test(tok)) {
       consume();
       return parseFloat(tok);
     }

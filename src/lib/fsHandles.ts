@@ -1,10 +1,10 @@
 import { SubtitleTrack, VideoItem } from '../types/player';
 import {
+  comparePaths,
   generateId,
+  isHidden,
   isSubtitleFile,
   isVideoFile,
-  naturalCompare,
-  sortLocalFilesSmart,
   stripExtension,
 } from '../utils/format';
 import {
@@ -164,6 +164,7 @@ async function walkDirectory(
   if (!dirHandle.entries) return results;
 
   for await (const [name, handle] of dirHandle.entries()) {
+    if (isHidden(name)) continue;
     const rel = prefix ? `${prefix}/${name}` : name;
     if (handle.kind === 'directory') {
       try {
@@ -197,12 +198,7 @@ export async function scanDirectoryHandleToVideos(
   persistToVault = false
 ): Promise<VideoItem[]> {
   const entries = await walkDirectory(dirHandle);
-  const rawVideoEntries = entries.filter((e) => isVideoFile(e.file));
-  // Group by folder naturally, then apply smart numbering within each folder
-  const sortedByFolder = [...rawVideoEntries].sort((a, b) => naturalCompare(a.folder, b.folder));
-  const videoEntries = sortLocalFilesSmart(
-    sortedByFolder.map((e) => ({ ...e, name: e.file.name }))
-  );
+  const videoEntries = entries.filter((e) => isVideoFile(e.file)).sort((a, b) => comparePaths(a.relativePath, b.relativePath));
   const subEntries = entries.filter((e) => isSubtitleFile(e.file));
 
   // Match existing video metadata (watch position, completion, id) by relative path or title

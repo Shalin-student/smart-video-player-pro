@@ -1,0 +1,233 @@
+/* Notebook: endless pages over the whole screen */
+
+.notebook {
+  position: absolute;
+  z-index: 30;
+  top: var(--view-top, 0);
+  left: 0;
+  right: 0;
+  height: var(--view-height, 100%);
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--text);
+}
+.desk {
+  position: absolute;
+  inset: var(--room-top, 0) var(--room-right, 0) var(--room-bottom, 0) var(--room-left, 0);
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+/* The sliders for size and opacity stand on the left, outside the writing area */
+.desk-pages {
+  display: grid;
+  gap: 16px;
+  width: calc((100% - 82px) * var(--zoom, 1));
+  margin: 12px 20px 0 60px;
+  padding-bottom: 90px;
+}
+.page {
+  position: relative;
+  border: 3px solid #000;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 5px 5px 0 #000;
+}
+[data-theme]:not([data-theme='neobrutalism']) .page {
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.page-tools {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 6px;
+}
+.page-tools button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 2px solid #000;
+  background: #ffffff;
+  color: #0a0a0a;
+  opacity: 0.55;
+}
+.page-tools button:disabled {
+  opacity: 0.18;
+}
+@media (hover: hover) {
+  .page-tools button:hover:not(:disabled) {
+    background: var(--pink);
+    opacity: 1;
+  }
+}
+@media (pointer: coarse) {
+  .page-tools button {
+    width: 38px;
+    height: 38px;
+    opacity: 0.8;
+  }
+}
+.page-number {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  min-width: 30px;
+  padding: 2px 7px;
+  border: 2px solid #000;
+  background: #ffe033;
+  color: #0a0a0a;
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  pointer-events: none;
+}
+.desk-add {
+  justify-self: center;
+  min-width: 190px;
+  margin-top: 4px;
+}
+
+.notebook-bar {
+  position: absolute;
+  z-index: 15;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px calc(14px + var(--safe-right)) calc(8px + var(--safe-bottom)) calc(14px + var(--safe-left));
+  border-top: 3px solid var(--line);
+  background: var(--card);
+  transition: transform 0.18s ease;
+}
+.notebook-bar.is-hidden {
+  transform: translateY(100%);
+}
+.notebook-side {
+  flex: 1;
+  display: flex;
+  gap: 8px;
+}
+.notebook-side.is-right {
+  justify-content: flex-end;
+}
+.notebook-tab {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 12px;
+  border: 2px solid var(--line);
+  border-bottom: 0;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+.notebook-bar:not(.is-hidden) .notebook-tab {
+  visibility: hidden;
+}
+.notebook-first {
+  position: absolute;
+  z-index: 14;
+  right: calc(var(--room-right, 0px) + 26px);
+  bottom: calc(var(--room-bottom, 0px) + 16px + var(--safe-bottom));
+}
+.notebook-at {
+  font-size: 15px;
+}
+.page-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.page-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.page-buttons .select select {
+  min-width: 108px;
+}
+
+/* Small screens: the page takes the whole width */
+[data-room='bars'] .desk-pages,
+[data-room='columns'] .desk-pages {
+  gap: 10px;
+  width: calc((100% - 14px) * var(--zoom, 1));
+  margin: 6px;
+  padding-bottom: 60px;
+}
+[data-room='bars'] .desk-add,
+[data-room='columns'] .desk-add {
+  position: sticky;
+  left: calc(50cqw - 100px);
+  justify-self: start;
+}
+[data-room='bars'] .page,
+[data-room='columns'] .page {
+  border-width: 2px;
+  box-shadow: none;
+}
+
+/* The buttons that lie on the drawn times */
+.time-pill {
+  position: absolute;
+  z-index: 2;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+/* A finger needs more room than the pill has on a small screen */
+.time-pill::before {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+@media (hover: hover) {
+  .time-pill:hover {
+    outline: 4px solid #2563eb;
+  }
+}
+.time-pill:focus-visible {
+  outline: 4px solid #2563eb;
+}
+.page-fresh {
+  position: absolute;
+  z-index: 2;
+  outline: 5px solid #ffe033;
+  box-shadow: 0 0 0 9px #0a0a0a;
+  pointer-events: none;
+  animation: page-fresh 1.5s ease-out both;
+}
+@keyframes page-fresh {
+  0% {
+    opacity: 0;
+    scale: 1.12;
+  }
+  25%,
+  60% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-fresh {
+    animation-duration: 0.01s;
+  }
+}

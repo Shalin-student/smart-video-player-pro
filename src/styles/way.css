@@ -1,0 +1,563 @@
+/* The way of a student: seven drawn lands, one road, and every rank on a line of its own */
+
+.way {
+  display: grid;
+  gap: var(--gap);
+}
+.way-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+.way-head .card-title {
+  margin-bottom: 2px;
+  font-size: clamp(22px, 2.6vw, 32px);
+}
+.way-head > div {
+  flex: 1 1 260px;
+}
+.way-head p {
+  font-size: 14px;
+  font-weight: 600;
+}
+.lands {
+  display: grid;
+  gap: clamp(16px, 2vw, 26px);
+}
+
+/* ---------- One land ---------- */
+
+.land {
+  --way-line: #0a0a0a;
+  --way-thick: 3px;
+  --way-paper: #ffffff;
+  position: relative;
+  border-radius: var(--radius);
+  background: var(--way-paper);
+  box-shadow: var(--shadow);
+}
+[data-theme='obsidian'] .land,
+[data-theme='oled'] .land {
+  --way-paper: #171b29;
+}
+/* The frame lies over the picture */
+.land::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: var(--bw) solid var(--line);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.land-picture {
+  position: absolute;
+  inset: 0;
+  display: block;
+  border-radius: inherit;
+}
+.land-picture :is(path, circle, ellipse, rect) {
+  stroke: var(--way-line);
+  stroke-width: var(--way-thick);
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  transition: fill 0.35s ease;
+}
+.land.is-narrow {
+  --way-thick: 2px;
+}
+.land-picture .n {
+  stroke: none;
+}
+.land-picture .k {
+  fill: var(--way-line);
+}
+.land-picture .is-thin {
+  stroke-width: 1.5px;
+}
+.land-picture .is-thick {
+  stroke-width: calc(var(--way-thick) * 1.7);
+}
+.land-picture .is-bright {
+  stroke: #ffe033;
+}
+.land-picture .is-ring {
+  stroke-width: calc(var(--way-thick) * 3);
+}
+.land-picture .is-ring-light {
+  stroke: #ffe98a;
+}
+.land-picture .is-water {
+  stroke: #38a3ff;
+  stroke-width: calc(var(--way-thick) * 2);
+}
+/* A drawing that waits for its colours */
+.land-picture .is-plain {
+  --way-line: #a29c8d;
+}
+[data-theme='obsidian'] .land-picture .is-plain,
+[data-theme='oled'] .land-picture .is-plain {
+  --way-line: #525b7a;
+}
+.land-picture .is-plain :is(path, circle, ellipse, rect):not(.k) {
+  fill: var(--way-paper);
+}
+.land-picture .is-plain :is(.is-bright, .is-water) {
+  stroke: var(--way-line);
+}
+.land-picture .is-plain .is-ring-light {
+  stroke: var(--way-paper);
+}
+.land-picture .l {
+  fill: none !important;
+}
+
+.land-picture .road path {
+  fill: none;
+}
+.land-picture .road-edge {
+  stroke-width: 34px;
+}
+.land-picture .road-top {
+  stroke: #ffffff;
+  stroke-width: 28px;
+}
+[data-theme='obsidian'] .land-picture .road-top,
+[data-theme='oled'] .land-picture .road-top {
+  stroke: #cfd6ea;
+}
+.land-picture .road-lit {
+  stroke: #ffe033;
+  stroke-width: 28px;
+}
+.land-picture .road-lit.is-growing {
+  stroke-dasharray: 1;
+  stroke-linecap: butt;
+}
+.land-picture .road-line {
+  stroke-width: 3px;
+  stroke-dasharray: 1 13;
+  opacity: 0.85;
+}
+.land.is-narrow .road-edge {
+  stroke-width: 25px;
+}
+.land.is-narrow :is(.road-top, .road-lit) {
+  stroke-width: 20px;
+}
+.land.is-narrow .road-line {
+  stroke-width: 2.4px;
+  stroke-dasharray: 1 10;
+}
+
+.land > header {
+  position: absolute;
+  top: 26px;
+  left: 34px;
+  max-width: 46%;
+  color: var(--sky-ink);
+}
+.land-era {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 2px solid #0a0a0a;
+  border-radius: var(--radius-sm);
+  background: #ffffff;
+  color: #0a0a0a;
+  font-size: 13px;
+  font-weight: 800;
+}
+.land h3 {
+  margin-top: 8px;
+  font: 800 clamp(34px, 4vw, 54px) / 0.98 var(--font-head);
+  letter-spacing: -0.03em;
+}
+.land > header p {
+  margin-top: 6px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* ---------- One rank ---------- */
+
+.land ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  color: var(--ink);
+}
+.stop.has-colour {
+  color: #0a0a0a;
+}
+.stop.is-right {
+  flex-direction: row-reverse;
+  padding-right: calc(var(--side) - var(--badge) / 2);
+  text-align: right;
+}
+.stop.is-left {
+  padding-left: calc(var(--side) - var(--badge) / 2);
+}
+.stop-badge {
+  position: relative;
+  top: 8px;
+  flex: none;
+  width: var(--badge);
+  filter: drop-shadow(0 6px 0 rgba(10, 10, 10, 0.28));
+  transition: transform 0.3s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+.stop:hover .stop-badge {
+  transform: scale(1.07) rotate(-2deg);
+}
+/* A statue of stone, until it comes to life */
+.stop .badge.is-locked {
+  filter: grayscale(1) contrast(0.62) brightness(1.42);
+  opacity: 1;
+  transition: filter 0.35s ease;
+}
+.stop:hover .badge.is-locked {
+  filter: none;
+}
+/* The stone comes to life, and its place gets the colours */
+.stop.is-new .stop-badge {
+  animation: stop-wakes 0.9s cubic-bezier(0.3, 1.5, 0.5, 1);
+}
+@keyframes stop-wakes {
+  30% {
+    transform: scale(0.82) rotate(8deg);
+  }
+  60% {
+    transform: scale(1.28) rotate(-7deg);
+  }
+}
+.stop-badge .confetti-layer {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+}
+/* Rays turn behind the badge of today */
+.stop.is-now .stop-badge::before {
+  content: '';
+  position: absolute;
+  inset: -6%;
+  border: 3px solid #0a0a0a;
+  border-radius: 50%;
+  background: repeating-conic-gradient(#ffffff 0 10deg, #ffe033 10deg 20deg);
+  animation: stop-rays 26s linear infinite;
+}
+@keyframes stop-rays {
+  to {
+    rotate: 1turn;
+  }
+}
+.stop .badge {
+  position: relative;
+}
+/* Between the road that comes and the road that goes */
+.stop-text {
+  min-width: 0;
+  max-width: 430px;
+  margin-top: 16px;
+}
+.stop.is-right .stop-text {
+  margin-right: 14px;
+}
+.stop.is-left .stop-text {
+  margin-left: 14px;
+}
+.stop h4 {
+  margin: 0;
+  font: 800 clamp(30px, 2.8vw, 40px) / 1 var(--font-head);
+  letter-spacing: -0.025em;
+}
+.stop h4 b {
+  margin: 0 3px;
+  font-size: 0.62em;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.stop-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin: 5px 0 2px;
+  padding: 3px 12px;
+  background: #0a0a0a;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.stop-about {
+  margin-top: 4px;
+  font-size: 15.5px;
+  font-weight: 800;
+}
+.stop-about svg {
+  vertical-align: -1px;
+}
+.stop-saying {
+  margin-top: 2px;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.stop-star {
+  margin-left: 9px;
+  font-size: 13.5px;
+}
+
+/* The stones at the side of the road */
+.stone {
+  flex: none;
+  display: grid;
+  min-width: 92px;
+  border: 3px solid #0a0a0a;
+  border-radius: 46px 46px 5px 5px;
+  background: #ffffff;
+  color: #0a0a0a;
+  text-align: center;
+  overflow: hidden;
+}
+.stone b {
+  padding: 15px 12px 5px;
+  border-bottom: 3px solid #0a0a0a;
+  background: #ffe033;
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+.stone small {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 29px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.stop:not(.is-reached) .stone b {
+  background: #ffffff;
+}
+
+/* ---------- The student ---------- */
+
+.walker {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+}
+.walker canvas {
+  cursor: var(--hand);
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.walker-says {
+  position: absolute;
+  padding: 6px 12px;
+  border: 3px solid #0a0a0a;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #0a0a0a;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  opacity: 0;
+  scale: 0.4;
+  transition:
+    opacity 0.2s ease,
+    scale 0.35s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+.walker.is-right .walker-says {
+  transform-origin: 0 50%;
+}
+.walker.is-left .walker-says {
+  transform-origin: 100% 50%;
+}
+.walker.is-there .walker-says {
+  opacity: 1;
+  scale: 1;
+}
+.walker-says b {
+  font-size: 15px;
+}
+.walker-says::after {
+  content: '';
+  position: absolute;
+  bottom: 8px;
+  width: 11px;
+  height: 11px;
+  border: solid #0a0a0a;
+  background: #ffffff;
+}
+.walker-says.is-low::after {
+  bottom: auto;
+  top: 8px;
+}
+.walker.is-right .walker-says::after {
+  left: -8.5px;
+  border-width: 0 0 3px 3px;
+  rotate: 45deg;
+}
+.walker.is-left .walker-says::after {
+  right: -8.5px;
+  border-width: 3px 3px 0 0;
+  rotate: 45deg;
+}
+
+/* ---------- Phones ---------- */
+
+.land.is-narrow > header {
+  top: 13px;
+  left: 14px;
+  max-width: calc(100% - 150px);
+}
+.land.is-narrow .land-era {
+  padding: 1px 8px;
+  font-size: 11.5px;
+}
+.land.is-narrow h3 {
+  margin-top: 5px;
+  font-size: 26px;
+}
+.land.is-narrow > header p {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.land.is-narrow .stop {
+  gap: 11px;
+}
+.land.is-narrow .stop-badge {
+  top: 4px;
+}
+.land.is-narrow .stop.is-right {
+  padding-left: 13px;
+}
+.land.is-narrow .stop.is-left {
+  padding-right: 13px;
+}
+.land.is-narrow .stop-text {
+  flex: 1;
+  align-self: flex-start;
+  margin: 24px 0 0;
+}
+.land.is-narrow .stop.is-now .stop-text {
+  margin-top: 14px;
+}
+.land.is-narrow .stop.is-now {
+  gap: 16px;
+}
+/* The stone stands beside these words */
+.land.is-narrow .stop-saying {
+  max-width: calc(100% - 75px);
+}
+.land.is-narrow .stop.is-right .stop-saying {
+  margin-left: auto;
+}
+.land.is-narrow .stop h4 {
+  font-size: 23px;
+}
+.land.is-narrow .stop h4 b {
+  font-size: 15px;
+}
+.land.is-narrow .stop-here {
+  gap: 6px;
+  margin: 3px 0 1px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+.land.is-narrow .stop-about {
+  margin-top: 2px;
+  font-size: 13px;
+}
+.land.is-narrow .stop-saying {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+.land.is-narrow .stop-star {
+  display: block;
+  margin: 1px 0 0;
+  font-size: 12px;
+}
+.land.is-narrow .stone {
+  position: absolute;
+  bottom: 4px;
+  min-width: 62px;
+  border-width: 2px;
+  border-radius: 31px 31px 4px 4px;
+}
+.land.is-narrow .stop.is-right .stone {
+  left: 12px;
+}
+.land.is-narrow .stop.is-left .stone {
+  right: 12px;
+}
+.land.is-narrow .stone b {
+  padding: 8px 7px 2px;
+  border-width: 2px;
+  font-size: 14px;
+}
+.land.is-narrow .stone small {
+  min-height: 20px;
+  padding: 1px 4px 2px;
+  font-size: 10.5px;
+  gap: 3px;
+}
+.land.is-narrow .walker-says {
+  padding: 4px 9px;
+  border-width: 2px;
+  font-size: 12px;
+}
+.land.is-narrow .walker-says b {
+  font-size: 13.5px;
+}
+.land.is-narrow .walker-says::after {
+  width: 9px;
+  height: 9px;
+}
+.land.is-narrow .walker.is-right .walker-says::after {
+  left: -6px;
+  border-width: 0 0 2px 2px;
+}
+.land.is-narrow .walker.is-left .walker-says::after {
+  right: -6px;
+  border-width: 2px 2px 0 0;
+}
+
+/* ---------- The smallest phones ---------- */
+
+.land.is-tiny > header {
+  max-width: calc(100% - 132px);
+}
+.land.is-tiny h3 {
+  font-size: 20px;
+}
+.land.is-tiny > header p {
+  font-size: 11.5px;
+}
+.land.is-tiny .stop h4 {
+  font-size: 21px;
+}
+.land.is-tiny .stop h4 b {
+  font-size: 14px;
+}

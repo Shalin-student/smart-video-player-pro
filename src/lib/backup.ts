@@ -35,6 +35,8 @@ import {
   DEFAULT_VIDEO_FILTERS,
   sanitizeAppState,
 } from './storage';
+import { readGame, readHonestDay, readSeen } from '../game/read';
+import type { GameState } from '../game/types';
 import { generateId } from '../utils/format';
 
 export const BACKUP_FORMAT = 'smart-video-player-pro.backup' as const;
@@ -76,6 +78,15 @@ export const BACKUP_ERROR_MESSAGES: Record<BackupErrorCode, string> = {
 type FieldPolicy = 'include' | 'exclude' | 'transform';
 
 // Compiler-enforced allow-list policies: adding any field to types/player.ts fails type-check until classified.
+const isYouTubeListId = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{10,80}$/.test(value);
+
+/** What the playlist remembers of the universe: only a star that it has. */
+function lastLookOf(raw: { lastSeenStarId?: unknown; lastSeenDone?: unknown }, videos: readonly { id: string }[]) {
+  const { lastSeenStarId, lastSeenDone } = raw;
+  if (!videos.some((video) => video.id === lastSeenStarId) || !Number.isInteger(lastSeenDone) || Number(lastSeenDone) < 0) return {};
+  return { lastSeenStarId: lastSeenStarId as string, lastSeenDone: lastSeenDone as number };
+}
+
 export const PLAYLIST_FIELD_POLICY = {
   id: 'include',
   name: 'include',
@@ -86,9 +97,12 @@ export const PLAYLIST_FIELD_POLICY = {
   createdAt: 'include',
   lastWatchedAt: 'include',
   lastVideoId: 'include',
+  lastSeenStarId: 'include',
+  lastSeenDone: 'include',
   hasPersistentFolder: 'exclude',
   skipIntroSeconds: 'transform',
   skipOutroSeconds: 'transform',
+  youtubeList: 'include',
 } as const satisfies Record<keyof Playlist, FieldPolicy>;
 
 export const VIDEO_FIELD_POLICY = {
@@ -110,6 +124,8 @@ export const VIDEO_FIELD_POLICY = {
   notesMarkdown: 'include',
   notebookSnapshots: 'transform',
   whiteboardPages: 'transform',
+  seen: 'transform',
+  earned: 'include',
   addedAt: 'transform',
   fileSize: 'transform',
   isEphemeral: 'exclude',
@@ -179,6 +195,7 @@ export const DAILY_STATS_FIELD_POLICY = {
   speedSum: 'transform',
   speedSamples: 'transform',
   byPlaylist: 'transform',
+  honest: 'transform',
 } as const satisfies Record<keyof DailyWatchStats, FieldPolicy>;
 
 export const SETTINGS_FIELD_POLICY = {
@@ -190,6 +207,7 @@ export const SETTINGS_FIELD_POLICY = {
   autoCompleteThreshold: 'transform',
   ambientGlow: 'transform',
   showThumbPreview: 'transform',
+  youTubeSavesData: 'transform',
   subtitleStyle: 'transform',
   filters: 'transform',
   audioEq: 'transform',
@@ -232,6 +250,8 @@ export interface BackupData {
   dailyStats: Record<string, DailyWatchStats>;
   studyPlan: StudyPlanItem[];
   settings: BackupSettings;
+  /** Missing in backups from older versions. */
+  game?: GameState;
 }
 
 export interface BackupSummary {
@@ -572,6 +592,7 @@ function sanitizeExportSettings(raw: Partial<PlayerSettings> | undefined): Backu
     ambientGlow: typeof s.ambientGlow === 'boolean' ? s.ambientGlow : DEFAULT_SETTINGS.ambientGlow,
     showThumbPreview:
       typeof s.showThumbPreview === 'boolean' ? s.showThumbPreview : DEFAULT_SETTINGS.showThumbPreview,
+    ...(s.youTubeSavesData === true ? { youTubeSavesData: true } : {}),
     subtitleStyle,
     filters,
     audioEq,
@@ -623,6 +644,9 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
       if (Array.isArray(v.heatmapBuckets)) {
         outVideo.heatmapBuckets = v.heatmapBuckets.map((n) => safeNonNegNumber(n, 0));
       }
+      const seen = readSeen(v.seen);
+      if (seen) outVideo.seen = seen;
+      if (v.earned === true) outVideo.earned = true;
       if (typeof v.notesMarkdown === 'string') {
         outVideo.notesMarkdown = v.notesMarkdown;
       }
@@ -654,7 +678,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
               pg.paperStyle === 'lined' || pg.paperStyle === 'grid' || pg.paperStyle === 'plain'
                 ? pg.paperStyle
                 : 'plain',
-            actions: pg.actions.slice(0, 800),
+            actions: pg.actions,
             ...(typeof pg.docText === 'string' && pg.docText.length > 0 ? { docText: pg.docText.slice(0, 20000) } : {}),
             updatedAt: typeof pg.updatedAt === 'string' ? pg.updatedAt : new Date().toISOString(),
           }));
@@ -687,12 +711,14 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
     if (typeof pl.lastVideoId === 'string' && pl.lastVideoId.length > 0) {
       outPl.lastVideoId = pl.lastVideoId;
     }
+    Object.assign(outPl, lastLookOf(pl, pl.videos));
     if (typeof pl.skipIntroSeconds === 'number' && Number.isFinite(pl.skipIntroSeconds) && pl.skipIntroSeconds >= 0) {
       outPl.skipIntroSeconds = pl.skipIntroSeconds;
     }
     if (typeof pl.skipOutroSeconds === 'number' && Number.isFinite(pl.skipOutroSeconds) && pl.skipOutroSeconds >= 0) {
       outPl.skipOutroSeconds = pl.skipOutroSeconds;
     }
+    if (isYouTubeListId(pl.youtubeList)) outPl.youtubeList = pl.youtubeList;
 
     playlists.push(outPl);
   }
@@ -794,6 +820,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
               sessions: sess,
               speedSum: spSum,
               speedSamples: spSamples,
+              ...(typeof plStat.focus === 'number' ? { focus: safeNonNegNumber(plStat.focus, 0) } : {}),
             };
           }
         }
@@ -807,6 +834,7 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
         speedSum: safeNonNegNumber(val.speedSum, 0),
         speedSamples: safeNonNegNumber(val.speedSamples, 0),
         ...(cleanByPlaylist ? { byPlaylist: cleanByPlaylist } : {}),
+        ...withHonest(val.honest),
       };
     }
   }
@@ -840,7 +868,17 @@ export function toBackupData(state: Partial<PlayerAppState>): BackupData {
     dailyStats,
     studyPlan,
     settings: sanitizeExportSettings(state.settings),
+    ...withGame(state.game),
   };
+}
+
+function withHonest(raw: unknown): Pick<DailyWatchStats, 'honest'> {
+  const honest = readHonestDay(raw);
+  return honest ? { honest } : {};
+}
+function withGame(raw: unknown): Pick<BackupData, 'game'> {
+  const game = readGame(raw);
+  return game ? { game } : {};
 }
 
 export function summarizeBackup(data: Pick<BackupData, 'playlists' | 'bookmarks' | 'pdfQueue' | 'flashcards' | 'dailyStats' | 'studyPlan'>): BackupSummary {
@@ -1186,6 +1224,7 @@ function validateAndRepairSettings(raw: Record<string, unknown>, repairs: Repair
     autoCompleteThreshold,
     ambientGlow,
     showThumbPreview,
+    ...(raw.youTubeSavesData === true ? { youTubeSavesData: true } : {}),
     subtitleStyle,
     filters,
     audioEq,
@@ -1390,6 +1429,9 @@ function validateAndRepairData(
       if (Array.isArray(vObj.heatmapBuckets)) {
         outVideo.heatmapBuckets = vObj.heatmapBuckets.map((n) => safeNonNegNumber(n, 0));
       }
+      const seen = readSeen(vObj.seen);
+      if (seen) outVideo.seen = seen;
+      if (vObj.earned === true) outVideo.earned = true;
       if (typeof vObj.notesMarkdown === 'string') {
         outVideo.notesMarkdown = vObj.notesMarkdown;
       }
@@ -1474,12 +1516,14 @@ function validateAndRepairData(
       outPl.lastWatchedAt = plObj.lastWatchedAt;
     }
     if (lastVideoId) outPl.lastVideoId = lastVideoId;
+    Object.assign(outPl, lastLookOf(plObj, videos));
     if (typeof plObj.skipIntroSeconds === 'number' && Number.isFinite(plObj.skipIntroSeconds) && plObj.skipIntroSeconds >= 0) {
       outPl.skipIntroSeconds = plObj.skipIntroSeconds;
     }
     if (typeof plObj.skipOutroSeconds === 'number' && Number.isFinite(plObj.skipOutroSeconds) && plObj.skipOutroSeconds >= 0) {
       outPl.skipOutroSeconds = plObj.skipOutroSeconds;
     }
+    if (isYouTubeListId(plObj.youtubeList)) outPl.youtubeList = plObj.youtubeList;
 
     playlists.push(outPl);
   }
@@ -1725,6 +1769,7 @@ function validateAndRepairData(
           sessions: rawPlVal.sessions as number,
           speedSum: rawPlVal.speedSum as number,
           speedSamples: rawPlVal.speedSamples as number,
+          ...(typeof rawPlVal.focus === 'number' ? { focus: safeNonNegNumber(rawPlVal.focus, 0) } : {}),
         };
       }
       if (Object.keys(mapped).length > 0) cleanByPlaylist = mapped;
@@ -1737,6 +1782,7 @@ function validateAndRepairData(
       speedSum: val.speedSum as number,
       speedSamples: val.speedSamples as number,
       ...(cleanByPlaylist ? { byPlaylist: cleanByPlaylist } : {}),
+      ...withHonest(val.honest),
     };
   }
 
@@ -1754,6 +1800,7 @@ function validateAndRepairData(
       dailyStats,
       studyPlan,
       settings,
+      ...withGame(rawData.game),
     },
     repairs,
   };
@@ -2018,6 +2065,7 @@ export function buildCandidateState(
       ...data.settings,
       profile: mergedProfile,
     },
+    ...(data.game ? { game: data.game } : {}),
   };
 
   const expectedPlaylistCount = candidate.playlists.length;

@@ -3,6 +3,7 @@ import {
   formatDurationHuman,
   formatTime,
   getVideoDisplayMeta,
+  comparePaths,
   naturalCompare,
   parseYouTubeUrl,
   sortLocalFilesSmart,
@@ -23,6 +24,27 @@ describe('Format & URL Utilities', () => {
   it('sorts lesson names naturally with numeric awareness', () => {
     const list = ['Lesson 10', 'Lesson 2', 'Lesson 1'];
     expect(list.sort(naturalCompare)).toEqual(['Lesson 1', 'Lesson 2', 'Lesson 10']);
+  });
+
+  it('keeps the chapters of a course together', () => {
+    const files = [
+      'Course/Ch 10/01 Last.mp4',
+      'Course/Ch 2/02 Two.mp4',
+      'Course/Ch 2/01 One.mp4',
+      'Course/Ch 1/10 Ten.mp4',
+      'Course/Ch 1/9 Nine.mp4',
+      'Course/00 Welcome.mp4',
+      'Course/Ch 2/01 One/extra.mp4',
+    ];
+    expect(files.sort(comparePaths)).toEqual([
+      'Course/00 Welcome.mp4',
+      'Course/Ch 1/9 Nine.mp4',
+      'Course/Ch 1/10 Ten.mp4',
+      'Course/Ch 2/01 One/extra.mp4',
+      'Course/Ch 2/01 One.mp4',
+      'Course/Ch 2/02 Two.mp4',
+      'Course/Ch 10/01 Last.mp4',
+    ]);
   });
 
   it('extracts YouTube video and playlist IDs across URL formats', () => {

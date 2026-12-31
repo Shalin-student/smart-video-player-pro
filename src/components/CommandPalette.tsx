@@ -1,248 +1,136 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Bookmark as BookmarkIcon, Play, Search, Sparkles, X } from 'lucide-react';
+import '../styles/windows.css';
 import { AppView, Bookmark, Playlist, ThemeMode } from '../types/player';
 import { formatTime } from '../utils/format';
 
 interface CommandPaletteProps {
   playlists: Playlist[];
   bookmarks: Bookmark[];
+  canInstall: boolean;
   onClose: () => void;
   onJumpToVideo: (playlistId: string, videoId: string, timestamp?: number) => void;
   onNavigate: (view: AppView) => void;
   onOpenImport: () => void;
-  canInstallPwa?: boolean;
-  onInstallPwa?: () => void;
+  onOpenCards: () => void;
+  onTogether: () => void;
+  onInstall: () => void;
   onSelectTheme: (theme: ThemeMode) => void;
   onSetSpeed: (rate: number) => void;
 }
 
-interface PaletteEntry {
+interface Entry {
   id: string;
-  group: 'Quick Commands' | 'Lessons' | 'Visual Bookmarks';
+  group: 'Commands' | 'Lectures' | 'Notes';
   title: string;
-  subtitle?: string;
+  note?: string;
   icon: React.ReactNode;
   run: () => void;
 }
 
-export const CommandPalette: React.FC<CommandPaletteProps> = ({
-  playlists,
-  bookmarks,
-  onClose,
-  onJumpToVideo,
-  onNavigate,
-  onOpenImport,
-  canInstallPwa,
-  onInstallPwa,
-  onSelectTheme,
-  onSetSpeed,
-}) => {
+const MAX_LECTURES = 30;
+
+/** Search in everything (Ctrl+K): lectures, notes and commands. */
+export const CommandPalette: React.FC<CommandPaletteProps> = (p) => {
   const [query, setQuery] = useState('');
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const [at, setAt] = useState(0);
+  const list = useRef<HTMLDivElement | null>(null);
+  const { playlists, bookmarks } = p;
 
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
-
-  const entries = useMemo<PaletteEntry[]>(() => {
-    const raw = query.trim();
-    const isCommandOnly = raw.startsWith('>');
-    const q = raw.replace(/^>\s*/, '').toLowerCase();
-    const list: PaletteEntry[] = [];
-
-    const allActions = [
-      { label: 'Theme: Studio Obsidian', kw: 'theme dark obsidian', run: () => { onSelectTheme('obsidian'); onClose(); } },
-      { label: 'Theme: Swiss Alabaster (Light)', kw: 'theme light alabaster white', run: () => { onSelectTheme('alabaster'); onClose(); } },
-      { label: 'Theme: Neobrutalism', kw: 'theme neo brutalism yellow', run: () => { onSelectTheme('neobrutalism'); onClose(); } },
-      { label: 'Theme: Midnight OLED', kw: 'theme oled black', run: () => { onSelectTheme('oled'); onClose(); } },
-      { label: 'Set Playback Speed 1.5×', kw: 'speed 1.5 fast', run: () => { onSetSpeed(1.5); onClose(); } },
-      { label: 'Set Playback Speed 2.0×', kw: 'speed 2 2x fast', run: () => { onSetSpeed(2.0); onClose(); } },
-      { label: 'Reset Playback Speed 1.0×', kw: 'speed 1 normal reset', run: () => { onSetSpeed(1.0); onClose(); } },
-      { label: 'Import Local Folder / YouTube', kw: 'import upload folder youtube', run: () => { onClose(); onOpenImport(); } },
-      ...(canInstallPwa && onInstallPwa
-        ? [{ label: 'Install Desktop App (PWA)', kw: 'install pwa download desktop app offline', run: () => { onClose(); onInstallPwa(); } }]
-        : []),
-      { label: 'Go to My Playlists Hub', kw: 'home library playlists', run: () => { onNavigate('home'); onClose(); } },
-      { label: 'See My Progress (Dashboard & Storage)', kw: 'analytics dashboard progress heatmap storage', run: () => { onNavigate('analytics'); onClose(); } },
-      { label: 'Go to Video Planning Calendar', kw: 'planner planning schedule calendar', run: () => { onNavigate('planning'); onClose(); } },
-      { label: 'Open Shortcuts & Guide', kw: 'docs guide help shortcuts', run: () => { onNavigate('docs'); onClose(); } },
+  const words = query.replace(/^>\s*/, '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const entries = useMemo<Entry[]>(() => {
+    const fits = (text: string) => words.every((word) => text.toLowerCase().includes(word));
+    const commands: [string, string, () => void][] = [
+      ['Add lectures', 'import upload folder youtube', p.onOpenImport],
+      ['Repeat flashcards', 'cards review', p.onOpenCards],
+      ['Watch together', 'friends room code party chat sync draw', p.onTogether],
+      ['My playlists', 'home library', () => p.onNavigate('home')],
+      ['Knowledge Universe', 'star map sky constellation library stars', () => p.onNavigate('universe')],
+      ['My progress', 'analytics dashboard heatmap storage backup', () => p.onNavigate('analytics')],
+      ['Rank and quests', 'rating elo level badges milestones boss medals store friends share card monk', () => p.onNavigate('rank')],
+      ['Study plan', 'planner schedule calendar', () => p.onNavigate('planning')],
+      ['Guide and shortcuts', 'help docs keys', () => p.onNavigate('docs')],
+      ...[1, 1.25, 1.5, 1.75, 2].map((rate): [string, string, () => void] => [`Speed ${rate}×`, 'playback fast slow', () => p.onSetSpeed(rate)]),
+      ['Theme: Neobrutalism', 'neo yellow', () => p.onSelectTheme('neobrutalism')],
+      ['Theme: Obsidian', 'dark', () => p.onSelectTheme('obsidian')],
+      ['Theme: Alabaster', 'light white', () => p.onSelectTheme('alabaster')],
+      ['Theme: OLED', 'black dark', () => p.onSelectTheme('oled')],
+      ...(p.canInstall ? ([['Install the app', 'pwa download desktop phone', p.onInstall]] as [string, string, () => void][]) : []),
     ];
-
-    const matchedActions = q
-      ? allActions.filter((a) => a.label.toLowerCase().includes(q) || a.kw.includes(q))
-      : allActions.slice(0, 5);
-
-    matchedActions.forEach((a, i) => {
-      list.push({
-        id: `act-${i}`,
-        group: 'Quick Commands',
-        title: a.label,
-        icon: <Sparkles size={13} color="var(--accent)" />,
-        run: a.run,
-      });
-    });
-
-    if (!isCommandOnly) {
-      let vidCount = 0;
-      playlists.forEach((pl) => {
-        pl.videos.forEach((v) => {
-          if (vidCount < 6 && (!q || v.title.toLowerCase().includes(q) || (v.folder ?? '').toLowerCase().includes(q))) {
-            vidCount++;
-            list.push({
-              id: `vid-${v.id}`,
-              group: 'Lessons',
-              title: v.title,
-              subtitle: `${pl.name}`,
-              icon: <Play size={13} color="var(--accent)" />,
-              run: () => {
-                onJumpToVideo(pl.id, v.id);
-                onClose();
-              },
-            });
-          }
-        });
-      });
-
-      bookmarks
-        .filter((b) => !q || b.title.toLowerCase().includes(q) || b.note.toLowerCase().includes(q))
-        .slice(0, 5)
-        .forEach((bm) => {
-          list.push({
-            id: `bm-${bm.id}`,
-            group: 'Visual Bookmarks',
-            title: `${bm.title} @ ${formatTime(bm.timestamp)}`,
-            subtitle: bm.note || undefined,
-            icon: <BookmarkIcon size={13} color="var(--warning)" />,
-            run: () => {
-              onJumpToVideo(bm.playlistId, bm.videoId, bm.timestamp);
-              onClose();
-            },
-          });
+    const found: Entry[] = [];
+    if (!query.startsWith('>') && words.length > 0) {
+      const all = playlists.flatMap((pl) => pl.videos.map((v) => ({ pl, v })));
+      for (const { pl, v } of all.filter(({ pl, v }) => fits(`${v.title} ${pl.name} ${v.folder}`)).slice(0, MAX_LECTURES))
+        found.push({ id: v.id, group: 'Lectures', title: v.title, note: pl.name, icon: <Play size={15} />, run: () => p.onJumpToVideo(pl.id, v.id) });
+      for (const b of bookmarks.filter((b) => fits(`${b.title} ${b.note}`)).slice(0, 12))
+        found.push({
+          id: b.id,
+          group: 'Notes',
+          title: b.note || b.title,
+          note: formatTime(b.timestamp),
+          icon: <BookmarkIcon size={15} />,
+          run: () => p.onJumpToVideo(b.playlistId, b.videoId, b.timestamp),
         });
     }
+    for (const [title, more, run] of commands)
+      if (fits(`${title} ${more}`)) found.push({ id: title, group: 'Commands', title, icon: <Sparkles size={15} />, run });
+    return found;
+    // `words` is made from `query`, and the functions of `p` do the same in every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, playlists, bookmarks]);
 
-    return list;
-  }, [
-    query,
-    playlists,
-    bookmarks,
-    onClose,
-    onJumpToVideo,
-    onNavigate,
-    onOpenImport,
-    canInstallPwa,
-    onInstallPwa,
-    onSelectTheme,
-    onSetSpeed,
-  ]);
-
+  useEffect(() => setAt(0), [query]);
   useEffect(() => {
-    setSelectedIdx(0);
-  }, [query]);
+    // with braces: new browsers return a promise here, and React would take it for the clean-up function
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [at]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setSelectedIdx((i) => (entries.length > 0 ? (i + 1) % entries.length : 0));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setSelectedIdx((i) => (entries.length > 0 ? (i - 1 + entries.length) % entries.length : 0));
-      } else if (e.key === 'Enter' && entries[selectedIdx]) {
-        e.preventDefault();
-        entries[selectedIdx].run();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [entries, selectedIdx, onClose]);
+  const choose = (entry: Entry | undefined) => {
+    if (!entry) return;
+    p.onClose();
+    entry.run();
+  };
 
-  const grouped = useMemo(() => {
-    const map = new Map<string, { entry: PaletteEntry; flatIdx: number }[]>();
-    entries.forEach((entry, flatIdx) => {
-      const arr = map.get(entry.group) ?? [];
-      arr.push({ entry, flatIdx });
-      map.set(entry.group, arr);
-    });
-    return Array.from(map.entries());
-  }, [entries]);
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="modal-card"
-        style={{ maxWidth: 620, padding: 0, overflow: 'hidden' }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Global Command Palette"
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', borderBottom: '1px solid var(--border-subtle)' }}>
-          <Search size={17} color="var(--accent)" />
+  return createPortal(
+    <div className="window-back is-top" onPointerDown={(event) => event.target === event.currentTarget && p.onClose()}>
+      <div className="window finder" role="dialog" aria-modal="true" aria-label="Search">
+        <div className="finder-field">
+          <Search size={20} />
           <input
-            ref={inputRef}
+            autoFocus
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search videos, bookmarks — or type '> theme', '> speed', '> progress'..."
-            style={{ flex: 1, border: 'none', background: 'transparent', fontSize: 14.5, outline: 'none', color: 'var(--text-bright)' }}
+            placeholder="Search lectures, notes and commands"
+            aria-label="Search"
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') p.onClose();
+              else if (event.key === 'Enter') choose(entries[at]);
+              else if (event.key === 'ArrowDown') setAt((i) => (i + 1) % Math.max(1, entries.length));
+              else if (event.key === 'ArrowUp') setAt((i) => (i - 1 + entries.length) % Math.max(1, entries.length));
+              else return;
+              event.preventDefault();
+            }}
           />
-          <button className="icon-btn" style={{ height: 28, minWidth: 28 }} onClick={onClose}>
-            <X size={14} />
+          <button type="button" className="btn is-icon is-small" onClick={p.onClose} aria-label="Close">
+            <X size={18} />
           </button>
         </div>
-
-        <div style={{ maxHeight: 440, overflowY: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {grouped.length === 0 ? (
-            <div style={{ textAlign: 'center', padding: 26, color: 'var(--text-muted)', fontSize: 13 }}>
-              No matching commands, lessons, bookmarks, or transcript cues.
-            </div>
-          ) : (
-            grouped.map(([groupName, rows]) => (
-              <div key={groupName}>
-                <div style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: 6 }}>
-                  {groupName} ({rows.length})
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                  {rows.map(({ entry, flatIdx }) => {
-                    const isSelected = flatIdx === selectedIdx;
-                    return (
-                      <button
-                        key={entry.id}
-                        onMouseEnter={() => setSelectedIdx(flatIdx)}
-                        onClick={entry.run}
-                        className={`video-list-item ${isSelected ? 'active' : ''}`}
-                        style={{ width: '100%', alignItems: 'center', padding: '8px 10px' }}
-                      >
-                        {entry.icon}
-                        <div style={{ flex: 1, minWidth: 0 }}>
-                          <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-bright)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {entry.title}
-                          </div>
-                          {entry.subtitle && (
-                            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {entry.subtitle}
-                            </div>
-                          )}
-                        </div>
-                        {isSelected && <span className="kbd">↵</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 14px', borderTop: '1px solid var(--border-subtle)', fontSize: 11, color: 'var(--text-muted)' }}>
-          <span>↑ ↓ navigate · ↵ select · Esc close</span>
-          <span>Tip: prefix with &gt; for commands only</span>
+        <div ref={list} className="finder-list" role="listbox" aria-label="Results">
+          {entries.map((entry, i) => (
+            <React.Fragment key={entry.id}>
+              {entry.group !== entries[i - 1]?.group && <h3 aria-hidden="true">{entry.group}</h3>}
+              <button type="button" role="option" aria-selected={i === at} onPointerMove={() => setAt(i)} onClick={() => choose(entry)}>
+                {entry.icon}
+                <span className="is-cut">{entry.title}</span>
+                {entry.note && <small className="is-cut">{entry.note}</small>}
+              </button>
+            </React.Fragment>
+          ))}
+          {entries.length === 0 && <p className="empty">Nothing found.</p>}
         </div>
       </div>
-    </div>
+    </div>,
+    document.fullscreenElement ?? document.body
   );
 };

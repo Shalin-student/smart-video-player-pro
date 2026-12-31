@@ -1,0 +1,235 @@
+/* Cutting a part out of the video for the notebook */
+
+.cut {
+  position: absolute;
+  z-index: 62;
+  inset: 0;
+  overflow: hidden;
+  border-radius: calc(var(--radius) - 1px);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.is-full .cut {
+  border-radius: 0;
+}
+/* In the notebook, the picture lies over the pages */
+.cut.is-large {
+  background: rgba(0, 0, 0, 0.86);
+}
+.cut-frame {
+  position: absolute;
+}
+/* Before the first pull, everything is a little darker */
+.cut-picture {
+  position: absolute;
+  overflow: hidden;
+}
+.cut.is-empty .cut-picture {
+  background: rgba(0, 0, 0, 0.36);
+}
+
+/* White and black, so that it can be seen on every board */
+.cut-box {
+  container: cut-box / size;
+  --grip: 26px;
+  position: absolute;
+  border: 2px dashed #ffffff;
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.6);
+  cursor: move;
+}
+.cut-box::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border: 1px solid rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+.cut-grip {
+  position: absolute;
+  width: var(--grip);
+  height: var(--grip);
+}
+/* What a finger can hit is larger than what is drawn */
+.cut-grip::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.cut-grip::after {
+  content: '';
+  position: absolute;
+  background: #ffffff;
+  box-shadow: 0 0 0 2px #0a0a0a;
+}
+.cut-grip[data-grip^='n'] {
+  top: calc(var(--grip) / -2);
+}
+.cut-grip[data-grip^='s'] {
+  bottom: calc(var(--grip) / -2);
+}
+.cut-grip[data-grip$='w'] {
+  left: calc(var(--grip) / -2);
+}
+.cut-grip[data-grip$='e'] {
+  right: calc(var(--grip) / -2);
+}
+.cut-grip[data-grip='n'],
+.cut-grip[data-grip='s'] {
+  left: calc(50% - var(--grip) / 2);
+  cursor: ns-resize;
+}
+.cut-grip[data-grip='n']::after,
+.cut-grip[data-grip='s']::after {
+  inset: calc(50% - 3px) 0;
+}
+.cut-grip[data-grip='e'],
+.cut-grip[data-grip='w'] {
+  top: calc(50% - var(--grip) / 2);
+  cursor: ew-resize;
+}
+.cut-grip[data-grip='e']::after,
+.cut-grip[data-grip='w']::after {
+  inset: 0 calc(50% - 3px);
+}
+/* The corners are angles, all drawn like the first one and then turned */
+.cut-grip[data-grip='nw'],
+.cut-grip[data-grip='se'] {
+  cursor: nwse-resize;
+}
+.cut-grip[data-grip='ne'],
+.cut-grip[data-grip='sw'] {
+  cursor: nesw-resize;
+}
+.cut-grip[data-grip='ne'] {
+  transform: scaleX(-1);
+}
+.cut-grip[data-grip='sw'] {
+  transform: scaleY(-1);
+}
+.cut-grip[data-grip='se'] {
+  transform: scale(-1);
+}
+.cut-grip[data-grip='nw']::after,
+.cut-grip[data-grip='ne']::after,
+.cut-grip[data-grip='sw']::after,
+.cut-grip[data-grip='se']::after {
+  inset: calc(50% - 5px) auto auto calc(50% - 5px);
+  width: 26px;
+  height: 26px;
+  border: 0 solid #ffffff;
+  border-width: 6px 0 0 6px;
+  background: none;
+  box-shadow: none;
+  filter: drop-shadow(0 0 1px #0a0a0a) drop-shadow(0 0 1px #0a0a0a);
+}
+@media (pointer: coarse) {
+  .cut-grip::before {
+    inset: -12px;
+  }
+}
+/* A small box has only room for its corners */
+@container cut-box (max-width: 110px) {
+  .cut-grip[data-grip='n'],
+  .cut-grip[data-grip='s'] {
+    display: none;
+  }
+}
+@container cut-box (max-height: 100px) {
+  .cut-grip[data-grip='e'],
+  .cut-grip[data-grip='w'] {
+    display: none;
+  }
+}
+/* A short flash like a camera, and it is in the notebook */
+.cut-box.is-captured {
+  animation: cut-flash 0.24s ease-out;
+}
+@keyframes cut-flash {
+  from {
+    background: rgba(255, 255, 255, 0.85);
+  }
+}
+
+.cut-bar {
+  position: absolute;
+  z-index: 1;
+  left: clamp(100px, var(--middle), calc(100% - 104px));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px;
+  border: 3px solid #0a0a0a;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 4px 4px 0 #0a0a0a;
+  translate: -50% 0;
+  cursor: default;
+}
+.cut-bar b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+[data-theme]:not([data-theme='neobrutalism']) .cut-bar {
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.cut.is-asking {
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  background: rgba(0, 0, 0, 0.72);
+  cursor: default;
+}
+.cut-ask {
+  display: grid;
+  gap: 12px;
+  max-width: 470px;
+  max-height: 100%;
+  overflow: auto;
+  padding: 18px;
+  border: 3px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 6px 6px 0 #000;
+}
+.cut-ask h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 19px;
+}
+.cut-ask p {
+  font-weight: 600;
+  line-height: 1.45;
+}
+.cut-ask > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+[data-theme]:not([data-theme='neobrutalism']) .cut-ask {
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+/* For the blink of an eye only the video itself is on the screen, to take its picture from there */
+[data-photographed] .stage > :not(.picture),
+[data-photographed] .pip,
+[data-photographed] .toast-stack {
+  visibility: hidden !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cut-box.is-captured {
+    animation-duration: 0.01s;
+  }
+}

@@ -1,3 +1,4 @@
+import type { GameState, HonestDay } from '../game/types';
 import type { PaintAction } from '../lib/pauseCanvas';
 
 export type ThemeMode = 'obsidian' | 'alabaster' | 'neobrutalism' | 'oled';
@@ -14,7 +15,7 @@ export interface WhiteboardPage {
   updatedAt: string;
 }
 
-export type AppView = 'home' | 'player' | 'analytics' | 'planning' | 'docs';
+export type AppView = 'home' | 'universe' | 'player' | 'analytics' | 'planning' | 'rank' | 'docs' | 'story';
 
 export type VideoSourceType = 'demo' | 'local' | 'url' | 'youtube';
 
@@ -96,6 +97,10 @@ export interface VideoItem {
   notesMarkdown?: string; // Per-lesson rich Markdown notebook content
   notebookSnapshots?: { id: string; time: number; url: string }[]; // Persisted per-lesson notebook snapshots
   whiteboardPages?: WhiteboardPage[]; // Multi-page Fullscreen Whiteboard Notebook (persisted to IndexedDB on Export PDF)
+  /** The parts that were really watched, in seconds: [from, to]. */
+  seen?: [number, number][];
+  /** It was really watched to its end and has given its rating. That happens only once. */
+  earned?: boolean;
   addedAt: string;
   fileSize?: number;
   isEphemeral?: boolean;
@@ -113,9 +118,14 @@ export interface Playlist {
   createdAt: string;
   lastWatchedAt?: string;
   lastVideoId?: string;
+  /** Where Taara sat in the universe at the last look, and how many lectures were finished then. */
+  lastSeenStarId?: string;
+  lastSeenDone?: number;
   hasPersistentFolder?: boolean;
   skipIntroSeconds?: number;
   skipOutroSeconds?: number;
+  /** The YouTube playlist that these videos come from, to look for new ones later. */
+  youtubeList?: string;
 }
 
 export interface PlaylistDayStats {
@@ -124,6 +134,8 @@ export interface PlaylistDayStats {
   sessions: number;
   speedSum: number;
   speedSamples: number;
+  /** Seconds of honest study in this playlist. */
+  focus?: number;
 }
 
 export interface DailyWatchStats {
@@ -135,6 +147,8 @@ export interface DailyWatchStats {
   speedSamples: number;
   /** Per-playlist daily breakdown — tracked automatically for every playlist from its start date */
   byPlaylist?: Record<string, PlaylistDayStats>;
+  /** What this day was worth for the rating. */
+  honest?: HonestDay;
 }
 
 export type PlanStatus = 'scheduled' | 'in_progress' | 'completed' | 'missed';
@@ -198,6 +212,8 @@ export interface PlayerSettings {
   autoCompleteThreshold: number; // 0.85 - 0.99 (default 0.95)
   ambientGlow: boolean;
   showThumbPreview: boolean;
+  /** YouTube in the quality that fits the size on the page. Missing or false: always the best one. */
+  youTubeSavesData?: boolean;
   subtitleStyle: SubtitleStyle;
   filters: VideoFilters;
   audioEq: AudioEqSettings;
@@ -235,4 +251,6 @@ export interface PlayerAppState {
   dailyStats: Record<string, DailyWatchStats>;
   studyPlan: StudyPlanItem[];
   settings: PlayerSettings;
+  /** Rating, quests and rewards. Missing in libraries from older versions, then it is made from their history. */
+  game?: GameState;
 }

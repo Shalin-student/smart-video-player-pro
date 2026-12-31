@@ -1,0 +1,102 @@
+import { drawActionOnContext, PaintAction } from '../../lib/pauseCanvas';
+import { VideoFilters } from '../../types/player';
+import { drawVideo } from '../cut/frame';
+import { youTubePoster } from '../capture';
+
+/** Width of the drawing in its own units. The height follows the shape of the video. */
+export const FRAME_W = 1920;
+
+export interface Shot {
+  jpeg: string;
+  width: number;
+  height: number;
+}
+
+export interface Scene {
+  video: HTMLVideoElement | null;
+  /** YouTube: the picture cannot be read, so its poster is used. */
+  poster: HTMLImageElement | null;
+  filters: VideoFilters;
+  frameHeight: number;
+  time: string;
+}
+
+export function loadPoster(youtubeId: string): HTMLImageElement {
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+  image.src = youTubePoster(youtubeId);
+  return image;
+}
+
+const canUse = (poster: HTMLImageElement | null): poster is HTMLImageElement => Boolean(poster && poster.naturalWidth > 0);
+const canRead = (video: HTMLVideoElement | null): video is HTMLVideoElement => Boolean(video && video.videoWidth > 0);
+
+/** The picture as the student sees it: with brightness, colours, mirror, rotation and zoom. Returns false when it cannot be read. */
+function drawPicture(ctx: CanvasRenderingContext2D, scene: Scene, scale: number): boolean {
+  const { video, poster, filters: f, frameHeight } = scene;
+  const w = FRAME_W * scale;
+  const h = frameHeight * scale;
+  ctx.fillStyle = '#0a0b10';
+  ctx.fillRect(0, 0, w, h);
+  if (canRead(video)) {
+    drawVideo(ctx, video, f, w, h);
+    return true;
+  }
+  if (!canUse(poster)) return false;
+  const k = Math.min(w / poster.naturalWidth, h / poster.naturalHeight);
+  ctx.drawImage(poster, (w - poster.naturalWidth * k) / 2, (h - poster.naturalHeight * k) / 2, poster.naturalWidth * k, poster.naturalHeight * k);
+  return false;
+}
+
+/** The paused picture with everything that is drawn on it. Every friend who draws with the student has a layer of his own. */
+export function takeShot(scene: Scene, layers: readonly (readonly PaintAction[])[], scale: number): Shot | null {
+  const make = (withPicture: boolean): Shot => {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(FRAME_W * scale);
+    canvas.height = Math.max(1, Math.round(scene.frameHeight * scale));
+    const ctx = canvas.getContext('2d')!;
+    const real = drawPicture(ctx, withPicture ? scene : { ...scene, video: null, poster: null }, scale);
+    if (!real) {
+      ctx.fillStyle = '#ffe033';
+      ctx.font = `800 ${30 * scale}px sans-serif`;
+      ctx.fillText(`Lecture at ${scene.time}`, 32 * scale, 56 * scale);
+    }
+    // Drawings are not on the picture itself, so that the eraser never removes it
+    for (const actions of layers) {
+      const ink = document.createElement('canvas');
+      ink.width = canvas.width;
+      ink.height = canvas.height;
+      const inkCtx = ink.getContext('2d')!;
+      for (const action of actions) drawActionOnContext(inkCtx, action, scale, scale);
+      ctx.drawImage(ink, 0, 0);
+    }
+    return { jpeg: canvas.toDataURL('image/jpeg', 0.9), width: canvas.width, height: canvas.height };
+  };
+  try {
+    return make(true);
+  } catch {
+    // The video comes from another website, so its picture may not be copied
+    try {
+      return make(false);
+    } catch {
+      return null;
+    }
+  }
+}
+
+/** Colour of one point, or null when the picture cannot be read. */
+export function colorAt(scene: Scene, actions: readonly PaintAction[], x: number, y: number): string | null {
+  if (!canRead(scene.video)) return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d')!;
+    ctx.translate(-Math.floor(x), -Math.floor(y));
+    drawPicture(ctx, scene, 1);
+    for (const action of actions) if (action.kind !== 'eraser') drawActionOnContext(ctx, action, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `#${[r, g, b].map((n) => n.toString(16).padStart(2, '0')).join('')}`;
+  } catch {
+    return null;
+  }
+}

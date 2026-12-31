@@ -8,6 +8,7 @@ import {
   LIVE_MS,
   MAX_WAIT_MS,
   nextSave,
+  PLAYBACK_QUIET_MS,
   onlyPlaybackChanged,
   QUIET_MS,
 } from '../lib/liveProgress';
@@ -97,7 +98,7 @@ describe('when to save', () => {
       const r = nextSave(clock, 'playback', t);
       clock = r.clock;
       if (r.saveLive) notes += 1;
-      expect(r.clock.fullAt).toBe(t + QUIET_MS);
+      expect(r.clock.fullAt).toBe(t + PLAYBACK_QUIET_MS);
     }
     expect(notes).toBe(20_000 / LIVE_MS);
   });

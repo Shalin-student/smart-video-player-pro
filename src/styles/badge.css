@@ -1,0 +1,30 @@
+/* The badges of the ranks, and the small steps between two of them */
+
+.badge {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.badge.is-locked {
+  filter: grayscale(1) contrast(0.85) brightness(0.92);
+  opacity: 0.5;
+}
+
+.rank-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.rank-steps i {
+  width: 11px;
+  height: 11px;
+  border: 2px solid currentColor;
+  rotate: 45deg;
+}
+.rank-steps i.is-done {
+  background: currentColor;
+}

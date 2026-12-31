@@ -1,0 +1,196 @@
+/* What was won: one card, only while no lecture plays */
+
+.cheers {
+  position: fixed;
+  z-index: 2147481000;
+  left: 50%;
+  bottom: calc(26px + var(--safe-bottom));
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  width: min(440px, calc(100vw - 24px));
+  padding: 16px;
+  border: 4px solid #0a0a0a;
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 8px 8px 0 #0a0a0a;
+  translate: -50% 0;
+  animation: cheers-in 0.45s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+[data-theme]:not([data-theme='neobrutalism']) .cheers {
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+@keyframes cheers-in {
+  from {
+    opacity: 0;
+    transform: translateY(60px) scale(0.9);
+  }
+}
+.cheers .confetti-layer {
+  position: absolute;
+  top: 20%;
+}
+.cheers-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  width: 100%;
+}
+.cheers-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.cheers-head small {
+  font-weight: 800;
+  color: var(--muted);
+}
+.cheers-head strong {
+  display: block;
+  font: 800 21px/1.15 var(--font-head);
+}
+.cheers-head p {
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cheers-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 3px solid #0a0a0a;
+  border-radius: var(--radius-sm);
+  background: var(--mint);
+  color: #0a0a0a;
+  animation: cheers-icon 0.6s 0.2s cubic-bezier(0.3, 1.8, 0.5, 1) backwards;
+}
+@keyframes cheers-icon {
+  from {
+    transform: rotate(-40deg) scale(0.2);
+  }
+}
+.cheers-icon.is-step,
+.cheers-icon.is-welcome {
+  width: 66px;
+  height: 66px;
+  background: var(--rank);
+}
+.cheers-icon .badge {
+  width: 60px;
+}
+/* A new rank fills the whole card */
+.cheers-head.is-rank {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+}
+.cheers-head.is-rank strong {
+  font-size: 38px;
+  line-height: 1;
+}
+.cheers-head.is-rank > .btn {
+  position: absolute;
+  z-index: 1;
+  top: 12px;
+  right: 12px;
+}
+.cheers-badge {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(100% + 32px);
+  margin: -16px -16px 4px;
+  padding: 16px 0 12px;
+  border-bottom: 4px solid #0a0a0a;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--rank);
+  overflow: hidden;
+}
+[data-theme]:not([data-theme='neobrutalism']) .cheers-badge {
+  border-bottom: 1px solid var(--line);
+}
+/* Rays that turn slowly behind the badge */
+.cheers-badge::before {
+  content: '';
+  position: absolute;
+  width: 760px;
+  height: 760px;
+  background: repeating-conic-gradient(rgba(255, 255, 255, 0.5) 0 9deg, transparent 9deg 18deg);
+  animation: cheers-rays 34s linear infinite;
+}
+@keyframes cheers-rays {
+  to {
+    rotate: 1turn;
+  }
+}
+.cheers-badge .badge {
+  position: relative;
+  width: 190px;
+  filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.35));
+  animation: cheers-icon 0.8s 0.15s cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+}
+.cheers-hindi {
+  display: block;
+  margin-top: 2px;
+  font-size: 19px;
+}
+.cheers-era {
+  margin-top: 8px !important;
+  padding: 7px 12px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+}
+.cheers-icon.is-medal,
+.cheers-icon.is-record {
+  background: var(--yellow);
+}
+.cheers-icon.is-boss {
+  background: var(--pink);
+}
+.cheers-icon.is-loss {
+  background: var(--orange);
+}
+.cheers-sums {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cheers-sums > span {
+  padding: 5px 12px;
+  border: 3px solid #0a0a0a;
+  border-radius: var(--radius-sm);
+  color: #0a0a0a;
+  font-size: 13px;
+  font-weight: 700;
+}
+.cheers-sums b {
+  margin-right: 5px;
+  font-size: 20px;
+}
+.cheers-sums .is-rating {
+  background: var(--mint);
+}
+.cheers-sums .is-xp {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.cheers ul {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cheers li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}

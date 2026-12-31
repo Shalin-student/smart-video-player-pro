@@ -1,10 +1,11 @@
-import React, { useRef } from 'react';
-import { createPortal } from 'react-dom';
-import { FolderKey, FolderOpen, Plus, X } from 'lucide-react';
+import React from 'react';
+import { FolderKey, FolderOpen, Plus } from 'lucide-react';
 import { FolderRead } from '../lib/fsHandles';
 import { FoundFile } from '../lib/relink';
+import '../styles/windows.css';
 import { VideoItem } from '../types/player';
-import { useDialogAccessibility } from './BackupRestorePanel';
+import { count } from './dates';
+import { Window } from './Window';
 
 export interface ReconnectResult {
   playlistId: string;
@@ -31,12 +32,11 @@ interface ReconnectDialogProps {
 }
 
 const MAX_NAMES = 10;
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-const NameList: React.FC<{ names: string[] }> = ({ names }) => (
-  <ul className="s2-name-list">
-    {names.slice(0, MAX_NAMES).map((n, i) => (
-      <li key={`${i}-${n}`}>{n}</li>
+const Names: React.FC<{ names: string[] }> = ({ names }) => (
+  <ul>
+    {names.slice(0, MAX_NAMES).map((name, i) => (
+      <li key={i}>{name}</li>
     ))}
     {names.length > MAX_NAMES && <li>and {names.length - MAX_NAMES} more</li>}
   </ul>
@@ -52,114 +52,69 @@ export const ReconnectDialog: React.FC<ReconnectDialogProps> = ({
   onChooseFolder,
   onClose,
 }) => {
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const closeRef = useRef<HTMLButtonElement | null>(null);
-  const returnRef = useRef<HTMLElement | null>(null);
-  useDialogAccessibility(true, busy, onClose, cardRef, closeRef, returnRef);
-  const title = (id: string) => videos.find((v) => v.id === id)?.title ?? 'Lecture';
   const { connected, notFound, unclear, newFiles, locked, gone, noFolder } = result;
-
-  return createPortal(
-    <div className="modal-backdrop s1-modal-backdrop" onClick={() => !busy && onClose()}>
-      <div
-        ref={cardRef}
-        className="modal-card s1-modal-card"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="s2-title"
-        aria-describedby="s2-summary"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="s1-modal-header">
-          <h2 id="s2-title" className="s1-modal-title">
-            {connected > 0
-              ? `${count(connected, 'lecture', 'lectures')} reconnected`
-              : 'No lectures were reconnected'}
-          </h2>
-          <button
-            type="button"
-            className="sp-sidebar-icon-btn s1-focusable"
-            disabled={busy}
-            onClick={onClose}
-            aria-label="Close"
-          >
-            <X size={16} aria-hidden="true" />
+  const missing = notFound.length > 0;
+  return (
+    <Window
+      title={connected > 0 ? `${count(connected, 'lecture')} reconnected` : 'No lectures were reconnected'}
+      busy={busy}
+      onClose={onClose}
+      footer={
+        <>
+          {canChooseFolder && (missing || noFolder) && (
+            <button type="button" className="btn" disabled={busy} onClick={onChooseFolder}>
+              <FolderOpen size={16} /> Choose folder
+            </button>
+          )}
+          <button type="button" className="btn is-yellow" data-autofocus disabled={busy} onClick={onClose}>
+            Close
           </button>
-        </div>
-        <p id="s2-summary" className="s1-modal-body-text">
-          Nothing was removed. Your order, progress, notes and bookmarks did not change.
-        </p>
-        {noFolder && (
-          <p className="s1-modal-body-text">
-            No folder is saved for this playlist. Choose the folder that has these videos.
-          </p>
-        )}
-        {notFound.length > 0 && locked > 0 && (
-          <section className="s2-block">
+        </>
+      }
+    >
+      <div className="import">
+        <p>Your order, progress and notes did not change.</p>
+        {noFolder && <p>No folder is saved for this playlist. Choose the folder with these videos.</p>}
+        {missing && locked > 0 && (
+          <section className="found">
             <h3>{count(locked, 'saved folder needs', 'saved folders need')} your permission</h3>
-            <button type="button" className="btn-primary s1-focusable" disabled={busy} onClick={onUnlockNext}>
-              <FolderKey size={14} aria-hidden="true" /> Unlock Folder
+            <button type="button" className="btn is-yellow" disabled={busy} onClick={onUnlockNext}>
+              <FolderKey size={16} /> Unlock folder
             </button>
           </section>
         )}
-        {notFound.length > 0 && gone.length > 0 && (
-          <section className="s2-block">
+        {missing && gone.length > 0 && (
+          <section className="found">
             <h3>{gone.length === 1 ? 'This folder was not found' : 'These folders were not found'}</h3>
-            <NameList names={gone} />
-            <p>It may be renamed or moved, or its drive is not connected.</p>
+            <Names names={gone} />
+            <p>Is the drive connected? The folder may also have a new name or place.</p>
           </section>
         )}
-        {notFound.length > 0 && (
-          <section className="s2-block">
-            <h3>
-              {count(notFound.length, 'lecture still needs its video', 'lectures still need their videos')}
-            </h3>
-            <NameList names={notFound.map(title)} />
+        {missing && (
+          <section className="found">
+            <h3>{count(notFound.length, 'lecture still needs its video', 'lectures still need their videos')}</h3>
+            <Names names={notFound.map((id) => videos.find((v) => v.id === id)?.title ?? 'Lecture')} />
           </section>
         )}
         {unclear.length > 0 && (
-          <section className="s2-block">
-            <h3>{count(unclear.length, 'file was', 'files were')} skipped</h3>
-            <NameList names={unclear.map((f) => `${f.folder ? `${f.folder}/` : ''}${f.file.name}`)} />
+          <section className="found">
+            <h3>{count(unclear.length, 'file')} skipped</h3>
+            <Names names={unclear.map((file) => (file.folder ? `${file.folder}/${file.file.name}` : file.file.name))} />
             <p>
-              The name fits a lecture, but the folder or the size does not, so it may be another video. If it
-              is the right one, open that lecture and add only this file with + ADD → Pick Video Files.
+              The name fits, but the folder or size does not, so it may be another video. If it is right, open that lecture and add only this file.
             </p>
           </section>
         )}
         {newFiles.length > 0 && (
-          <section className="s2-block">
-            <h3>{count(newFiles.length, 'new video', 'new videos')} in this folder</h3>
-            <NameList names={newFiles.map((f) => f.file.name)} />
-            <button type="button" className="btn-secondary s1-focusable" disabled={busy} onClick={onAddNew}>
-              <Plus size={14} aria-hidden="true" />{' '}
-              {newFiles.length === 1 ? 'Add 1 New Video' : `Add ${newFiles.length} New Videos`}
+          <section className="found">
+            <h3>{count(newFiles.length, 'new video')} in this folder</h3>
+            <Names names={newFiles.map((file) => file.file.name)} />
+            <button type="button" className="btn" disabled={busy} onClick={onAddNew}>
+              <Plus size={16} /> Add {newFiles.length === 1 ? 'it' : `all ${newFiles.length}`}
             </button>
           </section>
         )}
-        <div className="s1-modal-actions">
-          {canChooseFolder && (notFound.length > 0 || noFolder) && (
-            <button
-              type="button"
-              className="btn-secondary s1-focusable"
-              disabled={busy}
-              onClick={onChooseFolder}
-            >
-              <FolderOpen size={14} aria-hidden="true" /> Choose Folder…
-            </button>
-          )}
-          <button
-            ref={closeRef}
-            type="button"
-            className="btn-primary s1-focusable"
-            disabled={busy}
-            onClick={onClose}
-          >
-            Close
-          </button>
-        </div>
       </div>
-    </div>,
-    document.body
+    </Window>
   );
 };

@@ -8,8 +8,8 @@ import {
   StudioProfile,
   SubtitleStyle,
   VideoFilters,
-  VideoItem,
 } from '../types/player';
+import { readGame, readSeen } from '../game/read';
 import { toLocalDateKey } from '../utils/format';
 
 const STORAGE_KEY = 'smart-video-player-pro:v2';
@@ -111,110 +111,10 @@ export const DEFAULT_SETTINGS: PlayerSettings = {
   subtitleStyle: DEFAULT_SUBTITLE_STYLE,
   filters: DEFAULT_VIDEO_FILTERS,
   audioEq: DEFAULT_AUDIO_EQ,
-  dailyGoalMinutes: 45,
+  dailyGoalMinutes: 50, // the same 50 minutes that count as a streak day
   profile: DEFAULT_STUDIO_PROFILE,
   hub: DEFAULT_HUB_CUSTOMIZATION,
 };
-
-const DEMO_MEDIA_FILES = [
-  { src: `${import.meta.env.BASE_URL}demos/lesson-01-architecture.mp4`, duration: 24 },
-  { src: `${import.meta.env.BASE_URL}demos/lesson-02-audio-mastering.mp4`, duration: 20 },
-  { src: `${import.meta.env.BASE_URL}demos/lesson-03-study-workflow.mp4`, duration: 18 },
-];
-
-const DEMO_ACCENTS = ['#4452ff', '#8b68cc', '#34a89a', '#ea6a2c', '#e11d48', '#0284c7'];
-
-const DEMO_TOPICS_50 = [
-  'Number Systems & Divisibility', 'LCM, HCF & Prime Factors', 'Percentages & Ratio Tricks',
-  'Profit, Loss & Discount', 'Simple & Compound Interest', 'Time, Speed & Distance',
-  'Boats, Streams & Trains', 'Time & Work Efficiency', 'Pipes & Cisterns Models',
-  'Mixtures & Alligations', 'Averages & Weighted Mean', 'Algebraic Identities Core',
-  'Linear & Quadratic Equations', 'Surds, Indices & Logs', 'Geometry: Lines & Angles',
-  'Triangles & Congruence', 'Circle Chord & Tangent Rules', 'Polygons & Area Shortcuts',
-  'Mensuration 2D Mastery', 'Mensuration 3D Prisms & Cones', 'Trigonometry Identities',
-  'Heights & Distances', 'Coordinate Geometry Basics', 'Data Interpretation Tables',
-  'Pie Charts & Bar Graphs', 'Coding & Decoding Patterns', 'Number Series Logic',
-  'Syllogism Venn Diagrams', 'Blood Relations & Seating', 'Direction Sense & Clocks',
-  'English: Subject-Verb Rules', 'Tenses & Active-Passive', 'Direct & Indirect Speech',
-  'Prepositions & Phrasal Verbs', 'Idioms & One-Word Substitutes', 'Reading Comprehension Drill',
-  'Indian Polity: Constitution', 'Fundamental Rights & DPSP', 'Parliament & Judiciary',
-  'Modern History: 1857 to 1947', 'Ancient & Medieval Timeline', 'Geography: Rivers & Passes',
-  'Monsoon & Indian Climate', 'Economics: RBI & Inflation', 'Union Budget & Fiscal Policy',
-  'Physics: Optics & Electricity', 'Chemistry: Periodic Table', 'Biology: Human Systems',
-  'Computer Basics & Networking', 'Full Revision & Formula Sheet',
-];
-
-export function buildStressTest50VideosPlaylist(): Playlist {
-  const now = new Date().toISOString();
-  const videos: VideoItem[] = DEMO_TOPICS_50.map((topic, idx) => {
-    const media = DEMO_MEDIA_FILES[idx % DEMO_MEDIA_FILES.length];
-    const completed = idx < 12;
-    const lastPosition = completed ? media.duration : idx === 12 ? 9 : 0;
-    return {
-      id: `vid-stress50-${idx + 1}`,
-      title: `${String(idx + 1).padStart(2, '0')}. ${topic}`,
-      folder: 'Videos',
-      sourceType: 'demo',
-      src: media.src,
-      duration: media.duration,
-      lastPosition,
-      completed,
-      watchTime: completed ? media.duration : lastPosition,
-      subtitleTracks: [],
-      chapters: [],
-      addedAt: now,
-    };
-  });
-
-  return {
-    id: 'pl-stress-50-videos',
-    name: '50-Video Full Course (Stress Test)',
-    description: '50 copyright-free local HD demo videos in one flat undivided list (01–50).',
-    accentColor: '#4452ff',
-    videos,
-    createdAt: now,
-    lastWatchedAt: now,
-    lastVideoId: videos[12].id,
-  };
-}
-
-export function buildStressTest50Playlists(): Playlist[] {
-  const now = new Date().toISOString();
-  return DEMO_TOPICS_50.map((topic, idx) => {
-    const count = 2 + (idx % 5);
-    const doneCount = idx % 4 === 0 ? count : idx % 3 === 0 ? Math.max(1, count - 1) : idx % 2 === 0 ? 1 : 0;
-    const videos: VideoItem[] = Array.from({ length: count }, (_, vIdx) => {
-      const media = DEMO_MEDIA_FILES[(idx + vIdx) % DEMO_MEDIA_FILES.length];
-      const completed = vIdx < doneCount;
-      const lastPos = completed ? media.duration : vIdx === doneCount && idx % 2 === 0 ? 7 : 0;
-      return {
-        id: `vid-stresspl-${idx + 1}-${vIdx + 1}`,
-        title: `${String(vIdx + 1).padStart(2, '0')}. ${topic} — Lesson ${vIdx + 1}`,
-        folder: 'Videos',
-        sourceType: 'demo',
-        src: media.src,
-        duration: media.duration,
-        lastPosition: lastPos,
-        completed,
-        watchTime: completed ? media.duration : lastPos,
-        subtitleTracks: [],
-        chapters: [],
-        addedAt: now,
-      };
-    });
-
-    return {
-      id: `pl-stress-grid-${idx + 1}`,
-      name: `${String(idx + 1).padStart(2, '0')}. ${topic}`,
-      description: `Copyright-free demo playlist #${idx + 1} for verifying large-library performance and zero clutter.`,
-      accentColor: DEMO_ACCENTS[idx % DEMO_ACCENTS.length],
-      videos,
-      createdAt: now,
-      lastWatchedAt: now,
-      lastVideoId: videos[Math.min(doneCount, videos.length - 1)].id,
-    };
-  });
-}
 
 export function buildSampleDailyStats(playlists: Playlist[] = []): Record<string, DailyWatchStats> {
   const stats: Record<string, DailyWatchStats> = {};
@@ -295,6 +195,7 @@ export function sanitizeAppState(
           ...v,
           subtitleTracks: Array.isArray(v.subtitleTracks) ? v.subtitleTracks : [],
           chapters: Array.isArray(v.chapters) ? v.chapters : [],
+          ...(v.seen === undefined ? {} : { seen: readSeen(v.seen) }),
           src:
             markBlobsEphemeral && v.sourceType === 'local' && typeof v.src === 'string' && v.src.startsWith('blob:')
               ? ''
@@ -351,10 +252,12 @@ export function sanitizeAppState(
       ? DEFAULT_HUB_CUSTOMIZATION.hubSubtitle
       : rawHubSubtitle;
 
+  const game = readGame(parsed.game);
   return {
     playlists,
     activePlaylistId,
     activeVideoId,
+    ...(game ? { game } : {}),
     bookmarks: cleanBookmarks,
     pdfQueue: cleanPdfQueue,
     flashcards: cleanFlashcards,
@@ -451,9 +354,12 @@ export function saveAppState(state: PlayerAppState, sessionEpoch: number, savedA
 /** Minimum focused watch time in a single day required to count as a streak day (50 minutes). */
 export const STREAK_MIN_SECONDS = 50 * 60;
 
+/** Days in a row with enough study. A day that a shield has saved does not count, but it does not break the row either. */
 export function calculateStreaks(
   dailyStats: Record<string, DailyWatchStats>,
-  minSeconds: number = STREAK_MIN_SECONDS
+  minSeconds: number = STREAK_MIN_SECONDS,
+  today: Date = new Date(),
+  frozen: readonly string[] = []
 ): {
   current: number;
   best: number;
@@ -461,10 +367,11 @@ export function calculateStreaks(
   todayQualified: boolean;
   minSeconds: number;
 } {
-  const today = new Date();
   const todayKey = toLocalDateKey(today);
   const todaySeconds = dailyStats[todayKey]?.seconds ?? 0;
   const todayQualified = todaySeconds >= minSeconds;
+  const saved = new Set(frozen);
+  const counts = (key: string) => (dailyStats[key]?.seconds ?? 0) >= minSeconds;
 
   let current = 0;
   const cursor = new Date(today);
@@ -473,29 +380,25 @@ export function calculateStreaks(
   }
   while (true) {
     const key = toLocalDateKey(cursor);
-    if ((dailyStats[key]?.seconds ?? 0) >= minSeconds) {
-      current++;
-      cursor.setDate(cursor.getDate() - 1);
-    } else {
-      break;
-    }
+    if (counts(key)) current++;
+    else if (!saved.has(key)) break;
+    cursor.setDate(cursor.getDate() - 1);
   }
 
-  const activeDates = Object.values(dailyStats)
-    .filter((d) => d.seconds >= minSeconds)
-    .map((d) => d.date)
-    .sort();
+  const activeDates = [
+    ...Object.values(dailyStats)
+      .filter((d) => d.seconds >= minSeconds)
+      .map((d) => d.date),
+    ...frozen.filter((key) => !counts(key)),
+  ].sort();
 
   let best = current;
   let run = 0;
   let prevTime = 0;
   for (const dateStr of activeDates) {
     const t = new Date(`${dateStr}T00:00:00`).getTime();
-    if (prevTime && Math.round((t - prevTime) / 86400000) === 1) {
-      run++;
-    } else {
-      run = 1;
-    }
+    if (!prevTime || Math.round((t - prevTime) / 86400000) !== 1) run = 0;
+    if (counts(dateStr)) run++;
     if (run > best) best = run;
     prevTime = t;
   }

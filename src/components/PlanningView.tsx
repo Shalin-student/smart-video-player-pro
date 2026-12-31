@@ -1,632 +1,360 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  ArrowLeft,
-  BarChart3,
-  Calendar as CalendarIcon,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Circle,
-  Clock,
-  Menu,
-  PieChart,
-  Play,
-  Plus,
-  RefreshCw,
-  Trash2,
-  XCircle,
-} from 'lucide-react';
-import { PlanStatus, Playlist, StudyPlanItem } from '../types/player';
-import { generateId, toLocalDateKey } from '../utils/format';
-import { ProSelect } from './ProSelect';
+import React, { useMemo, useState } from 'react';
+import { AlertTriangle, Calendar, Check, ChevronLeft, ChevronRight, ListVideo, Play, Plus, Trash2 } from 'lucide-react';
+import { averageSpeed } from '../lib/lectureIntelligence';
+import { parseLocalDateKey } from '../lib/playlistAnalytics';
+import { currentPlan, neededPerDay, planItem, spreadDays, unplannedLectures } from '../lib/studyPlan';
+import '../styles/planner.css';
+import { DailyWatchStats, Playlist, StudyPlanItem } from '../types/player';
+import { formatDurationHuman, toLocalDateKey } from '../utils/format';
+import { count } from './dates';
+import { PageHead } from './PageHead';
+import { Select } from './Select';
 
 interface PlanningViewProps {
   playlists: Playlist[];
   studyPlan: StudyPlanItem[];
-  onAddPlanItems: (items: StudyPlanItem[]) => void;
-  onUpdateStatus: (id: string, status: PlanStatus) => void;
-  onRescheduleMissedToToday?: () => void;
-  onDeletePlanItem: (id: string) => void;
+  dailyStats: Record<string, DailyWatchStats>;
+  onAdd: (items: StudyPlanItem[]) => void;
+  onMove: (dates: Map<string, string>) => void;
+  onDelete: (ids: string[]) => void;
+  onToggleDone: (videoId: string) => void;
   onOpenVideo: (playlistId: string, videoId: string) => void;
   onGoHome: () => void;
   onOpenQuickMenu: () => void;
 }
 
-const STATUS_META: Record<PlanStatus, { label: string; color: string; hex: string; icon: React.ReactNode }> = {
-  completed: { label: 'Completed', color: 'var(--success)', hex: '#22c55e', icon: <CheckCircle2 size={14} /> },
-  in_progress: { label: 'In Progress', color: 'var(--accent)', hex: '#6366f1', icon: <Clock size={14} /> },
-  scheduled: { label: 'Scheduled', color: 'var(--purple)', hex: '#a855f7', icon: <Circle size={14} /> },
-  missed: { label: 'Missed', color: 'var(--danger)', hex: '#ef4444', icon: <XCircle size={14} /> },
-};
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const EVERY_DAY = WEEKDAYS.map(() => true);
+const dayName = (key: string) => parseLocalDateKey(key).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
-export const PlanningView: React.FC<PlanningViewProps> = ({
-  playlists,
-  studyPlan,
-  onAddPlanItems,
-  onUpdateStatus,
-  onRescheduleMissedToToday,
-  onDeletePlanItem,
-  onOpenVideo,
-  onGoHome,
-  onOpenQuickMenu,
-}) => {
-  const todayKey = toLocalDateKey();
-  const [cursorDate, setCursorDate] = useState(() => {
-    const d = new Date();
-    return new Date(d.getFullYear(), d.getMonth(), 1);
-  });
-  const [selectedDate, setSelectedDate] = useState(todayKey);
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState(playlists[0]?.id ?? '');
-  const activePl = playlists.find((p) => p.id === selectedPlaylistId) ?? playlists[0];
-  const [selectedVideoIds, setSelectedVideoIds] = useState<string[]>(() =>
-    activePl?.videos[0]?.id ? [activePl.videos[0].id] : []
-  );
-  const [note, setNote] = useState('');
+export const PlanningView: React.FC<PlanningViewProps> = (p) => {
+  const { playlists } = p;
+  const today = toLocalDateKey();
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [day, setDay] = useState(today);
+  const [playlistId, setPlaylistId] = useState('');
+  const playlist = playlists.find((pl) => pl.id === playlistId) ?? playlists[0];
 
-  useEffect(() => {
-    if (!playlists.some((p) => p.id === selectedPlaylistId) && playlists[0]) {
-      setSelectedPlaylistId(playlists[0].id);
-      setSelectedVideoIds(playlists[0].videos[0]?.id ? [playlists[0].videos[0].id] : []);
-    }
-  }, [playlists, selectedPlaylistId]);
+  const plan = useMemo(() => currentPlan(p.studyPlan, playlists, today), [p.studyPlan, playlists, today]);
+  const byDay = useMemo(() => {
+    const days = new Map<string, StudyPlanItem[]>();
+    for (const item of plan) days.set(item.date, [...(days.get(item.date) ?? []), item]);
+    return days;
+  }, [plan]);
+  const agenda = byDay.get(day) ?? [];
+  const missed = plan.filter((item) => item.status === 'missed');
+  const ofToday = byDay.get(today) ?? [];
+  const doneToday = ofToday.filter((item) => item.status === 'completed').length;
+  const upcoming = plan.filter((item) => item.date > today && item.status !== 'completed').length;
+  const kept = plan.filter((item) => item.date <= today && item.status === 'completed').length;
 
-  const realStudyPlan = useMemo(() => {
-    const playlistMap = new Map(playlists.map((p) => [p.id, p]));
-    return studyPlan
-      .map((item) => {
-        const pl = playlistMap.get(item.playlistId);
-        const vid = pl?.videos.find((v) => v.id === item.videoId);
-        if (!pl || !vid) return null;
-        let effectiveStatus: PlanStatus = item.status;
-        if (vid.completed) {
-          effectiveStatus = 'completed';
-        } else if (item.status === 'scheduled' && item.date < todayKey) {
-          effectiveStatus = 'missed';
-        } else if (item.status === 'scheduled' && vid.lastPosition > 5 && item.date === todayKey) {
-          effectiveStatus = 'in_progress';
-        }
-        return {
-          ...item,
-          playlistName: pl.name,
-          videoTitle: vid.title,
-          status: effectiveStatus,
-        };
-      })
-      .filter((x): x is StudyPlanItem => x !== null);
-  }, [studyPlan, playlists, todayKey]);
-
-  const planKpis = useMemo(() => {
-    const total = realStudyPlan.length;
-    const completed = realStudyPlan.filter((i) => i.status === 'completed').length;
-    const inProgress = realStudyPlan.filter((i) => i.status === 'in_progress').length;
-    const missed = realStudyPlan.filter((i) => i.status === 'missed').length;
-    const scheduled = realStudyPlan.filter((i) => i.status === 'scheduled').length;
-    const upcoming = realStudyPlan.filter((i) => i.date >= todayKey && i.status !== 'completed' && i.status !== 'missed').length;
-    const resolved = completed + missed;
-    const successRate =
-      resolved > 0 ? Math.round((completed / resolved) * 100) : total > 0 ? Math.round((completed / total) * 100) : 0;
-    const missedRate = total > 0 ? Math.round((missed / total) * 100) : 0;
-    return { total, completed, inProgress, scheduled, missed, upcoming, successRate, missedRate };
-  }, [realStudyPlan, todayKey]);
-
-  // SVG Donut Breakdown for Plan Execution
-  const donutR = 54;
-  const donutC = 2 * Math.PI * donutR;
-  const donutSegments = useMemo(() => {
-    const total = Math.max(1, planKpis.total);
-    const items: { key: PlanStatus; label: string; count: number; color: string }[] = [
-      { key: 'completed', label: 'Completed', count: planKpis.completed, color: '#22c55e' },
-      { key: 'in_progress', label: 'In Progress', count: planKpis.inProgress, color: '#6366f1' },
-      { key: 'scheduled', label: 'Scheduled', count: planKpis.scheduled, color: '#a855f7' },
-      { key: 'missed', label: 'Missed', count: planKpis.missed, color: '#ef4444' },
-    ];
-    let offset = 0;
-    return items.map((it) => {
-      const frac = planKpis.total > 0 ? it.count / total : 0;
-      const seg = { ...it, frac, startFrac: offset };
-      offset += frac;
-      return seg;
-    });
-  }, [planKpis]);
-
-  // Weekly Planned vs Completed Breakdown for Displayed Month
-  const weeklyLoad = useMemo(() => {
-    const year = cursorDate.getFullYear();
-    const month = cursorDate.getMonth();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const weeks = [
-      { label: 'Wk 1', done: 0, planned: 0, missed: 0 },
-      { label: 'Wk 2', done: 0, planned: 0, missed: 0 },
-      { label: 'Wk 3', done: 0, planned: 0, missed: 0 },
-      { label: 'Wk 4', done: 0, planned: 0, missed: 0 },
-      { label: 'Wk 5', done: 0, planned: 0, missed: 0 },
-    ];
-    const ym = `${year}-${String(month + 1).padStart(2, '0')}`;
-    realStudyPlan.forEach((it) => {
-      if (!it.date.startsWith(ym)) return;
-      const day = parseInt(it.date.slice(8, 10), 10);
-      if (Number.isNaN(day) || day < 1 || day > daysInMonth) return;
-      const wIdx = Math.min(4, Math.floor((day - 1) / 7));
-      if (it.status === 'completed') weeks[wIdx].done += 1;
-      else if (it.status === 'missed') weeks[wIdx].missed += 1;
-      else weeks[wIdx].planned += 1;
-    });
-    const maxW = Math.max(2, ...weeks.map((w) => w.done + w.planned + w.missed));
-    return { weeks, maxW };
-  }, [cursorDate, realStudyPlan]);
-
-  const calendarDays = useMemo(() => {
-    const year = cursorDate.getFullYear();
-    const month = cursorDate.getMonth();
-    const firstDay = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-    const cells: { key: string; day: number | null }[] = [];
-    for (let i = 0; i < firstDay; i++) cells.push({ key: `pad-${i}`, day: null });
-    for (let d = 1; d <= daysInMonth; d++) {
-      const key = toLocalDateKey(new Date(year, month, d));
-      cells.push({ key, day: d });
-    }
-    return cells;
-  }, [cursorDate]);
-
-  const itemsByDate = useMemo(() => {
-    const map: Record<string, StudyPlanItem[]> = {};
-    realStudyPlan.forEach((item) => {
-      if (!map[item.date]) map[item.date] = [];
-      map[item.date].push(item);
-    });
-    return map;
-  }, [realStudyPlan]);
-
-  const selectedItems = itemsByDate[selectedDate] ?? [];
-
-  const handleSchedule = (e: React.FormEvent) => {
-    e.preventDefault();
-    const pl = playlists.find((p) => p.id === selectedPlaylistId) ?? playlists[0];
-    if (!pl || selectedVideoIds.length === 0) return;
-
-    const alreadyScheduled = new Set(
-      realStudyPlan.filter((p) => p.date === selectedDate).map((p) => `${p.playlistId}::${p.videoId}`)
-    );
-
-    const newItems: StudyPlanItem[] = selectedVideoIds
-      .map((vidId) => pl.videos.find((v) => v.id === vidId))
-      .filter((v): v is NonNullable<typeof v> => Boolean(v))
-      .filter((v) => !alreadyScheduled.has(`${pl.id}::${v.id}`))
-      .map((vid) => ({
-        id: generateId('plan'),
-        date: selectedDate,
-        playlistId: pl.id,
-        videoId: vid.id,
-        videoTitle: vid.title,
-        playlistName: pl.name,
-        status: vid.completed ? 'completed' : 'scheduled',
-        note: note.trim() || undefined,
-      }));
-
-    if (newItems.length > 0) {
-      onAddPlanItems(newItems);
-      setNote('');
-    }
-  };
-
-  const toggleVideoPick = (vidId: string) => {
-    setSelectedVideoIds((prev) =>
-      prev.includes(vidId) ? prev.filter((id) => id !== vidId) : [...prev, vidId]
-    );
-  };
+  const move = (by: number) => setMonth((date) => new Date(date.getFullYear(), date.getMonth() + by, 1));
+  const blank = month.getDay();
+  const length = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
 
   return (
-    <div className="sp-subpage">
-      <header className="sp-subpage-banner">
-        <div className="sp-subpage-banner-inner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <button className="sp-btn-white tactile-press" onClick={onGoHome}>
-              <ArrowLeft size={15} /> HOME
-            </button>
+    <div className="planner">
+      <PageHead title="Study plan" about="Which lecture you watch on which day" onGoHome={p.onGoHome} onOpenQuickMenu={p.onOpenQuickMenu} />
+      <div className="page-body">
+        <div className="plan-facts">
+          <span className="chip is-yellow">{ofToday.length === 0 ? 'Nothing planned today' : `Today: ${doneToday} of ${ofToday.length} done`}</span>
+          <span className="chip">{upcoming} coming up</span>
+          <span className="chip is-mint">{kept} finished so far</span>
+        </div>
+        {missed.length > 0 && (
+          <div className="problem">
+            <AlertTriangle size={17} />
             <div>
-              <h1 style={{ margin: 0, fontSize: 26, fontWeight: 900, color: '#ffffff' }}>VIDEO PLANNING</h1>
-              <div style={{ fontSize: 13, color: 'rgba(255,255,255,0.88)', marginTop: 2 }}>
-                Plan study blocks, monitor execution charts, and stay ahead of every exam goal.
-              </div>
+              {count(missed.length, 'lecture')} from the last days {missed.length === 1 ? 'is' : 'are'} not finished.
             </div>
-          </div>
-          <button className="sp-btn-square-white tactile-press" onClick={onOpenQuickMenu} title="Open Quick Menu" aria-label="Open menu">
-            <Menu size={17} />
-          </button>
-        </div>
-      </header>
-
-      <div className="page-container">
-        {/* 1. PRO KPI ROW */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 14, marginBottom: 18 }}>
-          <div className="sp-kpi-card pastel-mint">
-            <div className="sp-kpi-label">SUCCESS RATE</div>
-            <div className="sp-kpi-val">{planKpis.successRate}%</div>
-          </div>
-          <div className="sp-kpi-card pastel-blush">
-            <div className="sp-kpi-label">MISSED RATE</div>
-            <div className="sp-kpi-val">{planKpis.missedRate}%</div>
-          </div>
-          <div className="sp-kpi-card pastel-yellow">
-            <div className="sp-kpi-label">UPCOMING TASKS</div>
-            <div className="sp-kpi-val">{planKpis.upcoming}</div>
-          </div>
-          <div className="sp-kpi-card pastel-lavender">
-            <div className="sp-kpi-label">COMPLETED</div>
-            <div className="sp-kpi-val">
-              {planKpis.completed} <span style={{ fontSize: 14, opacity: 0.7 }}>/ {planKpis.total}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* 2. PRO PLANNING VISUALS: EXECUTION DONUT + WEEKLY LOAD CHART */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16, marginBottom: 18 }}>
-          {/* Schedule Execution Donut */}
-          <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div className="card-title" style={{ margin: 0 }}>
-                <PieChart size={16} color="var(--accent)" /> Plan Execution Breakdown
-              </div>
-              {planKpis.missed > 0 && onRescheduleMissedToToday && (
+            <div className="plan-missed">
+              <button type="button" className="btn is-small" onClick={() => p.onMove(new Map(missed.map((item) => [item.id, today])))}>
+                Do {missed.length === 1 ? 'it' : 'all'} today
+              </button>
+              {missed.length > 1 && (
                 <button
                   type="button"
-                  className="icon-btn"
-                  style={{ height: 28, fontSize: 11, color: 'var(--accent)' }}
-                  onClick={onRescheduleMissedToToday}
-                  title="Move all missed lessons to today"
+                  className="btn is-small"
+                  onClick={() => {
+                    const days = spreadDays(missed.length, { start: today, perDay: 2, weekdays: EVERY_DAY });
+                    p.onMove(new Map(missed.map((item, i) => [item.id, days[i]])));
+                  }}
                 >
-                  <RefreshCw size={12} /> Move Missed → Today
+                  Two a day from today
                 </button>
               )}
-            </div>
-            <div className="pro-donut-layout">
-              <div className="pro-donut-ring-wrap" style={{ width: 138, height: 138 }}>
-                <svg width="138" height="138" viewBox="0 0 138 138" style={{ transform: 'rotate(-90deg)' }}>
-                  <circle cx="69" cy="69" r={donutR} fill="none" stroke="var(--bg-subtle)" strokeWidth="16" />
-                  {donutSegments
-                    .filter((s) => s.frac > 0)
-                    .map((seg) => (
-                      <circle
-                        key={seg.key}
-                        cx="69"
-                        cy="69"
-                        r={donutR}
-                        fill="none"
-                        stroke={seg.color}
-                        strokeWidth="16"
-                        strokeDasharray={`${Math.max(2, seg.frac * donutC - 2)} ${donutC}`}
-                        strokeDashoffset={-seg.startFrac * donutC}
-                      />
-                    ))}
-                </svg>
-                <div className="pro-donut-center">
-                  <span className="pro-donut-center-val" style={{ fontSize: 20 }}>{planKpis.successRate}%</span>
-                  <span className="pro-donut-center-sub">EXECUTION</span>
-                </div>
-              </div>
-              <div className="pro-donut-legend">
-                {donutSegments.map((seg) => (
-                  <div key={seg.key} className="pro-donut-row">
-                    <span className="pro-donut-swatch" style={{ background: seg.color }} />
-                    <span className="pro-donut-name" style={{ flex: 1 }}>{seg.label}</span>
-                    <span className="pro-donut-share">{seg.count}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Monthly Weekly Velocity Stacked Bar Chart */}
-          <div className="card">
-            <div className="card-title" style={{ marginBottom: 12 }}>
-              <BarChart3 size={16} color="var(--teal)" /> Monthly Schedule Load ({cursorDate.toLocaleDateString(undefined, { month: 'short', year: 'numeric' })})
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 12, height: 132, alignItems: 'end', paddingTop: 10 }}>
-              {weeklyLoad.weeks.map((wk) => {
-                const tot = wk.done + wk.planned + wk.missed;
-                const hDone = Math.round((wk.done / weeklyLoad.maxW) * 96);
-                const hPlan = Math.round((wk.planned / weeklyLoad.maxW) * 96);
-                const hMiss = Math.round((wk.missed / weeklyLoad.maxW) * 96);
-                return (
-                  <div key={wk.label} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, height: '100%', justifyContent: 'flex-end' }}>
-                    <span style={{ fontSize: 10.5, fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-muted)' }}>
-                      {tot > 0 ? tot : ''}
-                    </span>
-                    <div
-                      style={{
-                        width: '100%',
-                        maxWidth: 38,
-                        height: Math.max(8, hDone + hPlan + hMiss),
-                        borderRadius: '7px 7px 3px 3px',
-                        overflow: 'hidden',
-                        display: 'flex',
-                        flexDirection: 'column-reverse',
-                        background: 'var(--bg-subtle)',
-                      }}
-                      title={`${wk.label}: ${wk.done} done, ${wk.planned} scheduled, ${wk.missed} missed`}
-                    >
-                      {wk.done > 0 && <div style={{ height: hDone, background: '#22c55e' }} />}
-                      {wk.planned > 0 && <div style={{ height: hPlan, background: '#6366f1' }} />}
-                      {wk.missed > 0 && <div style={{ height: hMiss, background: '#ef4444' }} />}
-                    </div>
-                    <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)' }}>{wk.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-
-        {/* 3. INTERACTIVE CALENDAR + AGENDA & BULK SCHEDULER */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.4fr) minmax(300px, 0.9fr)', gap: 18, alignItems: 'start' }}>
-          {/* Calendar Card */}
-          <div className="card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
-              <button
-                className="icon-btn"
-                onClick={() => setCursorDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
-              >
-                <ChevronLeft size={16} />
-              </button>
-              <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-bright)' }}>
-                {cursorDate.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-              </div>
-              <button
-                className="icon-btn"
-                onClick={() => setCursorDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
-              >
-                <ChevronRight size={16} />
+              <button type="button" className="btn is-small" onClick={() => p.onDelete(missed.map((item) => item.id))}>
+                Remove
               </button>
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6, marginBottom: 8 }}>
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                <div key={d} style={{ textAlign: 'center', fontSize: 11.5, fontWeight: 700, color: 'var(--text-muted)', paddingBottom: 4 }}>
-                  {d}
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
-              {calendarDays.map((cell) => {
-                if (!cell.day) return <div key={cell.key} />;
-                const items = itemsByDate[cell.key] ?? [];
-                const isSelected = cell.key === selectedDate;
-                const isToday = cell.key === todayKey;
-                const doneCount = items.filter((i) => i.status === 'completed').length;
-
-                return (
-                  <button
-                    key={cell.key}
-                    onClick={() => setSelectedDate(cell.key)}
-                    className="pro-cal-cell"
-                    style={{
-                      minHeight: 78,
-                      padding: 8,
-                      borderRadius: 10,
-                      border: '1.5px solid',
-                      borderColor: isSelected ? 'var(--accent)' : isToday ? 'var(--teal)' : 'var(--border-subtle)',
-                      background: isSelected ? 'var(--accent-soft)' : 'var(--bg-subtle)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'flex-start',
-                      justifyContent: 'space-between',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
-                      <span
-                        style={{
-                          fontSize: 12.5,
-                          fontWeight: isToday || isSelected ? 800 : 600,
-                          color: isToday ? 'var(--teal)' : 'var(--text-bright)',
-                        }}
-                      >
-                        {cell.day}
-                      </span>
-                      {items.length > 0 && (
-                        <span style={{ fontSize: 9.5, fontWeight: 800, color: 'var(--text-muted)', fontFamily: 'monospace' }}>
-                          {doneCount}/{items.length}
-                        </span>
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                      {items.map((it) => (
-                        <span
-                          key={it.id}
-                          title={`${it.videoTitle} (${STATUS_META[it.status].label})`}
-                          style={{
-                            width: 8,
-                            height: 8,
-                            borderRadius: 99,
-                            background: STATUS_META[it.status].hex,
-                          }}
-                        />
-                      ))}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
           </div>
+        )}
 
-          {/* Right Day Agenda + Bulk Schedule Form */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div className="card">
-              <div className="card-title" style={{ marginBottom: 12 }}>
-                <CalendarIcon size={16} color="var(--accent)" /> Agenda · {selectedDate}
-              </div>
-
-              {selectedItems.length === 0 ? (
-                <div style={{ fontSize: 13, color: 'var(--text-muted)', padding: '14px 0' }}>
-                  No lessons scheduled for this date. Add one below!
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {selectedItems.map((item) => (
-                    <div
-                      key={item.id}
-                      style={{
-                        padding: 11,
-                        borderRadius: 10,
-                        background: 'var(--bg-subtle)',
-                        border: '1px solid var(--border-subtle)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-bright)' }}>{item.videoTitle}</span>
-                        <button
-                          onClick={() => onDeletePlanItem(item.id)}
-                          style={{ background: 'none', border: 'none', color: 'var(--text-faint)', cursor: 'pointer' }}
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{item.playlistName}</div>
-                      {item.note && <div style={{ fontSize: 12, color: 'var(--text-primary)' }}>{item.note}</div>}
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 }}>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const cycle: PlanStatus[] = ['scheduled', 'in_progress', 'completed', 'missed'];
-                            const next = cycle[(cycle.indexOf(item.status) + 1) % cycle.length];
-                            onUpdateStatus(item.id, next);
-                          }}
-                          title="Click to cycle status"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            background: 'var(--bg-canvas)',
-                            border: '1px solid var(--border-strong)',
-                            borderRadius: 7,
-                            padding: '4px 9px',
-                            fontSize: 11.5,
-                            color: STATUS_META[item.status].color,
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          {STATUS_META[item.status].icon}
-                          <span>{STATUS_META[item.status].label}</span>
-                        </button>
-                        <button
-                          className="btn-primary"
-                          style={{ height: 28, fontSize: 11.5, padding: '0 10px' }}
-                          onClick={() => onOpenVideo(item.playlistId, item.videoId)}
-                        >
-                          <Play size={12} /> Watch
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
+        <div className="plan-two">
+          <section className="card card-pad">
+            <div className="month-nav">
+              <button type="button" className="btn is-icon is-small" aria-label="Previous month" onClick={() => move(-1)}>
+                <ChevronLeft size={18} />
+              </button>
+              <strong>{month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</strong>
+              <button type="button" className="btn is-icon is-small" aria-label="Next month" onClick={() => move(1)}>
+                <ChevronRight size={18} />
+              </button>
             </div>
-
-            <form className="card" onSubmit={handleSchedule} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div className="card-title" style={{ margin: 0 }}>
-                <Plus size={16} color="var(--teal)" /> Bulk Schedule on {selectedDate}
-              </div>
-              <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-bright)', textTransform: 'uppercase' }}>
-                Select Playlist
-              </span>
-              <ProSelect
-                value={selectedPlaylistId}
-                onChange={(nextId) => {
-                  setSelectedPlaylistId(nextId);
-                  const nextPl = playlists.find((p) => p.id === nextId);
-                  setSelectedVideoIds(nextPl?.videos[0]?.id ? [nextPl.videos[0].id] : []);
-                }}
-                ariaLabel="Select Playlist to Schedule"
-                placeholder="No playlists yet"
-                disabled={playlists.length === 0}
-                options={playlists.map((pl) => ({
-                  value: pl.id,
-                  label: pl.name,
-                  badge: `${pl.videos.length}`,
-                }))}
-              />
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--text-bright)', textTransform: 'uppercase' }}>
-                  Select Lessons ({selectedVideoIds.length})
+            <div className="month">
+              {WEEKDAYS.map((name) => (
+                <span key={name} className="month-name">
+                  {name}
                 </span>
-                <div style={{ display: 'flex', gap: 8 }}>
+              ))}
+              {Array.from({ length: blank }, (_, i) => (
+                <span key={i} />
+              ))}
+              {Array.from({ length }, (_, i) => {
+                const key = toLocalDateKey(new Date(month.getFullYear(), month.getMonth(), i + 1));
+                const items = byDay.get(key) ?? [];
+                const done = items.filter((item) => item.status === 'completed').length;
+                const state = items.length === 0 ? '' : done === items.length ? 'is-done' : key < today ? 'is-missed' : 'is-planned';
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`plan-day ${state} ${key === today ? 'is-today' : ''}`}
+                    aria-pressed={key === day}
+                    aria-label={`${dayName(key)}: ${items.length === 0 ? 'nothing planned' : `${done} of ${items.length} done`}`}
+                    onClick={() => setDay(key)}
+                  >
+                    <b>{i + 1}</b>
+                    {items.length > 0 && (
+                      <small className="num">
+                        {done}/{items.length}
+                      </small>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="card card-pad agenda" aria-label="Lectures of this day">
+            <h2 className="card-title">
+              <Calendar size={20} /> {day === today ? 'Today' : dayName(day)}
+            </h2>
+            {agenda.length === 0 && <p>Nothing is planned for this day.</p>}
+            {agenda.map((item) => {
+              const done = item.status === 'completed';
+              return (
+                <article key={item.id} className={done ? 'is-done' : ''}>
                   <button
                     type="button"
-                    onClick={() => setSelectedVideoIds((activePl?.videos ?? []).map((v) => v.id))}
-                    style={{ background: 'none', border: 'none', fontSize: 11.5, fontWeight: 800, color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer' }}
+                    className="agenda-check"
+                    aria-pressed={done}
+                    aria-label={done ? 'Not finished' : 'Finished'}
+                    onClick={() => p.onToggleDone(item.videoId)}
                   >
-                    All
+                    {done && <Check size={17} strokeWidth={3.5} />}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedVideoIds([])}
-                    style={{ background: 'none', border: 'none', fontSize: 11.5, fontWeight: 800, color: 'var(--text-muted)', textDecoration: 'underline', cursor: 'pointer' }}
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
+                  <div>
+                    <b>{item.videoTitle}</b>
+                    <small>
+                      {item.playlistName}
+                      {item.status === 'in_progress' && ' · started'}
+                      {item.status === 'missed' && ' · not finished'}
+                    </small>
+                    {item.note && <p>{item.note}</p>}
+                    <div className="agenda-tools">
+                      <button type="button" className="btn is-small is-yellow" onClick={() => p.onOpenVideo(item.playlistId, item.videoId)}>
+                        <Play size={14} fill="currentColor" /> Watch
+                      </button>
+                      <input
+                        type="date"
+                        className="field"
+                        value={item.date}
+                        min={today}
+                        aria-label="Move to another day"
+                        title="Move to another day"
+                        onChange={(event) => event.target.value && p.onMove(new Map([[item.id, event.target.value]]))}
+                      />
+                      <button type="button" className="btn is-small is-icon" aria-label="Remove from the plan" onClick={() => p.onDelete([item.id])}>
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
 
-              <div
-                style={{
-                  maxHeight: 155,
-                  overflowY: 'auto',
-                  border: '1.5px solid var(--border-subtle)',
-                  borderRadius: 10,
-                  background: 'var(--bg-subtle)',
-                  padding: 6,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 5,
-                }}
-              >
-                {(activePl?.videos ?? []).map((v) => {
-                  const checked = selectedVideoIds.includes(v.id);
-                  return (
-                    <label
-                      key={v.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '6px 8px',
-                        borderRadius: 8,
-                        background: checked ? 'var(--accent-soft)' : 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        fontSize: 12,
-                        fontWeight: checked ? 700 : 500,
-                        color: 'var(--text-bright)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <input type="checkbox" checked={checked} onChange={() => toggleVideoPick(v.id)} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.title}</span>
-                    </label>
-                  );
-                })}
-              </div>
-
-              <input
-                className="input-field"
-                placeholder="Study note or goal (optional)"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-              <button type="submit" className="btn-primary" style={{ height: 36 }} disabled={selectedVideoIds.length === 0}>
-                <Plus size={14} /> Schedule ({selectedVideoIds.length}) Lesson{selectedVideoIds.length === 1 ? '' : 's'}
-              </button>
-            </form>
-          </div>
+          {playlist ? (
+            <>
+              <PlaylistPlan key={`plan-${playlist.id}`} {...p} playlist={playlist} plan={plan} today={today} onPlaylist={setPlaylistId} />
+              <PickLectures key={`pick-${playlist.id}`} {...p} playlist={playlist} plan={plan} day={day} onPlaylist={setPlaylistId} />
+            </>
+          ) : (
+            <p className="card card-pad">Add a playlist first. Then you can plan its lectures here.</p>
+          )}
         </div>
       </div>
     </div>
+  );
+};
+
+type PartProps = PlanningViewProps & { playlist: Playlist; plan: StudyPlanItem[]; onPlaylist: (id: string) => void };
+
+const PlaylistField: React.FC<PartProps> = ({ playlists, playlist, onPlaylist }) => (
+  <Select
+    label="Playlist"
+    value={playlist.id}
+    onChange={onPlaylist}
+    options={playlists.map((pl) => ({ value: pl.id, label: pl.name, badge: String(pl.videos.length) }))}
+  />
+);
+
+/** Spreads all open lectures of a playlist over the next days. */
+const PlaylistPlan: React.FC<PartProps & { today: string }> = (p) => {
+  const { playlist, plan, today } = p;
+  const open = useMemo(() => unplannedLectures(playlist, plan, today), [playlist, plan, today]);
+  const planned = plan.filter((item) => item.playlistId === playlist.id && item.date >= today && item.status !== 'completed');
+  const [start, setStart] = useState(today);
+  const [goal, setGoal] = useState<'count' | 'date'>('count');
+  const [perDayText, setPerDayText] = useState('2');
+  const [end, setEnd] = useState('');
+  const [weekdays, setWeekdays] = useState(EVERY_DAY);
+
+  const from = start || today;
+  const perDay = goal === 'count' ? Math.max(0, Math.round(Number(perDayText))) : end >= from ? neededPerDay(open.length, from, end, weekdays) : 0;
+  const days = perDay > 0 ? spreadDays(open.length, { start: from, perDay, weekdays }) : [];
+  const last = days[days.length - 1];
+  const speed = averageSpeed(Object.values(p.dailyStats));
+  const known = open.filter((video) => video.duration > 0);
+  const hours = known.length > 0 ? ((known.reduce((sum, video) => sum + video.duration, 0) / known.length) * perDay) / speed : 0;
+
+  return (
+    <section className="card card-pad plan-form">
+      <h2 className="card-title">
+        <ListVideo size={20} /> Plan a whole playlist
+      </h2>
+      <PlaylistField {...p} />
+      {open.length === 0 ? (
+        <p>{planned.length > 0 ? 'All open lectures of this playlist are in your plan.' : 'All lectures of this playlist are finished.'}</p>
+      ) : (
+        <>
+          <div className="segment is-full" role="tablist">
+            <button type="button" role="tab" aria-selected={goal === 'count'} onClick={() => setGoal('count')}>
+              Lectures a day
+            </button>
+            <button type="button" role="tab" aria-selected={goal === 'date'} onClick={() => setGoal('date')}>
+              Finish by a date
+            </button>
+          </div>
+          <div className="plan-fields">
+            <label className="field-label">
+              Start on
+              <input type="date" className="field" value={start} min={today} onChange={(event) => setStart(event.target.value)} />
+            </label>
+            {goal === 'count' ? (
+              <label className="field-label">
+                Lectures a day
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  className="field"
+                  value={perDayText}
+                  onChange={(event) => setPerDayText(event.target.value)}
+                />
+              </label>
+            ) : (
+              <label className="field-label">
+                Finish by
+                <input type="date" className="field" value={end} min={from} onChange={(event) => setEnd(event.target.value)} />
+              </label>
+            )}
+          </div>
+          <div className="plan-weekdays" role="group" aria-label="Study days">
+            {WEEKDAYS.map((name, i) => (
+              <button
+                key={name}
+                type="button"
+                className="chip"
+                aria-pressed={weekdays[i]}
+                onClick={() => setWeekdays(weekdays.map((on, at) => (at === i ? !on : on)))}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          <p aria-live="polite">
+            {last ? (
+              <>
+                <b>{count(open.length, 'lecture')}</b>, {perDay} a day{hours > 0 && ` (about ${formatDurationHuman(hours)})`}. Done on{' '}
+                <b>{dayName(last)}</b>.
+              </>
+            ) : goal === 'date' && !end ? (
+              'Choose the day on which you want to be done.'
+            ) : (
+              'Choose at least one study day and one lecture a day.'
+            )}
+          </p>
+          <button
+            type="button"
+            className="btn is-yellow"
+            disabled={!last}
+            onClick={() => p.onAdd(open.map((video, i) => planItem(playlist, video, days[i])))}
+          >
+            <Plus size={16} /> Add to my plan
+          </button>
+        </>
+      )}
+      {planned.length > 0 && (
+        <button type="button" className="btn is-small" onClick={() => p.onDelete(planned.map((item) => item.id))}>
+          <Trash2 size={15} /> Remove {count(planned.length, 'planned lecture')}
+        </button>
+      )}
+    </section>
+  );
+};
+
+/** Single lectures for the chosen day. */
+const PickLectures: React.FC<PartProps & { day: string }> = (p) => {
+  const { playlist, plan, day } = p;
+  const [picked, setPicked] = useState<string[]>([]);
+  const [note, setNote] = useState('');
+  const there = new Set(plan.filter((item) => item.date === day).map((item) => item.videoId));
+  const open = playlist.videos.filter((video) => !video.completed);
+  const chosen = open.filter((video) => picked.includes(video.id) && !there.has(video.id));
+  return (
+    <form
+      className="card card-pad plan-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        p.onAdd(chosen.map((video) => planItem(playlist, video, day, note)));
+        setPicked([]);
+        setNote('');
+      }}
+    >
+      <h2 className="card-title">
+        <Plus size={20} /> Add lectures on {parseLocalDateKey(day).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
+      </h2>
+      <PlaylistField {...p} />
+      {open.length === 0 && <p>All lectures of this playlist are finished.</p>}
+      <div className="plan-list" data-own-scroll>
+        {open.map((video) => (
+          <label key={video.id}>
+            <input
+              type="checkbox"
+              disabled={there.has(video.id)}
+              checked={there.has(video.id) || picked.includes(video.id)}
+              onChange={() => setPicked((ids) => (ids.includes(video.id) ? ids.filter((id) => id !== video.id) : [...ids, video.id]))}
+            />
+            <span className="is-cut">{video.title}</span>
+          </label>
+        ))}
+      </div>
+      <input className="field" value={note} placeholder="Note (optional)" aria-label="Note" onChange={(event) => setNote(event.target.value)} />
+      <button type="submit" className="btn is-yellow" disabled={chosen.length === 0}>
+        <Plus size={16} /> Add {chosen.length > 0 && count(chosen.length, 'lecture')}
+      </button>
+    </form>
   );
 };

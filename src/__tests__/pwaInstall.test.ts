@@ -1,6 +1,7 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import manifestRaw from '../../public/manifest.webmanifest?raw';
-import swRaw from '../../public/sw.js?raw';
 import {
   __resetPwaInstallForTests,
   BeforeInstallPromptEvent,
@@ -38,10 +39,8 @@ describe('Desktop PWA Install & Manifest Integrity', () => {
     expect(has192Png).toBe(true);
     expect(has512Png).toBe(true);
     expect(hasMaskable).toBe(true);
-    // Service worker precaches the manifest and core icons
-    expect(swRaw).toContain('./manifest.webmanifest');
-    expect(swRaw).toContain('./icon-192.png');
-    expect(swRaw).toContain('./icon-512.png');
+    // The build puts everything from public/ into the list of the service worker (see vite.config.ts)
+    for (const { src } of icons) expect([src, existsSync(join(__dirname, '../../public', src))]).toEqual([src, true]);
   });
 
   it('captures beforeinstallprompt early and resolves accepted install cleanly', async () => {

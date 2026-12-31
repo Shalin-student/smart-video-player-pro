@@ -1,0 +1,367 @@
+/*
+ * The maker of the app, as the teacher in a small player. The app and the front page both use it, so every colour that comes from a theme
+ * has a value of its own as well.
+ */
+
+@font-face {
+  font-family: 'Chalk';
+  src: url('./fonts/kalam-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Chalk';
+  src: url('./fonts/kalam-700.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+/* On its page in the app: as large as it can be without scrolling */
+.maker-place {
+  width: min(100%, 1240px);
+  margin: 0 auto;
+}
+@media (min-width: 900px) and (min-height: 600px) {
+  .maker-place {
+    width: min(100%, 1240px, (100dvh - 215px) * 1.95);
+  }
+}
+.maker {
+  --m-ink: #0a0a0a;
+  --m-chalk: #f6f3e8;
+  /* How tall he is, and how high the desk is. The lowest part of the photo is behind the desk */
+  --m-photo: min(39cqw, 452px);
+  --m-desk: min(12cqw, 132px);
+  --m-wide: calc(var(--m-photo) * 0.805);
+  container-type: inline-size;
+  border: var(--bw, 5px) solid var(--line, #0a0a0a);
+  border-radius: var(--radius, 0);
+  background: var(--m-ink);
+  box-shadow: var(--shadow, 12px 12px 0 #0a0a0a);
+  color: var(--m-ink);
+  overflow: hidden;
+}
+.maker :is(p, b, i) {
+  margin: 0;
+  font-style: normal;
+}
+.maker-stage {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  /* The board, with the dust of the last lesson on it */
+  background:
+    radial-gradient(38% 20% at 26% 74%, rgba(255, 255, 255, 0.09), transparent),
+    radial-gradient(30% 30% at 78% 20%, rgba(255, 255, 255, 0.07), transparent),
+    radial-gradient(26% 14% at 56% 12%, rgba(255, 255, 255, 0.06), transparent), #1f5a45;
+}
+.maker-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 12px solid #a5642f;
+  box-shadow: inset 0 0 0 4px var(--m-ink);
+  pointer-events: none;
+}
+
+/* ---------- The story ---------- */
+
+.maker-board {
+  position: relative;
+  display: grid;
+  flex: 1;
+  align-content: center;
+  gap: clamp(12px, 1.7cqw, 20px);
+  min-height: min(50cqw, 560px);
+  padding: 34px calc(var(--m-wide) + 5cqw) calc(var(--m-desk) + clamp(26px, 4.4cqw, 52px)) clamp(28px, 4cqw, 52px);
+}
+.maker-part {
+  display: grid;
+  grid-template-columns: clamp(38px, 5.4cqw, 62px) minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(12px, 1.8cqw, 22px);
+}
+.maker-part svg {
+  width: 100%;
+  fill: none;
+  stroke: var(--m-chalk);
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.maker-part path {
+  stroke-dasharray: 1;
+  transition: stroke-dashoffset 1s ease-in-out;
+}
+.maker .maker-part p {
+  max-width: none;
+  color: var(--m-chalk);
+  font:
+    400 clamp(17.5px, 2.02cqw, 25px) / 1.42 'Chalk',
+    var(--font-body, sans-serif);
+}
+.maker-part i {
+  display: inline-block;
+}
+.maker-part .is-yellow {
+  color: #ffe033;
+  font-weight: 700;
+}
+.maker-chalk {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 9px;
+  height: 30px;
+  opacity: 0;
+  pointer-events: none;
+}
+.maker-chalk::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--m-ink);
+  border-radius: 3px;
+  background: #fff;
+  transform-origin: 0 0;
+  rotate: -48deg;
+}
+.maker.is-playing .maker-chalk {
+  opacity: 1;
+}
+/* Every word is written from the left to the right */
+.maker.is-live .maker-part i:not(.is-said) {
+  clip-path: inset(-20% calc((1 - var(--written, 0)) * 112% - 6%) -20% -4%);
+}
+.maker.is-live .maker-part:not(.is-on) path {
+  stroke-dashoffset: 1.02;
+  opacity: 0;
+}
+
+/* ---------- He and his desk ---------- */
+
+.maker .maker-me {
+  position: absolute;
+  z-index: 1;
+  right: 3cqw;
+  bottom: calc(var(--m-desk) - var(--m-photo) * 0.285);
+  width: var(--m-wide);
+  height: var(--m-photo);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transition: translate 0.8s cubic-bezier(0.2, 1.3, 0.4, 1);
+}
+.maker-me img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.maker-me:focus-visible {
+  outline: 4px solid #ffe033;
+  outline-offset: -4px;
+}
+.maker.is-waiting .maker-me {
+  translate: 0 74%;
+}
+.maker-voice {
+  position: absolute;
+  right: calc(3cqw + var(--m-wide) * 0.52 - var(--m-photo) * 0.47);
+  bottom: calc(var(--m-desk) + var(--m-photo) * -0.285 + var(--m-photo) * 0.63 - var(--m-photo) * 0.47);
+  width: calc(var(--m-photo) * 0.94);
+  aspect-ratio: 1;
+  fill: none;
+  stroke: #ffe033;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  transition:
+    scale 0.6s cubic-bezier(0.2, 1.5, 0.4, 1),
+    opacity 0.3s;
+}
+.maker.is-waiting .maker-voice {
+  scale: 0.4;
+  opacity: 0;
+}
+.maker-says {
+  position: absolute;
+  z-index: 3;
+  right: calc(3cqw + var(--m-wide) * 0.78);
+  bottom: calc(var(--m-desk) + var(--m-photo) * 0.5);
+  padding: 9px 15px 11px;
+  border: 4px solid var(--m-ink);
+  background: #fff;
+  font: 800 clamp(17px, 2cqw, 23px) / 1.15 var(--font-head, var(--head));
+  white-space: nowrap;
+}
+.maker-says[hidden] {
+  display: none;
+}
+.maker-says::after {
+  content: '';
+  position: absolute;
+  right: -13px;
+  bottom: 9px;
+  width: 16px;
+  height: 16px;
+  border: solid var(--m-ink);
+  border-width: 4px 4px 0 0;
+  background: inherit;
+  rotate: 45deg;
+}
+.maker-desk {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0;
+  height: var(--m-desk);
+  border-top: 5px solid var(--m-ink);
+  background:
+    linear-gradient(#d2904f 0 16px, var(--m-ink) 16px 20px, transparent 20px),
+    repeating-linear-gradient(90deg, transparent 0 calc(25% - 4px), rgba(10, 10, 10, 0.22) calc(25% - 4px) 25%), #a5642f;
+}
+.maker-name {
+  position: absolute;
+  right: calc(3cqw + var(--m-wide) * 0.52);
+  top: calc(50% + 10px);
+  padding: 0.3em 0.75em 0.38em;
+  border: 4px solid var(--m-ink);
+  background: #ffe033;
+  box-shadow: 5px 5px 0 var(--m-ink);
+  font: 800 clamp(18px, 2.4cqw, 28px) / 1 var(--font-head, var(--head));
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  translate: 50% -50%;
+}
+.maker-chai {
+  position: absolute;
+  right: calc(3cqw + var(--m-wide) * 1.09);
+  bottom: calc(100% - 14px);
+  width: clamp(34px, 4.6cqw, 54px);
+  stroke: var(--m-ink);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+.maker-books {
+  position: absolute;
+  left: clamp(30px, 5cqw, 62px);
+  bottom: calc(100% - 13px);
+  width: clamp(120px, 17cqw, 196px);
+  stroke: var(--m-ink);
+  stroke-width: 4;
+  stroke-linejoin: round;
+  font: 800 13px/1 var(--font-head, var(--head));
+}
+.maker-books text {
+  fill: var(--m-ink);
+  stroke: none;
+}
+.maker-steam {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .maker.is-playing .maker-voice {
+    animation: maker-turn 26s linear infinite;
+  }
+  .maker.is-playing .maker-voice path {
+    animation: maker-speak 0.7s ease-in-out infinite alternate;
+  }
+  .maker.is-playing .maker-voice path:nth-child(3n) {
+    animation-duration: 0.5s;
+  }
+  .maker.is-playing .maker-voice path:nth-child(4n + 1) {
+    animation-duration: 0.95s;
+  }
+  .maker.is-playing .maker-steam {
+    animation: maker-steam 1.4s ease-in-out infinite alternate;
+  }
+  .maker-says {
+    animation: maker-says 0.28s cubic-bezier(0.3, 1.7, 0.5, 1);
+  }
+}
+@keyframes maker-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes maker-speak {
+  from {
+    stroke-dasharray: 9 60;
+  }
+  to {
+    stroke-dasharray: 26 60;
+  }
+}
+@keyframes maker-steam {
+  from {
+    translate: 0 5px;
+    opacity: 0.4;
+  }
+  to {
+    translate: 0 -3px;
+  }
+}
+@keyframes maker-says {
+  from {
+    scale: 0.3;
+    opacity: 0;
+  }
+}
+
+/* A phone: first the board, then he at his desk below it */
+@container (max-width: 700px) {
+  .maker-stage {
+    --m-photo: min(84cqw, 400px);
+    --m-desk: min(25cqw, 116px);
+    --m-wide: calc(var(--m-photo) * 0.805);
+  }
+  .maker-board {
+    align-content: start;
+    gap: 14px;
+    min-height: 0;
+    padding: 32px 26px calc(var(--m-desk) + var(--m-photo) * 0.715 + 6px);
+  }
+  .maker .maker-part p {
+    font-size: clamp(17.5px, 4.9cqw, 22px);
+    line-height: 1.4;
+  }
+  .maker .maker-me {
+    right: 4cqw;
+  }
+  .maker-voice {
+    right: calc(4cqw + var(--m-wide) * 0.52 - var(--m-photo) * 0.47);
+    clip-path: inset(9% 0 0);
+  }
+  .maker-name {
+    right: calc(4cqw + var(--m-wide) * 0.52);
+    top: calc(50% + 2px);
+    font-size: clamp(18px, 5.4cqw, 25px);
+  }
+  .maker-books {
+    display: none;
+  }
+  .maker-chai {
+    right: auto;
+    left: 7cqw;
+    width: clamp(36px, 11cqw, 50px);
+  }
+  .maker-says {
+    right: auto;
+    left: 5cqw;
+    bottom: calc(var(--m-desk) + var(--m-photo) * 0.66);
+    font-size: 18px;
+  }
+  .maker-says::after {
+    right: 22px;
+    bottom: -13px;
+    border-width: 0 4px 4px 0;
+  }
+}
+@media print {
+  .maker .maker-part i {
+    clip-path: none !important;
+  }
+}

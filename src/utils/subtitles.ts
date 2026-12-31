@@ -185,41 +185,6 @@ export function findNextCue(
   return ans !== -1 ? cues[ans] : null;
 }
 
-export function exportBookmarksToMarkdown(
-  bookmarks: Bookmark[],
-  videoTitleMap: Record<string, string>
-): string {
-  const lines: string[] = [
-    '# Smart Video Player Pro — Study Notes & Bookmarks',
-    `_Exported on ${new Date().toLocaleString()}_`,
-    '',
-  ];
-
-  const grouped = new Map<string, Bookmark[]>();
-  for (const bm of bookmarks) {
-    const list = grouped.get(bm.videoId) ?? [];
-    list.push(bm);
-    grouped.set(bm.videoId, list);
-  }
-
-  grouped.forEach((items, videoId) => {
-    lines.push(`## ${videoTitleMap[videoId] ?? 'Video'}`);
-    lines.push('');
-    items
-      .slice()
-      .sort((a, b) => a.timestamp - b.timestamp)
-      .forEach((bm) => {
-        lines.push(`- **[${formatTime(bm.timestamp)}]** \`${bm.tag.toUpperCase()}\` — **${bm.title}**`);
-        if (bm.note.trim()) {
-          lines.push(`  > ${bm.note.trim().replace(/\n/g, '\n  > ')}`);
-        }
-      });
-    lines.push('');
-  });
-
-  return lines.join('\n');
-}
-
 export function exportCourseToObsidianMarkdown(
   playlist: Playlist,
   bookmarks: Bookmark[],
@@ -293,16 +258,4 @@ export function exportCourseToObsidianMarkdown(
   });
 
   return lines.join('\n');
-}
-
-export function downloadTextFile(filename: string, content: string, mime = 'text/plain;charset=utf-8') {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

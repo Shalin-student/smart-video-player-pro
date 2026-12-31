@@ -1,0 +1,469 @@
+/* Knowledge Universe: the library as a sky. The canvas paints the stars, here are only the parts that lie over it. */
+
+.universe {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  overflow: hidden;
+  background: var(--blue);
+  color: var(--ink);
+  animation: sky-in 0.35s ease;
+}
+[data-theme='obsidian'] .universe {
+  background: #0b0d16;
+}
+[data-theme='oled'] .universe {
+  background: #000;
+}
+[data-theme='alabaster'] .universe {
+  background: #eaf0f9;
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Only the sky comes closer. The whole page would become wider than the screen */
+@keyframes sky-nearer {
+  from {
+    scale: 1.05;
+  }
+}
+.universe > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  animation: sky-nearer 0.35s ease;
+}
+
+/* ---------- At the top ---------- */
+
+.universe-head {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: calc(14px + var(--safe-top)) calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
+  pointer-events: none;
+}
+.universe-head > * {
+  flex-shrink: 0;
+  pointer-events: auto;
+}
+.universe-switch {
+  border-width: var(--bw);
+  box-shadow: var(--shadow-sm);
+}
+.universe-switch button {
+  min-height: 40px;
+}
+.universe-search {
+  position: relative;
+  flex: 0 1 430px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 46px;
+  padding: 0 6px 0 13px;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.universe-search:focus-within {
+  outline: 3px solid var(--yellow);
+}
+.universe-search > svg {
+  flex-shrink: 0;
+}
+.universe-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.universe-search > button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.universe-results {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 9px) calc(-1 * var(--bw)) auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+}
+.universe-results button {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 13px;
+  border: 0;
+  border-top: var(--bw-thin) solid var(--line-soft);
+  background: none;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: left;
+}
+.universe-results li:first-child button {
+  border-top: 0;
+}
+.universe-results button.is-marked {
+  background: var(--hover);
+}
+.universe-results svg {
+  color: var(--ink);
+}
+.universe-results small {
+  max-width: 150px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.universe-none {
+  padding: 11px 13px;
+  border-top: var(--bw-thin) solid var(--line-soft);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.universe-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  margin-left: auto;
+  padding: 0 14px;
+  border: var(--bw) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--yellow);
+  color: var(--on-yellow);
+  box-shadow: var(--shadow-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.universe-head > .btn {
+  min-height: 46px;
+  width: 46px;
+}
+
+/* ---------- At the right side ---------- */
+
+.universe-tools {
+  position: absolute;
+  top: calc(84px + var(--safe-top));
+  right: calc(16px + var(--safe-right));
+  display: grid;
+  justify-items: end;
+  gap: 10px;
+}
+.universe-zoom {
+  display: grid;
+  gap: 10px;
+}
+
+/* ---------- What the stars mean ---------- */
+
+.universe-legend {
+  position: absolute;
+  left: calc(16px + var(--safe-left));
+  bottom: calc(16px + var(--safe-bottom));
+  display: grid;
+  gap: 9px;
+  max-width: calc(100% - 32px);
+  padding: 12px 44px 12px 14px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+}
+.universe-legend > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.universe-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.universe-legend p {
+  color: var(--muted);
+  font-weight: 600;
+}
+.universe-legend > button {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.moon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #0a0a0a;
+  border-radius: 50%;
+  background: var(--yellow);
+}
+.moon.is-cut {
+  background: var(--pink);
+}
+.moon.is-page {
+  background: var(--mint);
+}
+.moon.is-picture {
+  background: var(--orange);
+}
+.star-sign {
+  flex-shrink: 0;
+  width: 19px;
+  height: 19px;
+  clip-path: polygon(50% 0, 63% 35%, 100% 37%, 71% 59%, 81% 96%, 50% 75%, 19% 96%, 29% 59%, 0 37%, 37% 35%);
+  background: #a3a8d6;
+}
+.star-sign.is-dim,
+.star-sign.is-going {
+  width: 15px;
+  height: 15px;
+  border: 2px solid #0a0a0a;
+  border-radius: 50%;
+  clip-path: none;
+  background: #5b63b8;
+}
+.star-sign.is-going {
+  background: linear-gradient(90deg, var(--yellow) 50%, #ffffff 50%);
+}
+.star-sign.is-done {
+  background: #d9b900;
+}
+.star-sign.is-earned {
+  background: #f59e0b;
+}
+.universe-empty {
+  position: absolute;
+  left: 50%;
+  bottom: calc(9% + var(--safe-bottom));
+  translate: -50% 0;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(440px, calc(100% - 28px));
+  text-align: center;
+}
+.universe-empty h1 {
+  font: 800 24px/1.15 var(--font-head);
+  color: var(--ink);
+}
+
+/* ---------- Card of a star ---------- */
+
+.star-card {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  width: 296px;
+  padding: 13px 14px 12px;
+  color: var(--ink);
+  pointer-events: none;
+}
+.star-card.is-pinned {
+  pointer-events: auto;
+}
+.star-card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font: 800 17px/1.22 var(--font-head);
+}
+.star-card small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.star-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+.star-card-head small:last-child {
+  flex-shrink: 0;
+}
+.star-card.is-pinned .star-card-head {
+  padding-right: 26px;
+}
+.star-card-close {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.star-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.star-state.is-going {
+  background: var(--lavender);
+  color: var(--on-tint);
+}
+.star-state.is-done {
+  background: #fff3b0;
+  color: #0a0a0a;
+}
+.star-state.is-earned {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.star-card .meter > span {
+  background: var(--good);
+}
+.star-card-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.star-card-counts > span,
+.star-card-moon {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.star-card-moon b::first-letter {
+  text-transform: uppercase;
+}
+.star-card-moon .num {
+  margin-left: auto;
+  font-weight: 700;
+}
+.star-card-moons {
+  display: grid;
+}
+.star-card-moons button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 2px;
+  border: 0;
+  border-top: var(--bw-thin) solid var(--line-soft);
+  background: none;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+}
+.star-card-moons button:first-child {
+  border-top: 0;
+}
+.star-card-moons button:hover {
+  background: var(--hover);
+}
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 1080px) {
+  .universe-count > span {
+    display: none;
+  }
+}
+@media (max-width: 760px), (max-height: 480px) {
+  .universe-head {
+    gap: 8px;
+    padding: calc(10px + var(--safe-top)) calc(10px + var(--safe-right)) 8px calc(10px + var(--safe-left));
+  }
+  .universe-switch button {
+    padding: 0 11px;
+  }
+  .universe-switch span {
+    display: none;
+  }
+  .universe-search {
+    flex: 1;
+  }
+  .universe-results {
+    left: auto;
+    width: min(420px, calc(100vw - 20px));
+  }
+  .universe-tools {
+    top: calc(70px + var(--safe-top));
+    right: calc(10px + var(--safe-right));
+  }
+  .universe-tools .btn {
+    width: 46px;
+    padding: 0;
+  }
+  .universe-tools .btn > span {
+    display: none;
+  }
+  .universe-legend {
+    left: calc(10px + var(--safe-left));
+    bottom: calc(10px + var(--safe-bottom));
+    max-width: calc(100% - 20px);
+  }
+}
+@media (max-width: 620px) {
+  .universe-count {
+    position: absolute;
+    top: calc(100% + 2px);
+    left: calc(10px + var(--safe-left));
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .universe-results {
+    inset: calc(100% + 9px) -56px auto auto;
+  }
+  /* The card lies at the lower edge, where the thumb is */
+  .star-card.is-pinned {
+    inset: auto calc(10px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(10px + var(--safe-left));
+    width: auto;
+    translate: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .universe,
+  .universe > canvas {
+    animation: none;
+  }
+}

@@ -36,6 +36,17 @@ export function naturalCompare(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 }
 
+/** The order of a course on the disk, folder by folder. A path is, for example, `Chapter 2/01 Ratio.mp4`. */
+export function comparePaths(a: string, b: string): number {
+  const one = a.split('/');
+  const two = b.split('/');
+  for (let i = 0; i < Math.min(one.length, two.length); i++) {
+    const order = naturalCompare(one[i], two[i]);
+    if (order !== 0) return order;
+  }
+  return one.length - two.length;
+}
+
 // Extracts an explicit leading video number (e.g. "003 - SSC CGL..." -> badge: "003", cleanTitle: "SSC CGL...")
 // so the sidebar never duplicates numbers like "03 003 - ..."!
 export function extractLeadingVideoNumber(rawTitle: string): {
@@ -164,12 +175,19 @@ export function parseYouTubeUrl(url: string): { videoId?: string; playlistId?: s
 const VIDEO_EXTS = /\.(mp4|webm|ogv|ogg|mkv|mov|m4v|avi|3gp)$/i;
 const SUB_EXTS = /\.(srt|vtt)$/i;
 
+/**
+ * What a system puts next to the real files: notes of a Mac about every video (`._01 Ratio.mp4`), half downloads
+ * and the trash of a phone (`.pending-…`, `.trashed-…`), the trash of a USB stick.
+ */
+export const isHidden = (name: string): boolean => /^(\.|\$recycle\.bin$|system volume information$)/i.test(name);
+const isInSight = ({ name, webkitRelativePath: path }: File) => !(path ? path.split('/').slice(1) : [name]).some(isHidden);
+
 export function isVideoFile(file: File): boolean {
-  return file.type.startsWith('video/') || VIDEO_EXTS.test(file.name);
+  return (file.type.startsWith('video/') || VIDEO_EXTS.test(file.name)) && isInSight(file);
 }
 
 export function isSubtitleFile(file: File): boolean {
-  return SUB_EXTS.test(file.name);
+  return SUB_EXTS.test(file.name) && isInSight(file);
 }
 
 export interface NormalizedExternalMedia {

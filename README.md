@@ -1,281 +1,332 @@
-# Smart Video Player Pro
+<div align="center">
 
-A desktop-first, privacy-focused **web video learning studio** built with **React 19, TypeScript, Vite, Web Audio API, File System Access API, and IndexedDB** — engineered for self-learners studying large local course libraries, direct video streams, and YouTube lectures.
+<a href="https://shalinchaudhary.me/smart-video-player-pro/"><img src="docs/hero.svg" width="100%" alt="Smart Video Player Pro: the video player that studies with you. A drawn teacher writes at 1.1 times the speed, explains at 1.5, and drinks his chai at 1.8."></a>
 
-**Live Website:** [https://shalinchaudhary.me/smart-video-player-pro/](https://shalinchaudhary.me/smart-video-player-pro/)
+### [▶ Open the app](https://shalinchaudhary.me/smart-video-player-pro/#home) &nbsp;·&nbsp; [Watch the film](https://shalinchaudhary.me/smart-video-player-pro/film/) &nbsp;·&nbsp; [First steps and all keys](https://shalinchaudhary.me/smart-video-player-pro/guide/)
 
-> **No Backend · Zero Video Duplication · Desktop-First (`≥ 1024px`)**
-> Link multi-hundred-GB local course folders directly from your PC or external SSD without copying videos into browser storage, annotate paused frames with an MS-Paint studio, write multi-page lecture notebooks with a draggable video PiP, and export clean offline Landscape A4 PDFs.
+</div>
 
----
+You have a folder with 200 lectures, or a YouTube playlist that never ends, and an exam that does not wait. This player opens them, follows your teacher with the right speed, keeps every note at its second, and shows you how far you have come. It runs in the browser, on computers, tablets and phones, also without internet.
 
-## Table of Contents
+<img src="docs/facts.svg" width="100%" alt="0 uploads, 0 accounts, 0 ads, 0 rupees to pay">
 
-1. [Direct Local Folder Playback (Zero Duplication)](#1-direct-local-folder-playback-zero-duplication)
-2. [Cinema Player, Smart Adaptive Pace & Audio DSP](#2-cinema-player-smart-adaptive-pace--audio-dsp)
-3. [Closed Captions (CC) & Bulk `.SRT` / `.VTT` Subtitles](#3-closed-captions-cc--bulk-srt--vtt-subtitles)
-4. [Fullscreen Pause MS-Paint Studio](#4-fullscreen-pause-ms-paint-studio)
-5. [Fullscreen Whiteboard Notebook Mode](#5-fullscreen-whiteboard-notebook-mode)
-6. [Offline Landscape A4 PDF Export](#6-offline-landscape-a4-pdf-export)
-7. [Home Hub, Per-Playlist Analytics, Planner & Focus Timer](#7-home-hub-per-playlist-analytics-planner--focus-timer)
-8. [Data Safety, Backup & Recovery](#8-data-safety-backup--recovery)
-9. [4 Switchable Themes](#9-4-switchable-themes)
-10. [Keyboard Shortcuts](#10-keyboard-shortcuts)
-11. [Privacy Boundary & Honest Limitations](#11-privacy-boundary--honest-limitations)
-12. [Project Structure](#12-project-structure)
-13. [Local Development, Tests & Build](#13-local-development-tests--build)
+<a href="https://shalinchaudhary.me/smart-video-player-pro/film/"><img src="docs/film.webp" width="100%" alt="Moving scenes of the film: a play button with wings and little Taara fly through the clouds, a box is pulled around a board, two friends draw on one picture"></a>
 
----
+<div align="center">
 
-## 1. Direct Local Folder Playback (Zero Duplication)
+**[▶ Watch the film with sound](https://shalinchaudhary.me/smart-video-player-pro/film/)** · every button of the app in five minutes. Made for children, and for everybody who never reads a manual.
 
-- **File System Access API (`showDirectoryPicker`, read-only)**: Link entire local course folders or external SSDs directly. Only lightweight directory/file handles and study metadata are stored in IndexedDB — **video files, blobs, and ArrayBuffers are never copied into IndexedDB, Cache Storage, or OPFS**.
-- **On-Demand Streaming**: Plays local videos via `handle.getFile()` + `URL.createObjectURL()` and revokes unused object URLs automatically when switching lectures.
-- **Safe Folder Reconnection**: Automatically checks folder permissions via `queryPermission()`. After a browser restart or drive reconnect, a single-click **Reconnect Folder** (`requestPermission()`) or **Choose Folder…** relink restores playback while preserving every playlist ID, resume timestamp, bookmark, subtitle track, and watch heatmap.
-- **Honest Storage Breakdown**: `See My Progress → Storage` displays **Actual Browser Storage Used** separately from **Linked Original Videos on Disk**, plus a safe cleanup button for removing any legacy cached blobs without touching handles or study progress.
-- **Additional Media Sources**: Also supports individual local video files (`.mp4`, `.webm`, `.mkv`), direct external video URLs (with automatic CORS-safe fallback), and YouTube video/playlist links (auto-normalizing `watch`, `youtu.be`, `shorts`, and `live` URLs).
+</div>
 
----
+## This page is a lecture, too
 
-## 2. Cinema Player, Smart Adaptive Pace & Audio DSP
-
-- **Precision Playback Speed**: Smooth `0.25×` – `4.0×` playback for local/direct videos (up to `2.0×` on YouTube) with pitch preservation, quick preset buttons, right-click speed cycling, `<` / `>` keyboard shortcuts, and **Hold `Space` (`> 480 ms`)** for temporary `2.0×` speed.
-- **Smart Adaptive Speech Pace (`1.0×` ↔ `1.8×`)**: Analyzes live pre-EQ speech audio via Web Audio (with rolling P15/P90 noise-floor calibration for studio AC/fan hum) alongside subtitle word density and next-cue lookahead. Automatically speeds up slow pauses or board-writing moments up to `1.8×`, applies an instant zero-clip voice-onset brake back to `1.0×` during dense/fast explanations, holds `1.0×` after rewinding (**Focus Replay**), and runs distraction-free with no floating top-right status pill during playback.
-- **Web Audio 5-Band EQ & 300% Volume Boost**: Built-in 5-band equalizer (`60 Hz`, `230 Hz`, `910 Hz`, `3.6 kHz`, `14 kHz`), 6 presets (`Flat`, `Voice / Lecture`, `Deep Bass`, `Treble Clarity`, `Late Night`, `Cinema`), **Mono Mix** (fixes single-ear lecture recordings), up to `300%` gain boost, and a live 16-bar frequency spectrum visualizer.
-- **Waveform Seekbar & Rewatch Heatmap**: Decodes short local tracks (`≤ 30 min`, `≤ 45 MB`, abortable and cached in IndexedDB) into a 128-bar audio waveform paired with a 24-bucket personal rewatch intensity overlay, hover preview thumbnails, bookmark pins, chapter ticks, and `-10s` / `+10s` controls.
-- **Video Filters, Transform & Gestures**:
-  - Presets: `Standard`, `Cinema`, `Night Study`, `Whiteboard+`, `Dark Slides` (invert), plus Brightness, Contrast, Saturation, Zoom (`100%–200%`), `90°` Rotate, and Horizontal Flip.
-  - Mouse wheel over video: **right half** adjusts Volume (`±5%`), **left half** adjusts Brightness (`±5%`), and **`Shift + Wheel`** seeks (`±5s`).
-  - Live **Ambient Mode** glow, **Theater Mode**, Native Picture-in-Picture, and a **draggable 4-corner Mini-Player** that keeps video and audio running when navigating to Home, Analytics, Planner, or Guide.
-- **A–B Segment Loop & `.webm` Clip Export**: Mark `A` (`[`) and `B` (`]`) to repeat a tricky explanation continuously, or export the exact A–B segment as a `.webm` video clip.
-- **Flat Numbered Playlist Sidebar**: Keeps all imported lectures in one clean numbered list (`01, 02, ...`) with drag-and-drop reordering, accessible Move Up / Move Down buttons, OS Media Session hardware keys, Stats for Nerds (`D`), HD PNG frame snapshot (`Shift + S`), and **Undo Removed Lectures**.
+| Time | Chapter | |
+| --- | --- | --- |
+| `0:00` | [Your lectures](#000--your-lectures) | Folders, files, YouTube playlists |
+| `0:40` | [Smart speed](#040--it-listens-to-your-teacher) | Slow while he writes, fast in silence |
+| `1:20` | [Draw on the video](#120--pause-now-the-picture-is-your-paper) | Pens, shapes and words on the picture |
+| `1:50` | [Cut the board](#150--cut-the-board-keep-the-second) | A notebook that jumps back to the second |
+| `2:30` | [Watch together](#230--your-friend-sits-next-to-you-in-another-city) | One Play button for all of you |
+| `3:10` | [Your library is a sky](#310--your-library-is-a-sky) | Every lecture is a star |
+| `3:40` | [Jigyasu to GOD](#340--from-jigyasu-to-god) | 21 ranks, quests, a boss every week |
+| `4:20` | [Remember and plan](#420--remember-it-until-the-exam) | Flashcards, planner, honest numbers |
+| `4:50` | [On every screen](#450--on-every-screen) | Phones, tablets, four looks |
+| `5:10` | [Who made this](#510--who-made-this) | One student who was tired of pressing back |
+| `5:30` | [Everything else](#530--everything-else) | All keys, limits, code, version 2 |
 
 ---
 
-## 3. Closed Captions (CC) & Bulk `.SRT` / `.VTT` Subtitles
+## 0:00 · Your lectures
 
-- **Simple Single & Bulk `.SRT` / `.VTT` Upload**: Load a `.srt` or `.vtt` file for the current video, or use **Bulk Upload Folder (All Videos)** / **Bulk Upload `.SRT` / `.VTT` Files** to auto-match subtitles across every lecture in a playlist in one click.
-- **Clean, Distraction-Free Controls**: Toggle CC On/Off (`C`), switch between loaded caption languages/tracks, adjust caption text size (`S`, `M`, `L`, `XL`, `XXL`), and fine-tune timing sync (`-0.5s` / `Reset` / `+0.5s`) with YouTube karaoke timestamp cleanup — zero popups or clickable-text interruptions while watching.
+<img src="docs/player.webp" width="100%" alt="The player with the list of lectures">
+
+- **Pick the whole folder.** A course of 200 GB stays on your disk or USB stick. The app only remembers where it is, and folders inside the folder become chapters.
+- **Paste a YouTube playlist.** All its videos come at once, in the best quality that your internet can carry, without comments and without "up next".
+- **Nothing gets lost.** Every lecture keeps its place, its speed, its notes and its captions, also when the folder moves.
+
+## 0:40 · It listens to your teacher
+
+One speed for a whole lecture is always wrong: too fast while he writes, too slow while he looks for his chalk. **Smart Adaptive** reads the file a little ahead of the player, so the right speed is there before the next word begins.
+
+<img src="docs/speed.svg" width="100%" alt="One hour of a lecture as a strip: the speed is low while the teacher writes, higher while he explains, and highest in silence">
+
+It listens to the voice, looks for new lines on the board and for a face that looks at the class, and makes a soft plan from that. All of this happens on your computer. Or decide yourself: 0.25× to 4×, and hold <kbd>Space</kbd> for 2×.
+
+## 1:20 · Pause. Now the picture is your paper
+
+<img src="docs/pause-studio.webp" width="100%" alt="Writing and arrows on a paused lecture">
+
+Pause in fullscreen, and the tools come by themselves: nine brushes, 24 shapes, arrows, a fill bucket, text. With a pen, pressure changes the line, and the hand on the screen draws nothing. The green tick keeps the picture for the PDF of the lecture and plays on.
+
+## 1:50 · Cut the board. Keep the second
+
+<img src="docs/notebook.webp" width="100%" alt="Typed lines next to a piece of the board with a yellow time, and the lecture in a small window">
+
+Press <kbd>S</kbd>, pull a box around the part that matters, press Capture. It lands in your notebook without a word, and the lecture plays on. Later, click its yellow time: the video is back at exactly that second.
+
+## 2:30 · Your friend sits next to you. In another city
+
+<img src="docs/together.svg" width="100%" alt="Two friends in two cities. The ring that Asha draws grows on the screen of Ravi at the same second">
+
+Open a room and send the code. Now Play, Pause, jumps and the speed work for all of you **at the same second**. Everybody plays their own file in full quality: only tiny messages travel, never the video. Pause and draw, and your friends see the line while it grows.
+
+<img src="docs/together.webp" width="100%" alt="A room in the app: a drawing on the paused lecture, next to it the list of friends and the code of the room">
+
+<details>
+<summary><b>How can that work without a server?</b></summary>
+
+- The devices talk to each other directly (WebRTC). A guest measures how long a message needs, so it knows the exact second of the host. If its video is a bit late, it runs 1 to 6 % faster until it is there. In the tests, two browsers on one computer stay less than 0.05 seconds apart.
+- To find each other, they need a hello through a free public helper. The code of the room is the key: the helper only sees scrambled text.
+- No helper can be reached? *Invite with a text* sends the same hello through WhatsApp or any other chat.
+- Two networks that do not let their devices meet go on through the helper, a bit slower.
+- The app compares size, name and length of the video, and says so when a friend has another version.
+
+</details>
+
+## 3:10 · Your library is a sky
+
+<img src="docs/universe.webp" width="100%" alt="A playlist as a star sign with numbered stars. Taara sits at the next lecture">
+
+Every playlist is a star sign, every lecture a star. Finish one, and it lights up. **Taara**, the little star traveller, runs over all new ones and waits at the next. The small moons are your notes: click one, and you are at that moment.
+
+## 3:40 · From Jigyasu to GOD
+
+<img src="docs/way.webp" width="100%" alt="The road through seven drawn lands with the ranks">
+
+<div align="center">
+
+<img src="src/assets/ranks/jigyasu.webp" width="84" alt="Jigyasu"> <img src="src/assets/ranks/abhyasi.webp" width="84" alt="Abhyasi"> <img src="src/assets/ranks/sadhak.webp" width="84" alt="Sadhak"> <img src="src/assets/ranks/ekagra.webp" width="84" alt="Ekagra"> <img src="src/assets/ranks/chanakya.webp" width="84" alt="Chanakya"> <img src="src/assets/ranks/maharathi.webp" width="84" alt="Maharathi"> <img src="src/assets/ranks/chakravarti.webp" width="84" alt="Chakravarti"> <img src="src/assets/ranks/god.webp" width="84" alt="GOD">
+
+</div>
+
+21 Indian ranks stand on one long road. Every lecture that you **really watch** moves you on. Jumping to the end gives nothing. Three quests a day, a boss a week, Monk Mode for double points, and not one message while a lecture plays.
+
+## 4:20 · Remember it until the exam
+
+<img src="docs/progress.webp" width="100%" alt="Study time, streak and charts">
+
+Press <kbd>B</kbd> for a note at this second, and turn it into a flashcard that comes back just before you would forget it. The planner spreads a playlist over the days until your exam. *My progress* counts only real study.
+
+## 4:50 · On every screen
+
+<img src="docs/phones.webp" width="100%" alt="The app on phones">
+
+Phones have a player of their own, with large buttons and gestures. Tablets take a pen. Four looks: loud Neobrutalism, Obsidian, Alabaster, and black for OLED.
+
+## 5:10 · Who made this
+
+<img align="right" src="src/assets/maker/shalin-small.webp" width="112" alt="Shalin Chaudhary">
+
+Hello! I am **Shalin**. I am a student, and I learn from video lectures. Maybe like you.
+
+But my player did not know what studying is. Too fast while sir was writing, too slow while he was talking. And the next day it had forgotten where I stopped. So I built my own. It waits for the chalk. It keeps every note at its second. And it turns a long course into a game.
+
+First it was only for me. Now it is yours too, and it costs nothing. [Watch my story](https://shalinchaudhary.me/smart-video-player-pro/#story). And if it helps you, give it a star and send it to one friend who studies.
 
 ---
 
-## 4. Fullscreen Pause MS-Paint Studio
+## 5:30 · Everything else
 
-Pausing inside **Fullscreen** unlocks a full-featured, single-row MS-Paint annotation ribbon directly over the paused video frame — while automatically shutting off disruptive playback shortcuts (`F`, `T`, `M`, `B`, `J`, `L`, `0`–`9`) so typing or drawing never triggers accidental actions.
+<details>
+<summary><b>⌨️ All keys</b></summary>
 
-- **Precision MS-Paint `Select` Tool**: Drag a rectangular marquee to select **only the exact drawn region** (crossing straight lines and freehand strokes are clipped cleanly along the marquee edges without grabbing outside shapes!), `Shift + Click` to toggle items, resize using all **8 white square handles** (`NW`, `N`, `NE`, `E`, `SE`, `S`, `SW`, `W`), move groups, recolor live, copy/cut/paste/duplicate (`Ctrl+A/C/X/V/D`), delete (`Delete`/`Backspace`), nudge with Arrow keys, or **hold `Space` + drag** (Hand-Clone mode) to pull unlimited copies.
-- **Tools, 9 MS-Paint Brushes & Left-Edge Sliders**: Pencil (with crisp MS-Paint pencil cursor), true interior **Fill Bucket** (fills inside hollow/filled shapes, closed hand-drawn loops, and text boxes), Text Box (`Tab` shortcut; click anywhere to place, `Enter` prints onto the canvas, `Shift + Enter` inserts a newline, rich formatting `px` / Bold / Italic / Underline / Strike / Align / Fill), Eraser, Eyedropper, Zoom, **9 Windows 11 MS-Paint Brush Styles** (`Brush`, `Calligraphy brush`, `Calligraphy pen`, `Airbrush`, `Oil brush`, `Crayon`, `Marker`, `Natural pencil`, `Watercolor brush`), and sleek **left-edge vertical Size (`1–32 px`) & Opacity (`10–100%`) sliders**.
-- **24 Vector Shapes**: Line, Dashed Line, Arrow, Double Arrow, Curved Arc, Rectangle, Rounded Rectangle, Oval, Triangle, Right Triangle, Diamond, Pentagon, Hexagon, Octagon, Parallelogram, Star, Cross, X–Y Axes, Curly Bracket, Callout, and 4 Block Arrows (Right, Left, Up, Down).
-- **20-Color Swatch Palette + Custom Picker** and wide, easy-to-click vertical **History** (`Undo`, `Redo`, `Clear`).
-- **Studio Utilities & Animated Physical-Keyboard Calculator**: Slide-in Studio Sidebar (`Notes & PDF Queue`, `FX / EQ`, `Focus Timer`), green **`✓` Save-to-PDF Queue** button, Full Screenshot, working **Area Crop Screenshot** (drags spotlight box, downloads cropped image immediately, and queues it for PDF), Quick Note Pad, **draggable animated Scientific Calculator with full physical keyboard support** (`0–9`, `+ - * / % ^ ( )`, `Enter`, `Backspace`, `C`, `Esc`), and 1-click **PDF** export.
-- **Quick Bookmark Note (`B`)**: Press `B` during playback to pause, capture the current video frame thumbnail, write a timestamped note, save it to Studio Tools Notes, and resume.
+These keys do nothing while you type or draw.
 
----
-
-## 5. Fullscreen Whiteboard Notebook Mode
-
-Launch **Notebook Mode** right from the fullscreen controls to write structured multi-page lecture notes without leaving the player.
-
-- **Full-Width Multi-Page Paper**: Up to **100 virtualized pages** per lecture with `Lined`, `Plain`, or `Grid` paper styles. Scrolling past the bottom of the last page automatically adds a fresh page.
-- **Click-Anywhere Full-Row Paper Cursor**: Click literally anywhere on a page (including margins and top/bottom rows) to place a blinking cursor sized to the exact ruled line height on lined paper and start typing immediately (`Enter` commits the line and moves to the next row; `Shift + Enter` adds a newline), with inline formatting (`A-` / `px` / `A+`, Bold, Italic, Underline, Strike, Align).
-- **Full MS-Paint Drawing Ribbon**: Shares the same single-row ribbon (precision-clipping `Select` marquee / 8-handle resize / clipboard / Hold-`Space` clone, Pencil, interior Fill Bucket, Highlighter, Eraser, **9 MS-Paint Brushes** + left-edge vertical **Size & Opacity sliders**, all **24 Shapes**, 20+ colors, wide vertical Undo/Redo, Paper Style selector, and animated physical-keyboard Calculator), plus vertically stacked top-right in-page `Clear`/`Delete` controls and a clean bottom-right `Page N` label.
-- **Draggable, Minimizable & Maximizable Corner Video PiP**: Keep watching or listening to the lecture in a movable floating corner window while writing. Minimize shrinks it to a compact `AUDIO` pill; closing it pauses playback; clicking **`Back to Video`** returns directly to Fullscreen and resumes playback automatically.
-- **Auto-Hiding Footer & RAM-First Drafts**: The bottom bar auto-hides like a desktop taskbar while writing and slides back when you move the cursor to the bottom edge — offering **`Back to Video`**, instant **`Page 1`** jump, page selector, **`+ Add Page`**, and **`Save & PDF`**. Active drafts stay in RAM (zero disk writes while typing/drawing) and persist vector pages to IndexedDB when you export PDF.
-
----
-
-## 6. Offline Landscape A4 PDF Export
-
-- **100% Client-Side PDF 1.4 Generator**: Zero third-party PDF packages and zero internet connection required (`src/lib/pdfExport.ts` & `src/lib/whiteboardExport.ts`).
-- **Clean Landscape A4 Output (`842 × 595 pt`)**: Exports both paused video study slides (with all vector drawings/text flattened over the frame) and multi-page whiteboard notebooks as full-bleed Landscape A4 sheets in natural page/creation order with a minimal single-line micro-footer.
-
----
-
-## 7. Home Hub, Per-Playlist Analytics, Planner & Focus Timer
-
-- **Home Hub**: Live digital clock, daily study streak & goal progress bar, instant search + `Ctrl + K` Command Palette, playlist filters (`All`, `Local`, `In Progress`, `Notes`), custom playlist cover uploader (local image, URL, or studio gradient), **Customize Hub & Theme** modal (edit both Home Heading and Home Subtitle, theme, card layout, and custom daily goal up to `1440m`), and an optional **Local Profile + 4–6 digit PIN Lock Screen**.
-- **Per-Playlist & Global Analytics (`#analytics`)**: Clean, animated progress dashboard tracking **All Playlists** or any individual playlist independently. Features honest **50-minute minimum daily streaks**, **30-minute honest Completion ETA gating** (never fabricates ETAs from a few minutes of watch time), custom unlimited daily goals (`5–1440 min`), adaptive **Monthly** and **365-Day Yearly** study heatmaps anchored to each playlist's **`START`** date, **8 Tiered Milestones & Badges** (`Bronze → Silver → Gold → Diamond` with live progress bars), **Course Watch-Time Donut**, **6-Month Watch Velocity**, **Time Saved**, and **Storage Manager**.
-- **Study Planner (`#planning`)**: Calendar scheduler with bulk multi-lesson scheduling, status tracking (`Scheduled`, `In Progress`, `Completed`, `Missed`), and automatic completion sync when you finish lectures.
-- **Focus / Sleep Timer & Break Screen**: App-level wall-clock timer (keeps running even if the Studio Sidebar is closed) with presets + custom minute input and optional auto-pause at `0:00` that opens an animated full-screen break overlay (*Keep Break · Eat Food · Go to Walk* with Stay Paused, Resume, or `+15 min`).
-
----
-
-## 8. Data Safety, Backup & Recovery
-
-- **IndexedDB Primary + Compact Mirror**: Saves full library state in IndexedDB (`smart-video-player-pro-state`) with a lightweight `localStorage` fallback mirror and throttled **live playback progress** saves that persist resume timestamps without rewriting heavy playlists on every second.
-- **Versioned SHA-256 JSON Backup & Restore**: Export your entire workspace (playlists, progress, notes, bookmarks, whiteboard pages, settings, planner, daily stats) to a checksum-verified `.json` file. Restoring previews counts beforehand, saves an automatic safety copy, verifies integrity across reload, and supports **1-click Undo last restore**.
-- **Cross-Tab Protection & Undo Removed Lectures**: Detects simultaneous open tabs to prevent accidental overwrites (`TabNotice`), and shows an **Undo** bar after deleting lectures so accidental removals can be restored cleanly.
-- **Installable Desktop PWA & Offline App Shell**: Subpath-scoped Web App Manifest (`manifest.webmanifest` with `192×192`, `512×512`, and maskable PNG icons) + Service Worker (`sw.js`, network-first HTML + media byte-range bypass). Install via **`☰` Quick Menu → `INSTALL DESKTOP APP`**, **`Ctrl + K` → `Install Desktop App (PWA)`**, or your browser's native address-bar install icon to launch Smart Video Player Pro as a standalone desktop window that works offline for local folders, Paint Studio, Notebook Mode, and PDF exports. Automatically hides once running in standalone app mode.
-
----
-
-## 9. 4 Switchable Themes
-
-Switch anytime from **Customize**, the **`☰` Quick Menu**, the **Local Sign-In Screen**, or **`Ctrl + K`**:
-
-1. **Neobrutalism** *(Default)* — High-contrast cream drafting canvas, electric cobalt headers, yellow accent blocks, crisp black borders, and hard offset shadows.
-2. **Studio Obsidian** — Dark graphite cinema workspace with indigo/amber hairline accents.
-3. **Swiss Alabaster** — Clean daylight editorial light theme.
-4. **Midnight OLED** — True `#000000` pure black theme for OLED displays.
-
----
-
-## 10. Keyboard Shortcuts
-
-### Playback, Audio & Global Navigation
-
-| Shortcut | Action |
+| Key | What it does |
 | --- | --- |
-| `Space` (Tap / Hold) | Play / Pause on tap · Hold (`> 480 ms`) for temporary `2.0×` speed |
-| `K` | Play / Pause |
-| `←` / `→` | Seek `±5` seconds |
-| `J` / `L` | Seek `±10` seconds |
-| `,` / `.` | Step backward / forward 1 frame (when paused) |
-| `0` – `9` | Jump to `0%` – `90%` of the video |
-| `<` / `>` | Decrease / increase speed (`±0.25×`, up to `4.0×` local / `2.0×` YouTube) |
-| `↑` / `↓` | Volume `±5%` |
-| `Shift + ↑` / `↓` | Brightness `±5%` |
-| `M` | Mute / Unmute |
-| `[` / `]` / `\` | Set A–B Loop Start (`A`), End (`B`), or Clear loop |
-| `B` | Pause & open Quick Bookmark Note (saves with frame thumbnail) |
-| `Shift + S` | Save HD PNG Frame Snapshot |
-| `C` | Toggle Closed Captions |
-| `X` | Mark lesson Completed / Unwatched |
-| `P` / `N` | Previous / Next lesson in playlist |
-| `T` / `F` / `I` | Theater Mode / Fullscreen / Picture-in-Picture |
-| `D` | Toggle Playback Telemetry (Stats for Nerds) |
-| `Ctrl + K` | Open Global Command Palette (themes, speeds, lessons, bookmarks, views) |
-| `Alt + 1..5` | Switch views (`1` Player, `2` Home, `3` Analytics, `4` Planner, `5` Guide) |
-| `?` | Open Shortcuts & Guide |
+| <kbd>Space</kbd> <kbd>K</kbd> | Play or pause. Hold <kbd>Space</kbd> for 2× |
+| <kbd>←</kbd> <kbd>→</kbd> and <kbd>J</kbd> <kbd>L</kbd> | 5 and 10 seconds back or forward |
+| <kbd>,</kbd> <kbd>.</kbd> | One picture back or forward |
+| <kbd>0</kbd> … <kbd>9</kbd> | Jump to 0 % … 90 % |
+| <kbd>&lt;</kbd> <kbd>&gt;</kbd> | Slower or faster |
+| <kbd>P</kbd> <kbd>N</kbd> | Previous or next lecture |
+| <kbd>X</kbd> | Lecture finished, or not |
+| <kbd>[</kbd> <kbd>]</kbd> <kbd>\</kbd> | Start and end of a part that repeats, and stop repeating |
+| <kbd>↑</kbd> <kbd>↓</kbd>, with <kbd>Shift</kbd> | Volume, brightness |
+| <kbd>M</kbd> <kbd>C</kbd> | Sound off, captions |
+| <kbd>F</kbd> <kbd>T</kbd> <kbd>I</kbd> | Fullscreen, wide view, small window |
+| <kbd>B</kbd> | Write a note at this second |
+| <kbd>S</kbd> | Cut a part out of the picture for the notebook. <kbd>Enter</kbd>: capture it |
+| <kbd>Shift</kbd> + <kbd>S</kbd> | Save the picture as a file |
+| <kbd>D</kbd> | Technical details of the video |
+| <kbd>Ctrl</kbd> + <kbd>K</kbd> | Search lectures, notes and commands |
+| <kbd>Alt</kbd> + <kbd>1</kbd> … <kbd>7</kbd> | Player, Home, Progress, Planner, Guide, Rank, Universe |
+| <kbd>?</kbd> | The guide with all keys, also those for drawing |
 
-### Fullscreen Pause Studio & Notebook Mode
+The mouse wheel changes the volume on the right half of the picture and the brightness on the left half.
 
-| Shortcut | Action |
+</details>
+
+<details>
+<summary><b>🎬 The player in detail</b></summary>
+
+- **The speed stays where you set it**, from 0.25× to 4×: after a jump, after a pause, in the next lecture and after a restart. The voice keeps its pitch. Browser extensions for speed cannot take it over.
+- **Next and Auto-play** start the next lecture at once. Repeat one lecture, the whole playlist, or only a part between two points. That part can be saved as a clip.
+- **YouTube in its best quality.** YouTube decides by itself how sharp a video is: by the size of the player and the speed of the internet. So the app shows it a player as large as a 4K screen. To save data, switch *Best YouTube quality* off in the settings of the player.
+- **Sound:** louder up to 300 %, five-band equalizer with presets for lectures, and the same sound in both ears for recordings that play on one side only.
+- **Picture:** brightness, contrast, colour, warmth, zoom, rotate, mirror, and presets such as *Clear board* and *Dark slides*.
+- **Captions** (`.srt`, `.vtt`) find their lecture by name or number, in several languages, with five text sizes and a timing correction.
+- **Wide view, fullscreen, a mini player** on the other pages, and the small window of the browser over other programs.
+- **Broken downloads** are no dead end. The player jumps over a damaged place and goes on behind it. It tells you when the end of a file is missing, or when your browser does not know its sound or its picture.
+- **Study timer** with any number of minutes. At the end the video stops, and a full screen reminds you to take a break.
+
+</details>
+
+<details>
+<summary><b>🧠 Smart Adaptive in detail</b></summary>
+
+| What happens in the lecture | Speed |
 | --- | --- |
-| `Tab` | Open / commit Text Box (Video Pause Studio) |
-| `Enter` / `Shift + Enter` | Print text to canvas & advance row / Insert newline inside text box |
-| `Space` (Tap / Hold) | Video Pause: tap to Resume · Hold (`≥ 260 ms`) + drag to **Hand-Clone** elements (works in both Pause Studio & Notebook) |
-| `Ctrl + Z` / `Ctrl + Y` | Undo / Redo (`Ctrl + Shift + Z` also Redoes) |
-| `Ctrl + A` / `C` / `X` / `V` / `D` | Select All / Copy / Cut / Paste / Duplicate selected elements |
-| `Delete` / `Backspace` | Delete selected elements |
-| `Arrow Keys` (`Shift + Arrows`) | Nudge selected elements (`4 px` / `16 px`) |
-| `Esc` | Cancel active text box, clear selection, or exit active tool |
+| The teacher writes on the board | 1.0× to 1.2× |
+| He looks at the class and explains | 1.25× to 1.75× |
+| Nobody in the picture, slides: fast talk | 1.0× |
+| Nobody in the picture, slides: slow talk, silence | up to 1.8× |
 
----
+1. A background worker reads the **file ahead of the player**. Watching only the running video would always be too late.
+2. **The sound:** it measures the loudness of the room and of the voice again every few seconds, and counts how dense the speech is. A fan, a quiet microphone or another teacher needs no setting.
+3. **The picture:** every few seconds it looks at one small picture. Thin new lines that stay on the board are writing. A small face finder knows whether somebody looks to the front. Dark, green and white boards, slides and tablets work.
+4. Both become one speed plan. It is saved, so the next time it is there at once.
+5. The speed fades from one part to the next within one to two seconds. If you jump back, that part plays at 1.0× the second time.
 
-## 11. Privacy Boundary & Honest Limitations
+YouTube does not give its sound and picture to other websites. There the app uses captions, if you have added them.
 
-- **What stays strictly on your device**: Local video files, folder/file handles, playlists, resume timestamps, visual bookmarks, whiteboard notebook pages, cover images, daily study analytics, planner schedules, and JSON backups stay locally in your browser (IndexedDB + File System Access API) with **zero backend servers and zero tracking**.
-- **When network requests occur**:
-  - Playing YouTube embeds or external direct video URLs connects directly to those hosts.
-  - Loading Google Fonts on first visit (cached by the browser/service worker).
-- **Platform & Browser Limits**:
-  - **Desktop-only layout (`≥ 1024px`)**: Designed for laptop/PC screens; smaller viewports display a desktop notice.
-  - **Persistent Direct Folder Playback**: Requires a Chromium browser with the File System Access API (Chrome / Edge / Brave). Other browsers fall back to session file input.
-  - **YouTube Embeds**: Subject to YouTube's native player limits (max `2.0×` speed, standard YouTube embed branding, and uploader embed permissions).
+</details>
 
----
+<details>
+<summary><b>✏️ Drawing and notebook in detail</b></summary>
 
-## 12. Project Structure
+- **Draw:** pencil, nine brushes (brush, two calligraphy pens, airbrush, oil, crayon, marker, natural pencil, watercolour), eraser, 24 shapes, colour picker, and a fill bucket that fills only the inside of a closed area.
+- **Select** takes exactly what is inside the box, even if it has to cut a line. Move it, resize it with eight handles, copy it, or change its colour. Hold <kbd>Space</kbd> and pull to get a copy of anything.
+- **Text:** press <kbd>Tab</kbd> and type. <kbd>Enter</kbd> places the text, <kbd>Shift</kbd> + <kbd>Enter</kbd> starts a new line.
+- **Like paper:** in the notebook, click anywhere and type. Lined, plain or squared, up to 100 pages for each lecture. Scroll on at the end, and a new page is there.
+- **Pieces of the board** are pictures like any other. Press <kbd>S</kbd> twice for a box around the whole board, without the teacher and the title bar.
+- **Save & PDF** makes a landscape PDF and stores the pages in the browser. Until then the pages are a draft in memory, which keeps the disk of small computers free. The app asks before you close it with unsaved pages.
+
+</details>
+
+<details>
+<summary><b>🏆 Rank and quests in detail</b></summary>
+
+- **One number for all your study.** Everybody starts at 0, and the first lectures bring the largest jumps. As in chess, every lecture is an opponent, and long ones are stronger. The road ends with GOD at 10,000: nothing is above him.
+- **Only real watching counts.** A lecture gives rating once, when at least 80 % of it was really played. Ticking it off, a loop, another tab or an empty chair give nothing.
+- **Three new quests every day,** made from your own playlists and your usual pace. All three open a surprise box.
+- **A boss every week.** Every honest minute is one hit. Beating him gives a streak shield, which saves your streak on a day off, and the medal of this month.
+- **Combo.** Focus blocks of 25 minutes and finished lectures in a row raise all points to 1.5×, 2× and 3×.
+- **Monk Mode** hides the list of lectures and all messages. A session of 25, 50 or 90 minutes without leaving gives double points.
+- **Ghost race** against yesterday and against your best day, **records**, **playlist levels** and twelve **milestones**.
+- **Store:** XP buy colours, parties, frames and titles. They cost no money.
+- **Focus Wrapped:** your week, month or year as a picture for a story.
+- **Friends without a server:** send your code of the week in any chat, and compare.
+
+A week without study costs a few points, but never a rank that you have reached.
+
+</details>
+
+<details>
+<summary><b>💾 Your data</b></summary>
+
+- Videos, notes, playlists and progress stay on your device. There is no server of ours, no tracking and no advertising.
+- **Backup** in one file with a checksum. Before a restore you see what is inside, a safety copy is made, and the restore can be undone.
+- **Two tabs** cannot overwrite each other. **Undo** brings back removed lectures. If the app ever stops with an error, that screen can still save a backup.
+
+| Browser | Your folder is remembered |
+| --- | --- |
+| Chrome, Edge and most other Chromium browsers on a computer | Yes |
+| Brave | Only after you switch on *File System Access API* in `brave://flags` |
+| Chrome on Android | Yes, in current versions |
+| Firefox, Safari, all browsers on iPhone and iPad | No. Choose the files again after a new start. Progress and notes stay |
+
+**Install it:** *Menu → Install app*, or search for "install" with <kbd>Ctrl</kbd> + <kbd>K</kbd>.
+
+</details>
+
+<details>
+<summary><b>⚠️ Honest limits</b></summary>
+
+- A browser can play only the formats that it knows. Some `.mkv` files have sound or video that no browser can play.
+- YouTube tells other apps only the first 200 videos of a playlist, allows at most 2×, needs internet, and some videos may not be shown on other websites.
+- With slow internet, YouTube lowers the quality by itself. No website can change that.
+- YouTube hides its picture from other apps. To cut something out of it, the browser asks once whether the app may see its own tab. Without that, the notebook gets the title picture with the time.
+- In a room, the devices talk to each other directly, as in a video call. Give the code only to people you know. The free helpers belong to others, so once in a while they may not answer. Then *Invite with a text* still works.
+- A backup is a readable file, and a code for friends holds your name, rating, study time of this week and streak. The PIN keeps curious people away, but it does not encrypt your data.
+
+</details>
+
+<details>
+<summary><b>🛠️ For developers</b></summary>
+
+Built with React 19, TypeScript, Vite, WebCodecs, the Web Audio API, WebRTC, the File System Access API and IndexedDB. Needs Node.js 20.12 or newer.
+
+```bash
+npm install
+npm run dev            # http://localhost:5199
+npm test               # unit tests
+npm run test:browser   # tests in a real Chrome, with real lectures
+npm run build          # types and production build
+npm run preview        # look at the build
+```
+
+On Windows, a double-click on `start.bat` gets everything ready and opens the finished app at `http://localhost:5300`. The browser tests use the Chrome of your computer. If it is not found, set `CHROME_PATH`. Set `SHOW_BROWSER=1` to watch them. For a website in a subfolder, such as GitHub Pages: `VITE_BASE_PATH=/smart-video-player-pro/ npm run build`.
+
+Every branch and every pull request is checked on GitHub, on Linux and on Windows. A push to `main` runs the same checks and updates the website only when all of them pass.
 
 ```text
-smart-video-player-v2/
-├── .github/workflows/deploy.yml       # Automated Node 24 GitHub Pages deployment
-├── public/
-│   ├── cursors/                       # Custom pointer & theme cursor assets
-│   ├── apple-touch-icon.png           # 180×180 touch icon
-│   ├── icon-192.png                   # 192×192 PWA app icon
-│   ├── icon-512.png                   # 512×512 PWA app icon
-│   ├── icon-maskable-512.png          # 512×512 maskable PWA app icon
-│   ├── logo.svg                       # Vector app icon
-│   ├── manifest.webmanifest           # Subpath-safe Desktop PWA manifest
-│   └── sw.js                          # Service worker (network-first HTML + Range/media bypass)
-├── src/
-│   ├── App.tsx                        # Root state, hash routing, IDB sync, backup, timer, modals
-│   ├── main.tsx                       # React 19 mount, ErrorBoundary, Service Worker registration
-│   ├── types/player.ts                # Core TypeScript domain types
-│   ├── components/
-│   │   ├── VideoPlayerStage.tsx       # Cinema player, waveform, shortcuts, A-B loop, mini-player
-│   │   ├── PauseStudyOverlay.tsx      # Fullscreen Pause MS-Paint Studio ribbon & vector canvas
-│   │   ├── FullscreenNotebookOverlay.tsx # Multi-page whiteboard notebook, live caret & draggable PiP
-│   │   ├── PaintShapeGlyph.tsx        # Crisp SVG glyphs for all 24 Paint shapes
-│   │   ├── PaintBrushDock.tsx         # 9 MS-Paint brush gallery & left-edge Size/Opacity sliders
-│   │   ├── StudyCalculator.tsx        # Animated draggable calculator with physical keyboard support
-│   │   ├── CaptionOverlay.tsx         # Clean non-intrusive .SRT/.VTT Closed Captions overlay
-│   │   ├── InspectorPanel.tsx         # Studio Tools drawer (Notes/PDF Queue, FX/EQ, Focus Timer)
-│   │   ├── SleepBreakOverlay.tsx      # Full-screen Focus/Sleep timer break reveal
-│   │   ├── PlaylistSidebar.tsx        # Flat numbered playlist + drag/button reordering
-│   │   ├── HomeView.tsx               # Playlist Hub, live clock, streak, filters & search
-│   │   ├── AnalyticsView.tsx          # Per-playlist & global heatmaps, ETA, Time Saved & Storage
-│   │   ├── PlanningView.tsx           # Bulk calendar study scheduler
-│   │   ├── BackupRestorePanel.tsx     # SHA-256 JSON Backup, Preview, Restore & Undo UI
-│   │   ├── ReconnectDialog.tsx        # Safe folder relink / permission dialog
-│   │   ├── ImportModal.tsx            # Direct folder, files, bulk subtitles & URL/YouTube importer
-│   │   ├── CustomizeModal.tsx         # Hub title/theme/layout customizer & local profile/PIN
-│   │   ├── PlaylistEditorModal.tsx    # Cover image uploader, gradients & playlist metadata editor
-│   │   ├── LocalLoginScreen.tsx       # Optional local profile & PIN lock screen
-│   │   ├── CommandPalette.tsx         # Ctrl+K global command & search modal
-│   │   ├── PwaInstallModal.tsx        # Desktop PWA install dialog & browser fallback guide
-│   │   ├── DocsAndShortcutsView.tsx   # In-app shortcuts reference & guide
-│   │   ├── TabNotice.tsx              # Multi-tab write protection banner
-│   │   ├── UndoBar.tsx                # Undo Removed Lectures recovery toast
-│   │   └── ErrorBoundary.tsx          # Crash recovery screen with JSON backup export
-│   ├── lib/
-│   │   ├── adaptivePace.ts            # Smart Adaptive Speech Pace engine (1.0×–1.8×)
-│   │   ├── audioEngine.ts             # Web Audio 5-band EQ, 300% boost, mono mix, pre-EQ VAD
-│   │   ├── pauseCanvas.ts             # Vector engine, 24 shapes, 9 brushes, interior fill & region clip
-│   │   ├── pdfExport.ts               # Offline client-side Landscape A4 PDF 1.4 builder
-│   │   ├── whiteboardExport.ts        # Whiteboard page model, paper renderer & PDF exporter
-│   │   ├── subtitleMatcher.ts         # Bulk playlist .srt/.vtt auto-matcher
-│   │   ├── fsHandles.ts               # Persistent File System Access API directory handles
-│   │   ├── mediaVault.ts              # File handles + safe legacy cached-blob cleanup
-│   │   ├── relink.ts                  # Safe folder/file reconnection without progress loss
-│   │   ├── idbStore.ts                # IndexedDB persistence & storage quota helper
-│   │   ├── storage.ts                 # State defaults, sanitizer, streaks & compact LS mirror
-│   │   ├── liveProgress.ts            # Throttled live playback progress persistence
-│   │   ├── backup.ts                  # Versioned SHA-256 backup/restore & safety copies
-│   │   ├── tabSync.ts                 # Cross-tab synchronization guard
-│   │   ├── removedLectures.ts         # Soft-delete buffer for Undo Removed Lectures
-│   │   ├── playlistAnalytics.ts       # Per-playlist adaptive start date & heatmap engine
-│   │   ├── lectureIntelligence.ts     # Course ETA, Time Saved & rewatch heatmap helpers
-│   │   ├── waveform.ts                # OOM-guarded 128-peak audio waveform extractor
-│   │   ├── youtubeBridge.ts           # YouTube IFrame Player API bridge
-│   │   ├── mediaSession.ts            # OS hardware media key integration
-│   │   ├── pwaInstall.ts              # Early beforeinstallprompt capture & standalone hook
-│   │   └── miniPlayer.ts              # 4-corner magnetic snapping & reorder helpers
-│   ├── utils/
-│   │   ├── format.ts                  # Time/bytes formatting, URL normalizer, image compression
-│   │   └── subtitles.ts               # SRT/VTT parser, karaoke stripper & Markdown export
-│   ├── styles/theme.css               # Design tokens, 4 themes, Paint ribbon, Notebook & Analytics CSS
-│   └── __tests__/                     # 20 Vitest unit test suites (121 tests)
-└── package.json
+src/
+├── App.tsx              Pages, windows, and what connects them
+├── app/                 Saving the library, local files, timer, messages
+├── player/              The player
+│   ├── VideoStage.tsx       Everything on and around the video
+│   ├── speed/               SpeedController: the only code that sets a speed
+│   ├── adaptive/            Smart Adaptive: reading ahead, planning, driving
+│   ├── cut/                 Cutting a part out of the video for the notebook
+│   └── studio/              Pause Studio
+├── together/            Watching with friends: rooms, clocks, drawing, chat
+├── universe/            The library as a sky, and Taara
+├── draw/                Drawing kit of Pause Studio and Notebook
+├── notebook/            Notebook pages
+├── game/                Rating, quests, boss, store, cards: rules without any screen
+├── components/          Home, progress, planner, flashcards, windows
+├── lib/                 Storage, backup, folders, captions, PDF, statistics
+├── styles/              One style sheet for each part, base.css for all
+├── serviceWorker.js     Offline use. The build adds the list of files
+└── __tests__/           Unit tests
+site/                    The front page, the film and the guide pages, written into HTML by the build
+e2e/                     Tests in a real Chrome
+docs/                    Pictures of this page
 ```
+
+Six ideas that keep it fast and reliable:
+
+- **One owner for the speed.** The room, hold, Smart Adaptive and your own choice are wishes to one `SpeedController`. Nothing else touches `playbackRate`.
+- **The clock lives outside React.** Time, speed and drawings are small stores. A playing video does not render the page again.
+- **Finished lines are never drawn again.** New ink goes on a small layer of its own, so a full page is as fast as an empty one.
+- **The game is made of plain functions** from one library to the next, and all of it is in the backup.
+- **One truth in a room.** The host is in the middle. Guests follow his clock and send wishes. Everything that comes from another device is checked before it is used.
+- **Each screen is loaded when it is needed**, with its own styles. The public pages need no script at all.
+
+The face finder is [pico](https://github.com/nenadmarkus/pico) by Nenad Markuš (MIT license, see `public/licenses/pico.txt`). The fonts are under the Open Font License (`public/licenses/fonts.txt`).
+
+</details>
+
+<details>
+<summary><b>⏪ Back to version 2</b></summary>
+
+Both versions read the same library, so you keep your progress in both directions. The last state of version 2 is kept in the branch [`version-2`](https://github.com/Shalin-student/smart-video-player-pro/tree/version-2). To put it back on the website:
+
+```bash
+git switch main
+git pull
+git restore --source=origin/version-2 --staged --worktree .
+git commit -m "Back to version 2"
+git push
+```
+
+`git revert HEAD` and another `git push` bring version 3 back.
+
+</details>
 
 ---
 
-## 13. Local Development, Tests & Build
-
-Requires **Node.js 20+** (deployed on GitHub Pages with Node 24).
-
-```bash
-# Install dependencies
-npm install
-
-# Start local dev server (http://localhost:5199)
-npm run dev
-
-# Run all 20 Vitest unit test suites (121 tests)
-npm test
-
-# Type-check & build production bundle
-npm run build
-
-# Preview production build on port 5199
-npm run preview
-```
-
-For subpath hosting (such as GitHub Pages), set `VITE_BASE_PATH`:
-
-```bash
-VITE_BASE_PATH=/smart-video-player-pro/ npm run build
-```
+<div align="center">
+<sub>© 2026 · made with ❤️ and ☕ by Shalin</sub>
+</div>

@@ -1,0 +1,226 @@
+/* Study plan */
+
+.plan-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.plan-facts .chip {
+  min-height: 34px;
+  padding: 0 13px;
+  font-size: 13px;
+}
+.planner .problem {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.planner .problem > div:first-of-type {
+  min-width: 200px;
+}
+.problem > .plan-missed {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.plan-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .plan-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.plan-day {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: clamp(48px, 6vw, 76px);
+  padding: 6px 8px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+  color: var(--ink);
+  line-height: 1.1;
+}
+.plan-day small {
+  align-self: flex-end;
+  font-size: 13px;
+  font-weight: 700;
+}
+.plan-day.is-planned {
+  background: var(--yellow);
+  color: var(--on-yellow);
+}
+.plan-day.is-done {
+  background: var(--mint);
+  color: var(--on-tint);
+}
+.plan-day.is-missed {
+  background: var(--pink);
+  color: var(--on-tint);
+}
+.plan-day.is-today b {
+  padding: 1px 5px;
+  margin: -2px -4px;
+  background: var(--blue);
+  color: var(--on-blue);
+}
+.plan-day[aria-pressed='true'] {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+@media (max-width: 640px) {
+  .plan-day {
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0;
+  }
+  .plan-day small {
+    align-self: center;
+    font-size: 11px;
+  }
+}
+
+.agenda {
+  display: grid;
+  gap: 12px;
+}
+.agenda article {
+  display: flex;
+  gap: 12px;
+  padding: 12px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sunken);
+}
+.agenda article.is-done {
+  background: var(--card);
+}
+.agenda article.is-done b {
+  text-decoration: line-through;
+}
+.agenda article > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.agenda b {
+  color: var(--ink);
+}
+.agenda small {
+  color: var(--muted);
+  font-weight: 600;
+}
+.agenda-check {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+.agenda-check[aria-pressed='true'] {
+  background: var(--mint);
+  color: var(--on-tint);
+}
+.agenda-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.agenda-tools .field {
+  flex: 1 1 110px;
+  width: 0;
+  min-width: 110px;
+  max-width: 170px;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-width: var(--bw-thin);
+  font-size: 13px;
+}
+@media (pointer: coarse) {
+  .agenda-check {
+    width: 38px;
+    height: 38px;
+  }
+  .agenda-tools .field {
+    min-height: 42px;
+    padding: 4px 6px;
+    font-size: 16px;
+  }
+}
+@media (max-width: 420px) {
+  /* Under the check box too, so that all three fit in one row */
+  .agenda-tools {
+    margin-left: -50px;
+  }
+  .agenda-tools .field {
+    letter-spacing: -0.05em;
+  }
+}
+
+.plan-form {
+  display: grid;
+  gap: 14px;
+}
+.plan-form .btn {
+  justify-self: start;
+}
+.plan-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+.plan-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.plan-weekdays .chip {
+  justify-content: center;
+  min-height: 38px;
+  padding: 0;
+}
+.plan-list {
+  max-height: 260px;
+  overflow-y: auto;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.plan-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--grid-line);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.plan-list span {
+  flex: 1;
+}
+.plan-list input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+}
+.plan-list svg {
+  flex-shrink: 0;
+  color: var(--good);
+}
