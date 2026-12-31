@@ -3,10 +3,13 @@ import { rankAt, START_RATING } from './ranks';
 export { START_RATING };
 
 /**
- * How much one result can change. Very high at the start: the first ranks come on the first day. It falls quickly,
- * and never to zero. With five hours a day, a new step comes every few days also at the top, and GOD after some seven months.
+ * How much one result can change. It falls quickly, and never to zero. With five hours a day, a new step comes every few
+ * days also at the top, and GOD after some seven months.
  */
-export const kFactor = (rating: number) => Math.round(24 + 230 * Math.exp((START_RATING - Math.max(START_RATING, rating)) / 480));
+const weight = (rating: number) => 24 + 230 * Math.exp(Math.min(0, 700 - rating) / 480);
+/** The first lectures count much more: an hour brings the first step, and four or five lectures the second rank. */
+const push = (rating: number) => 880 * Math.max(0, 1 - (rating / 1250) ** 2) ** 1.5;
+export const kFactor = (rating: number) => Math.round(weight(rating) + push(rating));
 
 /** The chance to win against an opponent, from 0 to 1. The formula of Arpad Elo, as in chess. */
 export const winChance = (mine: number, theirs: number) => 1 / (1 + 10 ** ((theirs - mine) / 400));
@@ -40,6 +43,6 @@ const MOST_MISSED = 7;
 export function afterMissedDays(rating: number, best: number, missed: number): number {
   const floor = Math.max(0, rankAt(best).from);
   let left = rating;
-  for (let i = 0; i < Math.min(MOST_MISSED, missed); i++) left -= bonusFor(left, 1 / 16);
+  for (let i = 0; i < Math.min(MOST_MISSED, missed); i++) left -= Math.max(1, Math.round(weight(left) / 16));
   return Math.max(Math.min(rating, floor), left);
 }

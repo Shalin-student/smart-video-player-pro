@@ -1,4 +1,4 @@
-import { ERAS, Rank, rankAt, RANKS, START_RATING } from './ranks';
+import { ERAS, Rank, rankAt, RANKS } from './ranks';
 
 /** One rank on the way of a student. */
 export interface Stop {
@@ -37,7 +37,7 @@ export function partOfRoad(rating: number): number {
   const now = rankAt(rating);
   const next = RANKS[RANKS.findIndex(({ id }) => id === now.id) + 1];
   if (!next) return now.part;
-  const from = Math.max(RANKS.find(({ id }) => id === now.id)!.from, Math.min(START_RATING, next.from));
+  const { from } = RANKS.find(({ id }) => id === now.id)!;
   return Math.max(0, Math.min(1, (rating - from) / (next.from - from)));
 }
 

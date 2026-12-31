@@ -149,6 +149,9 @@ describe('rating', () => {
     expect(afterMissedDays(1405, 1410, 7)).toBe(1400);
     // The best rank was Shilpi
     expect(afterMissedDays(1705, 1800, 3)).toBe(1700);
+    // A beginner loses no more than others, and never more than he has
+    expect(afterMissedDays(200, 200, 1)).toBe(184);
+    expect(afterMissedDays(20, 20, 7)).toBe(0);
   });
 });
 
@@ -219,13 +222,14 @@ describe('ranks', () => {
     expect(rankAt(1400)).toMatchObject({ step: 1, full: 'Sadhak I', nextStep: 1450, nextStepName: 'Sadhak II', part: 0 });
     expect(rankAt(1475)).toMatchObject({ step: 2, nextStep: 1500, part: 0.5 });
     expect(rankAt(1549)).toMatchObject({ step: 3, full: 'Sadhak III', nextStep: 1550, nextStepName: 'Daksh' });
-    // Nobody is below the start, so the first rank has its steps after it
-    expect(rankAt(START_RATING)).toMatchObject({ step: 1, part: 0 });
+    // Everybody begins at 0, on the first step of the first rank
+    expect(rankAt(START_RATING)).toMatchObject({ full: 'Jigyasu I', nextStep: 267, next: 800, part: 0 });
+    expect(START_RATING).toBe(0);
     let steps = 0;
     for (let at = START_RATING; at < 20_000; steps++) {
       const { nextStep } = rankAt(at);
       expect(nextStep).toBeGreaterThan(at);
-      expect(nextStep - at).toBeLessThanOrEqual(167);
+      expect(nextStep - at).toBeLessThanOrEqual(at < 800 ? 267 : 167);
       at = nextStep;
     }
     expect(steps).toBeGreaterThan(130);
@@ -246,7 +250,8 @@ describe('ranks', () => {
       }
       return { reached, longest };
     };
-    expect(lecturesTo(START_RATING, 800, 45)).toBeLessThanOrEqual(3);
+    expect(lecturesTo(START_RATING, 267, 60)).toBe(1);
+    expect(lecturesTo(START_RATING, 800, 45)).toBeLessThanOrEqual(5);
     const five = study(5);
     expect(five.reached.shishya).toBeLessThanOrEqual(2);
     expect(five.reached.parkhi).toBeLessThanOrEqual(16);
@@ -691,11 +696,11 @@ describe('the first day', () => {
     const past = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [shiftDay(TODAY, -i), day(shiftDay(TODAY, -i), 120, 2)]));
     const fresh = start({ dailyStats: past });
     const { ladder, ...game } = fresh.game;
-    expect(ladder).toBe(2);
+    expect(ladder).toBe(3);
     // The first ladder gave fewer points for the same study
     const before = { ...fresh, game: { ...game, rating: 1480, best: 1480, history: [[TODAY, 1480]], news: [] } } as Playing;
     const after = openDay(before, at(11));
-    expect(after.game).toMatchObject({ rating: fresh.game.rating, best: fresh.game.rating, history: fresh.game.history, ladder: 2 });
+    expect(after.game).toMatchObject({ rating: fresh.game.rating, best: fresh.game.rating, history: fresh.game.history, ladder: 3 });
     expect(after.game.news).toMatchObject([{ kind: 'rank', title: rankAt(after.game.rating).title }]);
     expect(openDay(after, at(11))).toBe(after);
     // A higher rating stays as it is
@@ -703,16 +708,51 @@ describe('the first day', () => {
     expect(strong.game).toMatchObject({ rating: 5000, best: 5200, history: [[TODAY, 5000 - 3520]] });
   });
 
+  it('moves a game that began at 700 to the start at 0, once', () => {
+    const fresh = start();
+    const old = (rating: number, best = rating): Playing => ({
+      ...fresh,
+      game: {
+        ...fresh.game,
+        ladder: 2,
+        rating,
+        best,
+        history: [
+          [shiftDay(TODAY, -1), 700],
+          [TODAY, rating],
+        ],
+        news: [],
+      },
+    });
+    const moved = openDay(old(700), at(11));
+    expect(moved.game).toMatchObject({ ladder: 3, rating: 0, best: 0, news: [{ kind: 'step', title: 'Jigyasu I' }] });
+    expect(openDay(moved, at(11))).toBe(moved);
+    expect(openDay(old(640, 700), at(11)).game).toMatchObject({ rating: 0, best: 0 });
+    const few = openDay(old(790, 820), at(11)).game;
+    expect(few.rating).toBeGreaterThan(300);
+    expect(few.best).toBeGreaterThan(few.rating);
+    expect(few.history).toEqual([
+      [shiftDay(TODAY, -1), 0],
+      [TODAY, few.rating],
+    ]);
+    // Whoever is further keeps his number, without a message
+    expect(openDay(old(1500), at(11)).game).toMatchObject({ ladder: 3, rating: 1500, best: 1500, news: [] });
+    // More points before are never fewer points after
+    const after = Array.from({ length: 400 }, (_, i) => openDay(old(650 + i), at(11)).game.rating);
+    expect(after).toEqual([...after].sort((a, b) => a - b));
+  });
+
   it('tells about every step and every new rank once', () => {
     const first = watch(start(), 'a', 0, HOUR, at(9));
-    expect(first.state.game.news.filter(({ kind }) => kind === 'step')).toMatchObject([{ title: rankAt(first.state.game.rating).full }]);
-    expect(rankAt(first.state.game.rating)).toMatchObject({ name: 'Jigyasu', step: 3 });
-    const second = watch(first.state, 'b', 0, HOUR, first.end);
+    expect(first.state.game.news.filter(({ kind }) => kind === 'step')).toMatchObject([{ title: 'Jigyasu II' }]);
+    const near = { ...first.state, game: { ...first.state.game, rating: 780, best: 780, news: [] } };
+    const second = watch(near, 'b', 0, HOUR, first.end);
     expect(second.state.game.rating).toBeGreaterThanOrEqual(800);
     expect(second.state.game.news.filter(({ kind }) => kind === 'rank')).toMatchObject([{ title: 'Pathik', text: 'The Pathfinder' }]);
     // The same rank again, after some points were lost, is not news
     const lower = { ...second.state, game: { ...second.state.game, rating: 790, news: [] } };
-    expect(kinds(watch(lower, 'c', 0, HOUR, second.end).state)).not.toContain('rank');
+    const { news } = watch(lower, 'c', 0, HOUR, second.end).state.game;
+    expect(news.filter(({ kind, title }) => kind === 'rank' && title === 'Pathik')).toEqual([]);
   });
 
   it('messages go away when they were read, and points survive a deleted history', () => {

@@ -253,8 +253,8 @@ export const RANKS: Rank[] = [
 export const STEPS = 3;
 const ROMAN = ['I', 'II', 'III'];
 
-/** Everybody starts here: some points below the second rank, which comes after two or three lectures. */
-export const START_RATING = 700;
+/** Everybody starts here. The second rank comes after about five lectures. */
+export const START_RATING = 0;
 
 export interface RankNow extends Rank {
   /** 0 when this rank has no stars, or before the first one. Then 1, 2, 3 …, for GOD without an end. */
@@ -292,9 +292,7 @@ function placeAt(rating: number): { rank: Rank; star: number; from: number; to: 
 
 export function rankAt(rating: number): RankNow {
   const { rank, star, from, to } = placeAt(rating);
-  // Nobody begins at 0, so the steps of the first rank begin at the start
-  const low = Math.max(from, Math.min(START_RATING, to - STEPS));
-  const starts = Array.from({ length: STEPS }, (_, i) => Math.round(low + ((to - low) * i) / STEPS));
+  const starts = Array.from({ length: STEPS }, (_, i) => Math.round(from + ((to - from) * i) / STEPS));
   const step = Math.max(1, starts.filter((start) => rating >= start).length);
   const next = placeAt(to);
   const title = titleOf(rank, star);
@@ -311,7 +309,7 @@ export function rankAt(rating: number): RankNow {
     next: to,
     nextName,
     nextRank: next.rank,
-    part: Math.max(0, Math.min(1, (rating - low) / (to - low))),
+    part: Math.max(0, Math.min(1, (rating - from) / (to - from))),
   };
 }
 

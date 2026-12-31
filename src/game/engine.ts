@@ -116,12 +116,26 @@ function pastOf({ dailyStats }: PlayerAppState, today: string): Past {
   return past;
 }
 
-/** The ladder of the Indian ranks. The first one had other steps and gave fewer points. */
-const LADDER = 2;
+/** The ladder of the Indian ranks, from 0 on. The first one had other steps and gave fewer points, the second one began at 700. */
+const LADDER = 3;
+/** From here on, the same lectures lead to about the same rating on the second ladder and on this one. */
+const SAME_FROM = 940;
+const fromZero = (rating: number) => (rating >= SAME_FROM ? rating : Math.max(0, Math.round(((rating - 700) * SAME_FROM) / (SAME_FROM - 700))));
 
-/** Brings a game from the first ladder to the new one. What was studied so far is counted again, and nobody loses points. */
+/** Brings a game from an older ladder to the new one. From the first one, what was studied so far is counted again, and nobody loses points. */
 function onNewLadder(state: Playing, now: Date): Playing {
-  if (state.game.ladder === LADDER) return state;
+  const { game } = state;
+  if (game.ladder === LADDER) return state;
+  if (game.ladder === 2) {
+    const history = game.history.map(([day, then]): [string, number] => [day, fromZero(then)]);
+    const moved = patch(state, { ladder: LADDER, rating: fromZero(game.rating), best: fromZero(game.best), history });
+    if (moved.game.rating === game.rating) return moved;
+    return tell(moved, now, {
+      kind: 'step',
+      title: rankAt(moved.game.rating).full,
+      text: 'Everybody starts at 0 now, so your points are counted from there.',
+    });
+  }
   const { rating, history } = pastOf(state, state.game.day);
   const isMore = rating > state.game.rating;
   const best = Math.max(state.game.best, rating);

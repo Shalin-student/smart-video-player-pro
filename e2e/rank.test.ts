@@ -32,7 +32,7 @@ describe('rating', () => {
     app = await openApp();
     const { page } = app;
     await addFolder(page);
-    expect((await game())?.rating ?? 700).toBe(700);
+    expect((await game())?.rating ?? 0).toBe(0);
     // Everything that ever comes up over the player
     await page.evaluate(() => {
       const seen: boolean[] = [];
@@ -46,7 +46,7 @@ describe('rating', () => {
     const done = page.getByTestId('lecture-done');
     await done.waitFor({ timeout: 14_000 });
     expect(await done.innerText()).toMatch(/Ratio[\s\S]*\+\d+ rating[\s\S]*\+\d+ XP/);
-    await expect.poll(async () => (await game())?.rating, SAVED).toBeGreaterThan(700);
+    await expect.poll(async () => (await game())?.rating, SAVED).toBeGreaterThan(0);
     // The next lecture plays, without anything on it
     await expect.poll(async () => (await videoNow(page)).title).toBe('02 Percent');
     await wait(1500);
@@ -61,7 +61,7 @@ describe('rating', () => {
     await card.waitFor();
     expect(await card.innerText()).toMatch(/01 Ratio[\s\S]*rating, now[\s\S]*XP/);
     await card.getByRole('button', { name: 'My rank' }).click();
-    await expect.poll(async () => Number((await page.getByTestId('rating').innerText()).replace(/\D/g, ''))).toBeGreaterThan(700);
+    await expect.poll(async () => Number((await page.getByTestId('rating').innerText()).replace(/\D/g, ''))).toBeGreaterThan(0);
     expect(await page.evaluate(() => (window as unknown as { seen: boolean[] }).seen)).toEqual([]);
     await expect.poll(async () => (await game())?.news, SAVED).toEqual([]);
   });
@@ -78,7 +78,7 @@ describe('rating', () => {
     expect(await done.innerText()).toMatch(/You saw \d+% of it/);
     expect(await done.innerText()).not.toMatch(/rating[\s\S]*XP/);
     await wait(2500);
-    expect((await game())?.rating).toBe(700);
+    expect((await game())?.rating).toBe(0);
   });
 
   it('stays the same when a lecture is only ticked off', async () => {
@@ -88,7 +88,7 @@ describe('rating', () => {
     await page.keyboard.press('x');
     await page.getByText('Rating comes only from really watching it.').waitFor();
     await expect.poll(async () => (await savedLibrary(page))?.playlists[0].videos.filter((video) => video.completed).length, SAVED).toBe(1);
-    expect((await game())?.rating).toBe(700);
+    expect((await game())?.rating).toBe(0);
   });
 });
 

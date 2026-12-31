@@ -7,7 +7,7 @@ const PLACES = [-1, 0, 1, 2];
 
 describe('the seven lands', () => {
   it('give every rank a place of its own, three in every land', () => {
-    const lands = landsOf(700, 700, []);
+    const lands = landsOf(0, 0, []);
     expect(lands.length).toBe(ERAS.length);
     expect(lands.map(({ stops }) => stops.length)).toEqual([3, 3, 3, 3, 3, 3, 3]);
     expect(lands.flatMap(({ stops }) => stops.map(({ rank }) => rank.id))).toEqual(RANKS.map(({ id }) => id));
@@ -35,8 +35,7 @@ describe('the seven lands', () => {
 
   it('put the student on the right part of the road', () => {
     expect(partOfRoad(0)).toBe(0);
-    expect(partOfRoad(700)).toBe(0);
-    expect(partOfRoad(750)).toBe(0.5);
+    expect(partOfRoad(400)).toBe(0.5);
     expect(partOfRoad(800)).toBe(0);
     expect(partOfRoad(875)).toBe(0.5);
     // From ANANTA to Chakravarti it is one long road, although stars come in between
