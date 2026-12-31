@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
-import { inject } from 'vitest';
+import { inject, onTestFailed } from 'vitest';
 import type { PlayerAppState, VideoItem } from '../src/types/player';
 import { CHROME } from './chrome';
 import { replaceYouTube, type YouTubeLists } from './youtube';
@@ -107,11 +107,24 @@ export async function openApp({
     },
     { names: files, from: inject('lectures') }
   );
+  // Tests on other computers cannot be watched, so a failed one tells what was on the screen at its end
+  let screen = 'nothing';
+  onTestFailed(() => console.log(`On the screen of the failed test: ${screen}`));
   return {
     page,
     context,
     errors,
     close: async () => {
+      screen = await page
+        .evaluate(() =>
+          JSON.stringify({
+            address: location.hash,
+            state: `${document.documentElement.className}, ${document.visibilityState}, ${document.hasFocus() ? 'in front' : 'not in front'}`,
+            fullscreen: document.fullscreenElement !== null,
+            text: document.body.innerText.replace(/\s+/g, ' ').slice(0, 500),
+          })
+        )
+        .catch((error: Error) => error.message);
       await context.close();
       rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },

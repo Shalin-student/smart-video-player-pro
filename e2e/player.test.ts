@@ -78,16 +78,13 @@ it('the wheel changes brightness on the left, volume on the right and over its b
   const box = (await page.locator('.stage').boundingBox())!;
   await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.4);
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 100);
-  await wait(200);
-  expect(await now()).toEqual({ volume: before.volume - 20, brightness: before.brightness });
+  await expect.poll(now).toEqual({ volume: before.volume - 20, brightness: before.brightness });
   await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.4);
   for (let i = 0; i < 2; i++) await page.mouse.wheel(0, -100);
-  await wait(200);
-  expect((await now()).brightness).toBeGreaterThan(before.brightness);
+  await expect.poll(async () => (await now()).brightness).toBeGreaterThan(before.brightness);
   await page.locator('.volume').hover();
   await page.mouse.wheel(0, -100);
-  await wait(200);
-  expect((await now()).volume).toBe(before.volume - 15);
+  await expect.poll(async () => (await now()).volume).toBe(before.volume - 15);
 });
 
 it('picture and sound settings work and leave the speed alone', async () => {

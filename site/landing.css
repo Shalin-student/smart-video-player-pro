@@ -908,6 +908,16 @@
   height: auto;
   background: #333;
 }
+.w-film a {
+  position: relative;
+  display: block;
+}
+.w-film a .w-btn {
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  translate: -50% 0;
+}
 .w-film figcaption {
   padding-top: 12px;
   font-size: 16px;
@@ -1092,4 +1102,44 @@
   .w-try figcaption {
     flex-wrap: wrap;
   }
+}
+
+/* ---------- When a file of the app gets lost on a weak connection (src/start.ts) ---------- */
+
+#no-app {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 18px;
+  padding: 24px max(24px, 50vw - 300px);
+  background: #f4efe4;
+  color: #0a0a0a;
+  font:
+    600 17px/1.5 'Jakarta',
+    system-ui,
+    sans-serif;
+}
+#no-app :is(h1, p) {
+  margin: 0;
+}
+#no-app h1 {
+  font:
+    800 clamp(30px, 6vw, 46px) / 1.02 'Bricolage',
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.03em;
+}
+#no-app button {
+  padding: 13px 22px;
+  border: 4px solid #0a0a0a;
+  background: #ffe033;
+  box-shadow: 5px 5px 0 #0a0a0a;
+  color: #0a0a0a;
+  font:
+    800 17px/1 'Jakarta',
+    system-ui,
+    sans-serif;
+  cursor: pointer;
 }

@@ -35,6 +35,39 @@ it('works without internet, also the parts that were never opened, and leaves ot
   expect(app.errors).toEqual([]);
 });
 
+it('starts by itself when a file gets lost on a weak connection, and says so when it never comes', async () => {
+  app = await openApp({ files: [] });
+  const { context, page } = app;
+  // Like on the first visit, when nothing is saved yet
+  const forget = async () => {
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      for (const worker of await navigator.serviceWorker.getRegistrations()) await worker.unregister();
+      for (const name of await caches.keys()) await caches.delete(name);
+    });
+  };
+  await forget();
+  let lost = 1;
+  await context.route(/\/assets\/main-[^/]*\.js$/, (route) => (lost-- > 0 ? route.abort('connectionreset') : route.continue()));
+  await page.reload();
+  await page
+    .getByRole('button', { name: /add playlist/i })
+    .first()
+    .waitFor();
+  expect(lost).toBeLessThan(0);
+  await forget();
+  lost = 100;
+  await page.reload();
+  await page.getByRole('heading', { name: 'The app did not arrive.' }).waitFor({ timeout: 15_000 });
+  lost = 0;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page
+    .getByRole('button', { name: /add playlist/i })
+    .first()
+    .waitFor();
+  expect(app.errors).toEqual([]);
+});
+
 it('saves only what the app needs: no pictures of the front page and no pages for search engines', async () => {
   app = await openApp();
   const { page } = app;

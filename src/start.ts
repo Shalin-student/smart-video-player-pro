@@ -12,10 +12,50 @@ declare global {
 const page = document.documentElement;
 const welcome = document.getElementById('welcome');
 
+const TRIES = 'svpp:tries';
+/** On a weak connection, a file of the app can get lost on its way. A module that failed once stays lost until the page is loaded again. */
+function tryAgain(): void {
+  let tries = 9;
+  try {
+    tries = Number(sessionStorage.getItem(TRIES) ?? 0);
+    sessionStorage.setItem(TRIES, String(tries + 1));
+  } catch {
+    // Without a memory it could go on for ever: ask at once
+  }
+  if (tries < 3 && navigator.onLine) {
+    window.setTimeout(() => window.location.reload(), 400 * 3 ** tries);
+    return;
+  }
+  const box = document.createElement('main');
+  box.id = 'no-app';
+  box.innerHTML = `<h1>The app did not arrive.</h1><p>Your internet seems to be weak right now. Your playlists and notes are safe: they are on this device.</p><button type="button">Try again</button>`;
+  document.getElementById('root')!.replaceChildren(box);
+  const reload = () => {
+    try {
+      sessionStorage.removeItem(TRIES);
+    } catch {
+      // see above
+    }
+    window.location.reload();
+  };
+  box.querySelector('button')!.addEventListener('click', reload);
+  window.addEventListener('online', reload);
+}
+
 async function startApp(): Promise<void> {
-  await import('./main');
+  try {
+    await import('./main');
+  } catch {
+    tryAgain();
+    return;
+  }
   welcome?.remove();
   page.className = 'is-app';
+  try {
+    sessionStorage.removeItem(TRIES);
+  } catch {
+    // It was not there
+  }
 }
 
 /** The app is on the screen, or it takes so long that nobody should wait for it. */
@@ -42,9 +82,13 @@ async function open(button: HTMLElement): Promise<void> {
   try {
     await import('./main');
   } catch {
-    // No internet right now
     isOpening = false;
     button.classList.remove('is-opening');
+    // With internet it is only a lost file. Without it, the front page stays
+    if (navigator.onLine) {
+      window.history.replaceState(null, '', `${window.location.pathname}#home`);
+      window.location.reload();
+    }
     return;
   }
   const swap = async () => {

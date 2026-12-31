@@ -171,10 +171,11 @@ describe('nothing gets lost', () => {
       .setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from(text.replace('SSC CGL Maths', 'SSC CGL Moths')) });
     await page.locator('.backup .problem').waitFor();
     await page.getByTestId('backup-file').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+    const again = page.waitForEvent('load'); // the app starts again, with the library of the backup
     await page.getByRole('dialog', { name: 'Restore this backup?' }).getByRole('button', { name: 'Replace my library' }).click();
-    const saved = () => savedLibrary(page).catch(() => null); // the page loads again in between
-    await expect.poll(async () => (await saved())?.playlists.length, { timeout: 15_000 }).toBe(before.playlists.length);
-    const after = (await saved())!;
+    await again;
+    await expect.poll(async () => (await savedLibrary(page))?.playlists.length, { timeout: 15_000 }).toBe(before.playlists.length);
+    const after = (await savedLibrary(page))!;
     expect(after.playlists.map((p) => [p.name, p.videos.length, p.videos.filter((v) => v.completed).length])).toEqual(
       before.playlists.map((p) => [p.name, p.videos.length, p.videos.filter((v) => v.completed).length])
     );
