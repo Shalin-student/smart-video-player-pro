@@ -38,6 +38,14 @@ self.onmessage = (event: MessageEvent<ScanRequest>) => {
     );
     return;
   }
+  if (message.type === 'sound') {
+    open(message.file)
+      .getPrimaryAudioTrack()
+      .then(async (track) => track !== null && !(await track.canDecode()))
+      .catch(() => false)
+      .then((isUnknown) => reply({ type: 'sound', isUnknown }));
+    return;
+  }
   if (message.type === 'scan') {
     job += 1;
     void scan(job, message);

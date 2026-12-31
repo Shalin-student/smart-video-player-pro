@@ -181,4 +181,30 @@ describe('files that are not as they should be', () => {
     await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
     expect(await problem.count()).toBe(0);
   });
+
+  it('tells a student that a sound or a picture has a format that no browser knows', async () => {
+    app = await openApp({ files: ['06 Old sound.mp4', '07 Old picture.mp4', '01 Ratio.mp4'] });
+    const { page } = app;
+    await addFolder(page);
+    const missing = page.getByRole('alert');
+    for (const [lecture, title, button] of [
+      ['Old sound', 'No sound in this browser', 'Play without sound'],
+      ['Old picture', 'No picture in this browser', 'Play only the sound'],
+    ]) {
+      await openLecture(page, lecture);
+      await loaded(page).catch(() => {});
+      if (!(await videoNow(page)).playing) await page.keyboard.press('k');
+      await missing.getByRole('heading', { name: title }).waitFor();
+      expect((await videoNow(page)).playing).toBe(false);
+      const { time } = await videoNow(page);
+      await missing.getByRole('button', { name: button }).click();
+      await expect.poll(async () => (await videoNow(page)).time).toBeGreaterThan(time + 1);
+      expect(await missing.count()).toBe(0);
+    }
+    // A lecture with both is left alone
+    await openLecture(page, 'Ratio');
+    await wait(4500);
+    expect(await missing.count()).toBe(0);
+    expect((await videoNow(page)).playing).toBe(true);
+  });
 });

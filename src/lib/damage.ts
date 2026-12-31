@@ -11,6 +11,21 @@ export const cannotPlay = (text: string): PlayError => ({ title: 'This video can
 const UNKNOWN_FORMAT = cannotPlay(
   'This browser cannot play this video format (often MKV with HEVC or AC-3 sound). Convert it once with: ffmpeg -i lecture.mkv -c:v libx264 -c:a aac lecture.mp4'
 );
+
+/** A browser plays what it knows of a file and says nothing about the rest. */
+export const MISSING: Record<'sound' | 'picture', PlayError & { button: string }> = {
+  sound: {
+    title: 'No sound in this browser',
+    text: 'The sound of this file has a format that browsers do not know, often AC-3 or DTS. Convert it once with: ffmpeg -i lecture.mkv -c:v copy -c:a aac lecture.mp4',
+    button: 'Play without sound',
+  },
+  picture: {
+    title: 'No picture in this browser',
+    text: 'The picture of this file has a format that this browser does not know, often HEVC. Another browser may know it. Or convert it once with: ffmpeg -i lecture.mkv -c:v libx264 -c:a aac lecture.mp4',
+    button: 'Play only the sound',
+  },
+};
+
 const GET_IT_AGAIN = 'Get the lecture again and put it in the same folder. Your place and your notes stay.';
 
 const text = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));

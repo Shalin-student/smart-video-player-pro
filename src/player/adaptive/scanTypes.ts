@@ -8,6 +8,8 @@ export type ScanRequest =
   | { type: 'look'; file: Blob; from: number; duration: number; seen: SceneSpan[] }
   /** One picture near each of these moments, whatever the student does. */
   | { type: 'glance'; file: Blob; times: number[] }
+  /** Has the file a sound that nobody here can decode? */
+  | { type: 'sound'; file: Blob }
   /** Where the student is now. */
   | { type: 'at'; time: number }
   | { type: 'clock'; on: boolean };
@@ -18,4 +20,5 @@ export type ScanReply =
   | { type: 'scenes'; spans: SceneSpan[] }
   /** In the order of the moments. Null when a picture cannot be read. */
   | { type: 'glances'; looks: (Uint8Array | null)[] }
+  | { type: 'sound'; isUnknown: boolean }
   | { type: 'failed'; reason: 'silent' | 'codec' | 'file'; detail?: string };

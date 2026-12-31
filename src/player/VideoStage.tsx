@@ -22,6 +22,7 @@ import { coverage } from '../game/honest';
 import type { MonkMode } from '../game/MonkMode';
 import { partyOf } from '../game/parties';
 import type { GameState } from '../game/types';
+import { MISSING } from '../lib/damage';
 import type { Moment } from '../lib/pauseCanvas';
 import { bindMediaSessionHandlers, updateMediaSessionMetadata, updateMediaSessionPosition } from '../lib/mediaSession';
 import {
@@ -1117,6 +1118,18 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 </div>
               )}
             </div>
+
+            {player.missing && !player.error && !mini && (
+              <div className="stage-card" role="alert">
+                <h2>{MISSING[player.missing].title}</h2>
+                <p>{MISSING[player.missing].text}</p>
+                <div className="stage-card-actions">
+                  <button className="btn is-yellow" onClick={play}>
+                    {MISSING[player.missing].button}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {!mini && !studioOpen && !inNotebook && (
               <div className={`stage-title ${phone ? 'is-phone' : ''} ${controlsShown || !connected ? '' : 'is-hidden'}`}>

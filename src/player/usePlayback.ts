@@ -10,6 +10,7 @@ import { originals } from './speed/originals';
 import { SpeedController } from './speed/SpeedController';
 import { SpeedWatch } from './speed/SpeedWatch';
 import { connectVideo } from './speed/targets';
+import { hasUnknownSound } from './unknownSound';
 import { useYouTubePlayer } from './useYouTubePlayer';
 import { WatchProgress, WatchRecorder } from './WatchRecorder';
 
@@ -61,6 +62,8 @@ export interface Playback {
   /** It played at least once since it was opened. */
   started: boolean;
   error: PlayError | null;
+  /** The browser does not know the format of the sound or of the picture, and plays only the other one. */
+  missing: 'sound' | 'picture' | null;
   play: () => void;
   pause: () => void;
   toggle: () => void;
@@ -77,6 +80,8 @@ export interface Playback {
 
 /** How far to jump over a damaged place in a file, in seconds. The next readable picture can be ten seconds away. */
 const JUMPS = [2, 5, 12, 25, 50];
+/** After that much playing, something must have come out of the file. */
+const HEARD_MS = 3000;
 
 export function usePlayback(options: PlaybackOptions): Playback {
   const { video, clock, speed, volume, muted, range } = options;
@@ -96,6 +101,10 @@ export function usePlayback(options: PlaybackOptions): Playback {
   const [starting, setStarting] = useState(false);
   const [started, setStarted] = useState(false);
   const [error, setError] = useState<PlayError | null>(null);
+  const [missing, setMissing] = useState<Playback['missing']>(null);
+  /** Lectures that were looked at already. Nobody has to be told twice. */
+  const complete = useRef(new Set<string>());
+  const playingSince = useRef(0);
   const [recorder] = useState(() => new WatchRecorder((progress) => latest.current.onProgress(progress), undefined, isSomebodyThere));
   const [watch] = useState(() => new SpeedWatch((real) => speed.measured(real)));
 
@@ -118,6 +127,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
   const isStuck = useCallback(() => ready.current && Boolean(videoRef.current?.error), []);
 
   const play = useCallback(() => {
+    setMissing(null);
     if (isStuck()) return reopen(clock.time, true);
     void media.current
       ?.play()
@@ -163,6 +173,17 @@ export function usePlayback(options: PlaybackOptions): Playback {
     [clock, recorder, speed, watch, isStuck, reopen]
   );
 
+  /** A file can play and still be silent or black. The student should not search for the reason in his speakers. */
+  const lookForMissing = useCallback(async (opened: VideoItem) => {
+    const el = videoRef.current as (HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) | null;
+    if (!el || el.muted || el.volume === 0 || performance.now() - playingSince.current < HEARD_MS) return;
+    complete.current.add(opened.id);
+    const what = el.videoWidth === 0 ? 'picture' : el.webkitAudioDecodedByteCount === 0 && (await hasUnknownSound(opened.id)) ? 'sound' : null;
+    if (!what || latest.current.video?.id !== opened.id) return;
+    media.current?.pause();
+    setMissing(what);
+  }, []);
+
   const onTime = useCallback(
     (time: number, duration: number, buffered?: number) => {
       if (!ready.current) return;
@@ -174,6 +195,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       if (isPlaying) watch.sample(time, performance.now(), speed.wanted());
       if (!isPlaying || !opened) return;
       if (time > damage.current.to + 1) damage.current.tries = 0; // it plays behind the damaged place
+      if (opened.sourceType === 'local' && !complete.current.has(opened.id)) void lookForMissing(opened);
       if (loop.a !== null && loop.b !== null) return;
       if (skipIntro > 0 && !skipped.current.intro && time < skipIntro && duration > skipIntro + 2) {
         skipped.current.intro = true;
@@ -188,12 +210,13 @@ export function usePlayback(options: PlaybackOptions): Playback {
         onEnded();
       }
     },
-    [clock, recorder, speed, seek, watch]
+    [clock, recorder, speed, seek, watch, lookForMissing]
   );
 
   const onPlaying = useCallback(
     (now: boolean) => {
       setPlaying(now);
+      playingSince.current = performance.now();
       watch.restart();
       if (now) {
         setStarted(true);
@@ -317,6 +340,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
       setPlaying(false);
       setStarted(false);
       setError(null);
+      setMissing(null);
       setStarting(Boolean(videoId && start.current?.videoId === videoId && start.current.play));
     }
     const el = videoRef.current;
@@ -418,6 +442,7 @@ export function usePlayback(options: PlaybackOptions): Playback {
     starting,
     started,
     error,
+    missing,
     play,
     pause,
     toggle,
