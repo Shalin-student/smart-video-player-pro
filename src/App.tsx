@@ -117,6 +117,7 @@ export function App() {
     play: () => player.current?.play(),
     pause: () => player.current?.pause(),
     saveProgress: () => player.current?.saveProgress(),
+    keepDrawing: () => player.current?.keepDrawing(),
   }));
   const library = useLibrary({ notify, pausePlayer: remote.pause, collectProgress: remote.saveProgress });
   const { state, latest, update, isHydrated, mediaCheckDone, tabNotice } = library;
@@ -180,6 +181,7 @@ export function App() {
       if (!playlist) return;
       const known = playlist.videos.some((v) => v.id === route.videoId);
       const videoId = (known && route.videoId) || playlist.lastVideoId || playlist.videos[0]?.id;
+      if (videoId !== latest.current.activeVideoId) remote.keepDrawing();
       if (videoId) update((s) => (s.activeVideoId === videoId && s.activePlaylistId === playlist.id ? s : openLecture(s, playlist.id, videoId)));
     };
     // The app may have written its own address again before this event comes, so only the event knows the new one for sure
@@ -188,7 +190,7 @@ export function App() {
     // The address was changed while the app was starting
     if (readRoute().view !== viewRef.current) show(readRoute());
     return () => window.removeEventListener('hashchange', onHashChange);
-  }, [latest, update]);
+  }, [latest, update, remote]);
 
   useEffect(() => {
     const hash = hashFor(view, state.activePlaylistId, state.activeVideoId);
@@ -283,6 +285,7 @@ export function App() {
       if (!isOpen) {
         setRange(NO_RANGE);
         remote.saveProgress();
+        remote.keepDrawing();
       }
       update((s) => openLecture(s, playlistId, videoId));
       if (!stay) go('player');

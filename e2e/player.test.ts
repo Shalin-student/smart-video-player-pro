@@ -1,6 +1,19 @@
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addFolder, type App, isFullscreen, loaded, openApp, openLecture, openSpeedMenu, pickSpeed, savedVideos, videoNow, wait } from './app';
+import {
+  addFolder,
+  type App,
+  expectRoomFor,
+  isFullscreen,
+  loaded,
+  openApp,
+  openLecture,
+  openSpeedMenu,
+  pickSpeed,
+  savedVideos,
+  videoNow,
+  wait,
+} from './app';
 import { studentLibrary } from './library';
 
 let app: App;
@@ -129,6 +142,30 @@ it('picture and sound settings work and leave the speed alone', async () => {
   await loaded(page);
   await wait(600);
   expect(await videoNow(page)).toMatchObject({ title: '02 Percent', rate: 1.5, playing: true });
+});
+
+it('has a place for every button, however small the player is', async () => {
+  const page = await start();
+  const bar = '.controls-row';
+  await expectRoomFor(page, bar);
+  // With the mouse on the loudspeaker, its slider comes out
+  await expectRoomFor(page, bar, async () => {
+    await page.locator('.stage').hover();
+    const loudspeaker = page.locator('.volume button');
+    if (await loudspeaker.isVisible()) await loudspeaker.hover();
+    await wait(250);
+  });
+  // The study tools take a third of the room
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSpeedMenu(page);
+  await page.getByRole('button', { name: 'Notes', exact: true }).click();
+  await expectRoomFor(page, bar);
+  // What has no room is in a menu
+  await page.setViewportSize({ width: 1366, height: 760 });
+  await page.locator('.stage').hover();
+  await page.getByTestId('more-button').click();
+  await page.getByRole('dialog', { name: 'More' }).getByRole('button', { name: 'Notebook', exact: true }).click();
+  await page.getByTestId('notebook').waitFor();
 });
 
 it('theater mode and the small window of the browser', async () => {

@@ -32,6 +32,11 @@ export interface StudioHandle extends KeyOwner {
 interface PauseStudioProps {
   open: boolean;
   handle: MutableRefObject<StudioHandle | null>;
+  /** Puts what was drawn into the PDF, also while the tools are closed. */
+  keeper: MutableRefObject<(() => void) | null>;
+  playing: boolean;
+  /** Is the player in the fullscreen of the system? */
+  isNative: boolean;
   video: RefObject<HTMLVideoElement | null>;
   picture: RefObject<HTMLElement | null>;
   youtubeId: string | undefined;
@@ -54,6 +59,8 @@ interface PauseStudioProps {
   onSay: (text: string) => void;
   /** While the student draws, the picture makes room for the tools and the normal controls go away. */
   onRoom: (room: RibbonRoom | null) => void;
+  /** Something is drawn or written here that is not saved yet. */
+  onWork: (hasWork: boolean) => void;
   /** Friends who watch together see every line while it is drawn, and draw on the same picture. */
   board: Board | null;
 }
@@ -223,6 +230,11 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     }
     start();
   };
+  /** The same, but only when the student did something here. In a room, a friend alone may have drawn. */
+  const save = () => {
+    store.finishTyping();
+    if (hasWork || store.page().actions.length > 0) keep();
+  };
   const exportNow = () => {
     const pages = collect();
     if (pages.length > 0) p.onQueue(pages);
@@ -262,7 +274,7 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     store.finishTyping();
     p.onCut(layers());
   };
-  const doing = { write, askOrResume, scene, zoomTo, cut, keep };
+  const doing = { write, askOrResume, scene, zoomTo, cut, keep, save };
   const latest = useRef({ p, asking, doing });
   latest.current = { p, asking, doing };
 
@@ -339,6 +351,44 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     };
   }, [open, handle, keys]);
 
+  /* ---------- Nothing gets lost ---------- */
+
+  const hasText = useDraw(store, (s) => Boolean(s.typing?.value.trim()));
+  const { keeper, playing, isNative, onWork } = p;
+  const isKept = open && (hasWork || hasText);
+  useEffect(() => {
+    onWork(isKept);
+    return () => onWork(false);
+  }, [isKept, onWork]);
+
+  // The question comes only from the Play buttons here. A pause can also end with a key of the headphones or after a note
+  useEffect(() => {
+    if (playing) latest.current.doing.save();
+  }, [playing]);
+
+  // The tools go away with the fullscreen, and when another page opens
+  useLayoutEffect(() => {
+    const now = () => latest.current.doing.save();
+    keeper.current = now;
+    return () => {
+      now();
+      keeper.current = null;
+    };
+  }, [keeper]);
+
+  // In fullscreen, Esc belongs to the browser: it ends the fullscreen, and the page does not hear of the key.
+  // With a drawing on the picture, the player still fills the window. So Esc only put the tool away, as it always does.
+  const wasNative = useRef(isNative);
+  useEffect(() => {
+    const isOver = wasNative.current && !isNative;
+    wasNative.current = isNative;
+    if (!isOver || !latest.current.p.open) return;
+    store.finishTyping();
+    store.setTool('none');
+    const hasKeys = !window.matchMedia('(pointer: coarse)').matches;
+    if (!latest.current.asking) latest.current.p.onSay(`Your drawing is still here${hasKeys ? ' · Esc again saves it' : ''}`);
+  }, [isNative, store]);
+
   const { board } = p;
   useEffect(() => {
     if (!board || !open) return;
@@ -367,7 +417,6 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     return true;
   });
 
-  // Another way to play on (for example a key on the headphones) also ends this pause
   useEffect(() => {
     if (!open) store.setTool('none');
   }, [open, store]);

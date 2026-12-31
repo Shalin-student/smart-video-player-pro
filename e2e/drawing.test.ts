@@ -1,9 +1,11 @@
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Page } from 'playwright-core';
+import { afterEach, describe, expect, inject, it } from 'vitest';
 import {
   addFolder,
   type App,
   drag,
+  expectRoomFor,
   inkIn,
   isFullscreen,
   leaveFullscreen,
@@ -13,6 +15,7 @@ import {
   openStudio,
   pictureBox,
   pointOn,
+  savedLibrary,
   savedVideos,
   videoNow,
   wait,
@@ -90,6 +93,58 @@ describe('Pause Studio', () => {
     await expect.poll(() => page.getByTestId('tool-pdf').textContent()).toContain('1');
   });
 
+  const line = async (page: Page) => {
+    await page.getByTestId('tool-pen').click();
+    await wait(250);
+    const at = await pointOn(page, PICTURE, 1920);
+    await drag(page, [at(300, 300), at(600, 500), at(900, 300)]);
+  };
+  const inkOf = async (page: Page) => {
+    const at = await pointOn(page, PICTURE, 1920);
+    return inkIn(page, PICTURE, at(280, 280), at(920, 520));
+  };
+  const pdfPages = async (page: Page) => {
+    const { pdfQueue = [], playlists = [] } = (await savedLibrary(page)) ?? {};
+    return pdfQueue.map(({ videoId }) => playlists.flatMap(({ videos }) => videos).find(({ id }) => id === videoId)?.title);
+  };
+
+  it.runIf(inject('fullscreen'))('keeps a drawing on the screen when Esc ends the fullscreen of the browser, and the next Esc saves it', async () => {
+    const page = await start();
+    await openStudio(page);
+    await line(page);
+    // The browser takes this key for itself, and the page does not hear of it
+    await page.evaluate(() => document.exitFullscreen());
+    await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
+    await wait(400);
+    expect(await page.locator('.player-frame.is-full').count()).toBe(1);
+    expect(await inkOf(page)).toBeGreaterThan(500);
+    expect(await pdfPages(page)).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.locator('.player-frame.is-full').count()).toBe(0);
+    await expect.poll(() => pdfPages(page)).toEqual(['01 Ratio']);
+    // Without a drawing, Esc only leaves
+    await openStudio(page);
+    expect(await inkOf(page)).toBe(0);
+    await page.evaluate(() => document.exitFullscreen());
+    await expect.poll(() => page.locator('.player-frame.is-full').count()).toBe(0);
+    expect(await pdfPages(page)).toEqual(['01 Ratio']);
+  });
+
+  it.each<[string, (page: Page) => Promise<unknown>]>([
+    ['the button that leaves the fullscreen', (page) => page.getByTestId('fullscreen-button').click()],
+    ['a key of the headphones', (page) => page.evaluate(() => window.lecture()!.play())],
+    ['the next lecture', (page) => page.getByTestId('next-button').click()],
+    ['the Back button of the browser', (page) => page.goBack()],
+  ])('saves a drawing when the pause ends with %s', async (_way, end) => {
+    const page = await start();
+    await openStudio(page);
+    await line(page);
+    await page.getByTestId('tool-pen').click(); // the pen is put away, and the buttons of the player are there again
+    await page.mouse.move(700, 600);
+    await end(page);
+    await expect.poll(() => pdfPages(page)).toEqual(['01 Ratio']);
+  });
+
   it.each([
     ['16:9', '01 Ratio.mp4'],
     ['4:3', '04 Old board.mp4'],
@@ -139,6 +194,22 @@ describe('Pause Studio', () => {
     await wait(150);
     expect(await inkIn(page, PICTURE, ...copy)).toBe(0);
     expect((await videoNow(page)).playing).toBe(false);
+  });
+
+  it('has a place for every tool, however wide the window is', async () => {
+    const page = await start();
+    await openStudio(page);
+    await line(page);
+    // With a drawing on it, the player goes on filling the window
+    if (inject('fullscreen')) await page.evaluate(() => document.exitFullscreen());
+    await wait(300);
+    await expectRoomFor(page, '.ribbon-bar');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press('Escape');
+    await openNotebook(page);
+    if (inject('fullscreen')) await page.evaluate(() => document.exitFullscreen());
+    await wait(300);
+    await expectRoomFor(page, '.ribbon-bar');
   });
 
   it('collects whole pictures for the PDF of the lecture', async () => {

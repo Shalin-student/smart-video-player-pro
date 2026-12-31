@@ -468,6 +468,9 @@
   gap: 0;
   align-items: stretch;
 }
+.ribbon-bar:is(.is-full, .is-row) > :not(.ribbon-space) {
+  flex: none;
+}
 .is-full .ribbon-lead {
   align-self: center;
   margin-right: 10px;
@@ -539,24 +542,23 @@
   height: 42px;
 }
 
-@container stage (max-width: 1350px) {
-  .is-full .ribbon-lead {
-    margin-right: 6px;
-    padding: 0 10px;
-  }
-  .ribbon-group {
-    padding-inline: 5px;
-  }
-  .ribbon-colors .palette {
-    grid-template-columns: repeat(10, 19px);
-  }
-  .ribbon-actions {
-    gap: 0;
-    padding-left: 4px;
-  }
-  .ribbon-actions .tool {
-    min-width: 35px;
-  }
+/* On a laptop (see `FOLDS` in Ribbon.tsx) */
+.is-tight .ribbon-lead {
+  margin-right: 6px;
+  padding: 0 10px;
+}
+.is-tight .ribbon-group {
+  padding-inline: 5px;
+}
+.is-tight .ribbon-colors .palette {
+  grid-template-columns: repeat(10, 19px);
+}
+.is-tight .ribbon-actions {
+  gap: 0;
+  padding-left: 4px;
+}
+.is-tight .ribbon-actions .tool {
+  min-width: 35px;
 }
 
 /* ---------- Panels of the tools ---------- */

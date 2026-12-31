@@ -111,6 +111,8 @@ export interface StageController {
   play: () => void;
   pause: () => void;
   saveProgress: () => void;
+  /** Another lecture opens: what was drawn on the picture of this one goes into its PDF. */
+  keepDrawing: () => void;
 }
 
 export interface StageActions {
@@ -248,6 +250,10 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const captionFile = useRef<HTMLInputElement | null>(null);
   const captionFiles = useRef<HTMLInputElement | null>(null);
   const studio = useRef<StudioHandle | null>(null);
+  const keeper = useRef<(() => void) | null>(null);
+  const [hasDrawing, setHasDrawing] = useState(false);
+  const isMini = useRef(mini);
+  isMini.current = mini;
 
   const [osd, say] = useFlash<string>(1300);
   const [stamp, showStamp] = useFlash<{ id: number; side: 'left' | 'center' | 'right'; text: string; seconds: number }>(650);
@@ -275,6 +281,13 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const [done, setDone] = useState<string | null>(null);
 
   const screen = useFullscreen(stage);
+  /** The student leaves on purpose. When the browser ends the fullscreen by itself, a drawing stays open. */
+  const leaveFullscreen = useCallback(() => {
+    keeper.current?.();
+    screen.setSticky(false);
+    screen.exit();
+  }, [screen.setSticky, screen.exit]);
+  const toggleFullscreen = useCallback(() => (screen.active ? leaveFullscreen() : screen.enter()), [screen.active, leaveFullscreen, screen.enter]);
   const pipDrag = useDrag(picture, 'parent', 52);
   const isYouTube = video?.sourceType === 'youtube';
   const isWebLink = video?.sourceType === 'url';
@@ -584,9 +597,9 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
   const { toggleTheater: flipTheater, cycleLoop } = actions;
   const toggleTheater = useCallback(() => {
-    screen.exit();
+    leaveFullscreen();
     flipTheater();
-  }, [screen.exit, flipTheater]);
+  }, [leaveFullscreen, flipTheater]);
   const changeLoop = useCallback(() => {
     cycleLoop();
     say(loopMode === 'off' ? 'Repeat this lecture' : loopMode === 'single' ? 'Repeat the playlist' : 'Repeat off');
@@ -659,7 +672,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   };
 
   const { setSticky, enter: enterScreen, exit: leaveScreen } = screen;
-  useEffect(() => setSticky(inNotebook && !mini), [inNotebook, mini, setSticky]);
+  useEffect(() => setSticky((inNotebook || hasDrawing) && !mini), [inNotebook, hasDrawing, mini, setSticky]);
   // The Back button of a phone can open another page while the player fills the screen
   const noted = useRef(inNotebook);
   noted.current = inNotebook;
@@ -749,7 +762,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     if (menu) setMenu(null);
     else if (sidebar) chooseSidebar(null);
     else if (stats) setStats(false);
-    else if (screen.active) screen.exit();
+    else if (screen.active) leaveFullscreen();
     else return false;
     return true;
   };
@@ -767,7 +780,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     changeVolume: (step) => setVolume((settings.muted ? 0 : settings.volume) + step),
     changeBrightness: (step) => setBrightness(settings.filters.brightness + step),
     toggleMute,
-    toggleFullscreen: screen.toggle,
+    toggleFullscreen,
     toggleTheater,
     togglePip: () => void togglePip(),
     toggleCaptions,
@@ -795,7 +808,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     swipes: screen.active,
     onTap: () => (visible && playing ? setVisible(false) : wake()),
     onClick: toggle,
-    onDoubleTap: (side) => (side === 'center' ? screen.toggle() : seekBy(side === 'left' ? -10 : 10)),
+    onDoubleTap: (side) => (side === 'center' ? toggleFullscreen() : seekBy(side === 'left' ? -10 : 10)),
     onHold: setHold,
     getLevel: (kind) => (kind === 'volume' ? (settings.muted ? 0 : settings.volume) : settings.filters.brightness),
     setLevel: (kind, value) => (kind === 'volume' ? setVolume(value) : setBrightness(value)),
@@ -811,7 +824,13 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   }, [playing, reportPlaying, showPosition]);
 
   useEffect(() => {
-    controller.current = { begin: player.begin, play, pause: player.pause, saveProgress: player.saveProgress };
+    controller.current = {
+      begin: player.begin,
+      play,
+      pause: player.pause,
+      saveProgress: player.saveProgress,
+      keepDrawing: () => keeper.current?.(),
+    };
     return () => {
       controller.current = null;
     };
@@ -1184,6 +1203,9 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 <PauseStudio
                   open={studioOpen}
                   handle={studio}
+                  keeper={keeper}
+                  playing={playing}
+                  isNative={screen.native}
                   video={player.videoRef}
                   picture={picture}
                   youtubeId={isYouTube ? video?.youtubeId : undefined}
@@ -1198,11 +1220,12 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                   onExportPdf={actions.exportPdf}
                   onCut={(drawing) => void cut.begin(drawing)}
                   onResume={play}
-                  onLeave={smallScreen ? () => setWriting(false) : screen.exit}
+                  onLeave={smallScreen ? () => setWriting(false) : leaveFullscreen}
                   onRoom={setStudioRoom}
+                  onWork={setHasDrawing}
                   onVolume={(step) => setVolume(settings.volume + step)}
                   onBrightness={(step) => setBrightness(settings.filters.brightness + step)}
-                  onSay={say}
+                  onSay={(text) => (isMini.current ? notify(text, 'success') : say(text))}
                   board={room?.board ?? null}
                 />
               </Suspense>
@@ -1278,7 +1301,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onNotebook={() => openNotebook()}
                 onCaptions={() => (isYouTube || track ? toggleCaptions() : setMenu('captions'))}
                 onSettings={() => setMenu('more')}
-                onFullscreen={screen.toggle}
+                onFullscreen={toggleFullscreen}
               />
             )}
             {video && connected && phone && !mini && menu && (
@@ -1352,7 +1375,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
                 onLoop={changeLoop}
                 onPip={() => void togglePip()}
                 onTheater={toggleTheater}
-                onFullscreen={screen.toggle}
+                onFullscreen={toggleFullscreen}
                 isTogether={room !== null}
                 onTogether={openTogether}
               />

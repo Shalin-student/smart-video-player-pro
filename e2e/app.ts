@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
-import { inject, onTestFailed } from 'vitest';
+import { expect, inject, onTestFailed } from 'vitest';
 import type { PlayerAppState, VideoItem } from '../src/types/player';
 import { CHROME } from './chrome';
 import { replaceYouTube, type YouTubeLists } from './youtube';
@@ -310,4 +310,29 @@ export async function pickSpeed(page: Page, rate: number): Promise<void> {
 
 export async function openLecture(page: Page, title: string): Promise<void> {
   await page.locator('.lectures').getByText(title, { exact: true }).click();
+}
+
+/** Looks at many windows: everything in these bars has a place of its own. */
+export async function expectRoomFor(page: Page, bars: string, look: () => Promise<unknown> = async () => {}): Promise<void> {
+  const crowded = () =>
+    page.evaluate((selector) => {
+      const all = [...document.querySelectorAll(selector)]
+        .flatMap((bar) => [...bar.querySelectorAll('button, select, input, .time')])
+        .map((el) => ({ el, name: el.getAttribute('aria-label') ?? el.textContent, box: el.getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 0);
+      const overlap = (a: DOMRect, b: DOMRect) =>
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+      const laps = all.flatMap((a, i) => all.slice(i + 1).flatMap((b) => (overlap(a.box, b.box) ? `${a.name} lies on ${b.name}` : [])));
+      const frame = (el: Element) => el.closest(selector)!.getBoundingClientRect();
+      const outside = all.flatMap(({ el, name, box }) =>
+        box.left < frame(el).left - 1 || box.right > frame(el).right + 1 ? `${name} sticks out` : []
+      );
+      return all.length > 5 ? [...laps, ...outside] : ['nothing is there'];
+    }, bars);
+  for (const width of [1920, 1536, 1440, 1366, 1280, 1250, 1100, 1024, 900, 820, 768, 700]) {
+    await page.setViewportSize({ width, height: 760 });
+    await wait(120);
+    await look();
+    await expect.poll(crowded, { message: `${width} wide` }).toEqual([]);
+  }
 }

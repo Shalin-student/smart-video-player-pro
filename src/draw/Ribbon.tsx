@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { PaintShapeGlyph } from '../components/PaintShapeGlyph';
 import { isShapeTool, PaintTool, SHAPE_LABELS, ShapeKind } from '../lib/pauseCanvas';
+import { endOf, useFolds } from '../app/useFolds';
 import { useMedia } from '../app/useMedia';
 import { Popover } from '../player/Popover';
 import '../styles/draw.css';
@@ -63,6 +64,8 @@ interface RibbonProps {
 const FULL_FROM = 1250;
 const ROW_FROM = 680;
 const LOW = 480;
+/** What the large row gives up, one after the other, until everything has its place. In the row of large buttons, one more goes into the More menu each time. */
+const FOLDS = { words: 1, gaps: 2, lastWord: 3 };
 
 const QUICK_SHAPES: ShapeKind[] = ['line', 'dashedLine', 'arrow', 'doubleArrow', 'circle', 'rect', 'roundRect', 'triangle', 'diamond', 'axes'];
 const FILL_NAMES = { none: 'outline', soft: 'light', solid: 'full' } as const;
@@ -196,6 +199,16 @@ export const Ribbon: React.FC<RibbonProps> = ({ store, label, on, lead, actions,
   const small = room === 'bars' || room === 'columns';
   const { tools, history } = useTools(store, on, small);
 
+  const folds = useFolds(
+    () => {
+      const row = root.current?.querySelector('.ribbon-bar:is(.is-full, .is-row)');
+      return Boolean(row?.lastElementChild) && row!.lastElementChild!.getBoundingClientRect().right > endOf(row!) + 0.5;
+    },
+    `${room} ${width} ${actions.length}`,
+    FOLDS.lastWord
+  );
+  const hasWord = (item: RibbonItem) => room === 'full' && (folds < FOLDS.words || (Boolean(item.strong) && folds < FOLDS.lastWord));
+
   const button = (item: RibbonItem, rest: RibbonItem[] = []) => {
     // A panel of something inside the More menu opens at the More button
     const shown = item.id === open ? item : item.id === 'more' ? rest.find((other) => other.id === open) : undefined;
@@ -220,7 +233,7 @@ export const Ribbon: React.FC<RibbonProps> = ({ store, label, on, lead, actions,
           }}
         >
           {item.icon}
-          {item.text && room === 'full' && <span className="tool-text">{item.text}</span>}
+          {item.text && hasWord(item) && <span className="tool-text">{item.text}</span>}
           {item.badge !== undefined && item.badge !== 0 && (
             <b className={`tool-badge num ${item.badge === 'dot' ? 'is-dot' : ''}`}>{item.badge === 'dot' ? '' : item.badge}</b>
           )}
@@ -285,11 +298,14 @@ export const Ribbon: React.FC<RibbonProps> = ({ store, label, on, lead, actions,
 
   let content: React.ReactNode;
   if (room === 'full') {
-    content = bar('full', <FullRibbon store={store} on={on} lead={leadButton} tools={tools} history={history} actions={actions} button={button} />);
+    content = bar(
+      folds < FOLDS.gaps ? 'full' : 'full is-tight',
+      <FullRibbon store={store} on={on} lead={leadButton} tools={tools} history={history} actions={actions} button={button} />
+    );
   } else if (room === 'row') {
     const slot = coarse ? 47 : 43;
     const all = [...tools, ...history, ...actions];
-    const places = Math.floor((width - 122) / slot);
+    const places = Math.floor((width - 122) / slot) - folds;
     const [shown, rest] = share(all, all.length <= places ? places : places - 1);
     const part = (items: RibbonItem[]) => shown.filter((item) => items.includes(item)).map((item) => button(item));
     content = bar(

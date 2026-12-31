@@ -311,8 +311,8 @@
 .controls-group {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 2px;
-  min-width: 0;
 }
 
 .bar-btn {
@@ -432,34 +432,10 @@
   border: 2px solid #000;
 }
 
-/* Buttons move into the More menu when the player gets small */
-.room-narrow-only {
-  display: none;
-}
-@container stage (max-width: 860px) {
-  .room-large {
-    display: none;
-  }
-  .room-narrow-only {
-    display: block;
-  }
-}
-@container stage (max-width: 620px) {
-  .room-medium {
-    display: none;
-  }
-  .bar-btn {
-    min-width: 38px;
-    padding: 0 7px;
-  }
-}
-@container stage (max-width: 440px) {
-  .room-small {
-    display: none;
-  }
-  .controls {
-    padding-top: 20px;
-  }
+/* A small player: many buttons are in the More menu, and the others are closer together */
+.controls.is-tight .bar-btn {
+  min-width: 38px;
+  padding: 0 7px;
 }
 
 /* ---------- Player on phones and in small windows: round buttons on the picture ---------- */

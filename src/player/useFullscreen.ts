@@ -9,8 +9,7 @@ export interface Fullscreen {
   native: boolean;
   enter: () => void;
   exit: () => void;
-  toggle: () => void;
-  /** While this is on, leaving system fullscreen (file window, Alt+Tab) keeps the app filling the window. */
+  /** While this is on and the browser ends system fullscreen (Esc, file window, Alt+Tab), the app goes on filling the window. */
   setSticky: (sticky: boolean) => void;
 }
 
@@ -54,7 +53,6 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>): Fullscreen 
   }, []);
 
   const active = native || fill;
-  const toggle = useCallback(() => (active ? exit() : enter()), [active, enter, exit]);
   const setSticky = useCallback((on: boolean) => {
     sticky.current = on;
   }, []);
@@ -66,5 +64,5 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>): Fullscreen 
     return () => document.documentElement.classList.remove('is-player-filling');
   }, [fill]);
 
-  return { active, native, enter, exit, toggle, setSticky };
+  return { active, native, enter, exit, setSticky };
 }
