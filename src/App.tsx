@@ -3,6 +3,7 @@ import { BreakMessage } from './app/BreakMessage';
 import { exportLectureNotes } from './app/exportNotes';
 import { addReplay, applyProgress, deletePlaylist, neighbour, openLecture, patchPlaylist, patchVideo, toggleComplete } from './app/lectures';
 import { QuickMenu, THEMES } from './app/QuickMenu';
+import { part } from './app/part';
 import { hashFor, readRoute, Route } from './app/routes';
 import type { Cheers as CheersCard } from './app/Cheers';
 import { StudyTimer, useTimer } from './app/StudyTimer';
@@ -40,8 +41,8 @@ import { generateId, toLocalDateKey } from './utils/format';
 
 // Every screen is its own small file: the app starts fast and loads the rest when it is needed
 const loadPlaylistSidebar = () => import('./components/PlaylistSidebar');
-const PlaylistSidebar = lazy(() => loadPlaylistSidebar().then((m) => ({ default: m.PlaylistSidebar })));
-const VideoStage = lazy(() => Promise.all([import('./player/VideoStage'), loadPlaylistSidebar()]).then(([m]) => ({ default: m.VideoStage })));
+const PlaylistSidebar = part(() => loadPlaylistSidebar().then((m) => m.PlaylistSidebar));
+const VideoStage = part(() => Promise.all([import('./player/VideoStage'), loadPlaylistSidebar()]).then(([m]) => m.VideoStage));
 // Without it, only a nice message is missing
 const Cheers = lazy(() =>
   import('./app/Cheers').then(
@@ -49,20 +50,20 @@ const Cheers = lazy(() =>
     () => ({ default: (() => null) as typeof CheersCard })
   )
 );
-const ProgressView = lazy(() => import('./components/progress/ProgressView').then((m) => ({ default: m.ProgressView })));
+const ProgressView = part(() => import('./components/progress/ProgressView').then((m) => m.ProgressView));
 const BackupRestorePanel = lazy(() => import('./components/BackupRestorePanel').then((m) => ({ default: m.BackupRestorePanel })));
-const RankView = lazy(() => import('./components/rank/RankView').then((m) => ({ default: m.RankView })));
-const UniverseView = lazy(() => import('./universe/UniverseView').then((m) => ({ default: m.UniverseView })));
-const PlanningView = lazy(() => import('./components/PlanningView').then((m) => ({ default: m.PlanningView })));
-const Guide = lazy(() => import('./components/Guide').then((m) => ({ default: m.Guide })));
+const RankView = part(() => import('./components/rank/RankView').then((m) => m.RankView));
+const UniverseView = part(() => import('./universe/UniverseView').then((m) => m.UniverseView));
+const PlanningView = part(() => import('./components/PlanningView').then((m) => m.PlanningView));
+const Guide = part(() => import('./components/Guide').then((m) => m.Guide));
 const StoryView = lazy(async () => {
   const { StoryView, chalk } = await import('./components/maker/StoryView');
   await chalk();
   return { default: StoryView };
 });
-const ImportModal = lazy(() => import('./components/ImportModal').then((m) => ({ default: m.ImportModal })));
-const CommandPalette = lazy(() => import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })));
-const CustomizeModal = lazy(() => import('./components/CustomizeModal').then((m) => ({ default: m.CustomizeModal })));
+const ImportModal = part(() => import('./components/ImportModal').then((m) => m.ImportModal));
+const CommandPalette = part(() => import('./components/CommandPalette').then((m) => m.CommandPalette));
+const CustomizeModal = part(() => import('./components/CustomizeModal').then((m) => m.CustomizeModal));
 const PlaylistEditorModal = lazy(() => import('./components/PlaylistEditorModal').then((m) => ({ default: m.PlaylistEditorModal })));
 const DeletePlaylist = lazy(() => import('./components/DeletePlaylist').then((m) => ({ default: m.DeletePlaylist })));
 const LocalLoginScreen = lazy(() => import('./components/LocalLoginScreen').then((m) => ({ default: m.LocalLoginScreen })));
@@ -71,6 +72,9 @@ const Flashcards = lazy(() => import('./components/Flashcards').then((m) => ({ d
 const ReconnectDialog = lazy(() => import('./components/ReconnectDialog').then((m) => ({ default: m.ReconnectDialog })));
 const TogetherPanel = lazy(() => import('./together/TogetherPanel').then((m) => ({ default: m.TogetherPanel })));
 const RoomChip = lazy(() => import('./together/RoomLayer').then((m) => ({ default: m.RoomChip })));
+
+/** In the Android app, these parts lie on the phone already, so they are ready before the first tap. */
+const SOON = [VideoStage, PlaylistSidebar, ImportModal, ProgressView, RankView, PlanningView, Guide, CommandPalette, CustomizeModal, UniverseView];
 
 const NO_RANGE: LoopRange = { a: null, b: null };
 const LOOP_ORDER: LoopMode[] = ['off', 'single', 'playlist'];
@@ -558,6 +562,19 @@ export function App() {
 
   /* ---------- Only in the Android app ---------- */
 
+  useEffect(() => {
+    if (!isApp || !isHydrated) return;
+    let isHere = true;
+    void (async () => {
+      for (const one of SOON) {
+        await new Promise((done) => requestIdleCallback(done));
+        if (isHere) await one.load();
+      }
+    })().catch(() => {}); // Then it is loaded when it is needed
+    return () => {
+      isHere = false;
+    };
+  }, [isHydrated]);
   useEffect(() => (isApp && isHydrated ? onPhone('hidden', () => tellBeforeLeaving(state)) : undefined), [isHydrated, state]);
   useEffect(() => {
     if (!isApp || !isHydrated) return;

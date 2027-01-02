@@ -1,5 +1,6 @@
-import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useMemo, useRef, useState } from 'react';
 import { Captions, FolderOpen, Link2, ShieldCheck, Upload } from 'lucide-react';
+import { part } from '../app/part';
 import { addDirectoryHandle, openLocalFolder, pickPersistentLocalFolder, supportsFileSystemAccess } from '../lib/fsHandles';
 import { pickPersistentLocalFiles, supportsFilePicker } from '../lib/mediaVault';
 import { pickSubtitleFolderEntries, SubtitleFileEntry } from '../lib/subtitleMatcher';
@@ -12,7 +13,8 @@ import { LinkImport, WebVideo } from './import/LinkImport';
 import { Select } from './Select';
 import { Window } from './Window';
 
-const PhoneLibrary = isApp ? lazy(() => import('../phone/PhoneLibrary').then((m) => ({ default: m.PhoneLibrary }))) : () => null;
+const PhoneLibrary = isApp ? part(() => import('../phone/PhoneLibrary').then((m) => m.PhoneLibrary)) : null;
+void PhoneLibrary?.load();
 
 interface ImportModalProps {
   playlists: Playlist[];
@@ -215,7 +217,7 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
               onClose();
             }}
           />
-        ) : isApp && !captions ? (
+        ) : PhoneLibrary && !captions ? (
           <>
             <Suspense fallback={null}>
               <PhoneLibrary
