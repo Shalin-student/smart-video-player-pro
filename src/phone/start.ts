@@ -23,6 +23,8 @@ export interface Wishes {
   remind: string;
 }
 const WISHES = 'svpp-phone';
+/** The student has changed his mind about something that Android has to know (see App.tsx). */
+export const WISHED = 'phone:wished';
 const USUAL: Wishes = { window: true, sound: false, remind: '' };
 export function readWishes(): Wishes {
   try {
@@ -39,6 +41,7 @@ export function saveWishes(change: Partial<Wishes>): Wishes {
     // Then it counts until the app is closed
   }
   tell('wish', wishes);
+  window.dispatchEvent(new Event(WISHED));
   return wishes;
 }
 

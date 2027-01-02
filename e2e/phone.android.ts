@@ -239,8 +239,10 @@ describe(`the app on Android ${android}`, () => {
     expect((await videoNow(page)).time).toBeGreaterThan(before + 1.5);
     startApp();
     await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('is-small'))).toBe(false);
-    await wait(700);
+    await wait(2000);
     picture('10-back-from-small');
+    // Nothing of the small window or of fullscreen is left
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))).toBe('0px');
   });
 
   it('stops when the screen goes off, or plays on if the student wants that', async () => {
@@ -277,8 +279,9 @@ describe(`the app on Android ${android}`, () => {
     await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
     shell('cmd media_session dispatch pause');
     await wake();
+    await wait(1000);
     shell('cmd statusbar expand-notifications');
-    await wait(1200);
+    await wait(1500);
     picture('11-message');
     shell('cmd statusbar collapse');
     await wait(500);
@@ -357,6 +360,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('reminds the student in the evening, and knows his last courses', async () => {
     look('reminder');
+    await page.evaluate(() => window.lecture()?.pause());
     await page.evaluate(() => (window.location.hash = '#home'));
     await touch(page.getByTitle('Profile, photo and PIN'));
     await touch(page.getByRole('tab', { name: 'Home & theme' }));

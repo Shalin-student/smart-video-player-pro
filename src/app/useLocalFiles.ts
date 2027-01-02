@@ -15,6 +15,7 @@ import {
 } from '../lib/mediaVault';
 import { FoundFile, planFolderRelink, planPickedRelink, RelinkPair } from '../lib/relink';
 import { parseAndMatchSubtitleEntries, pickSubtitleFolderEntries, SubtitleFileEntry } from '../lib/subtitleMatcher';
+import { isApp } from '../phone/bridge';
 import { PlayerAppState, Playlist, SubtitleTrack, VideoItem } from '../types/player';
 import {
   comparePaths,
@@ -457,7 +458,7 @@ export function useLocalFiles({ latest, update, isHydrated, isLocked, openVideo,
       notify(
         videos.length === 0
           ? `Reconnected ${count(linked.size, 'lecture')}.`
-          : `Added ${count(videos.length, 'lecture')}. The videos stay on your disk.`,
+          : `Added ${count(videos.length, 'lecture')}. The videos stay ${isApp ? 'where they are' : 'on your disk'}.`,
         'success'
       );
       if (unclear) notify(unclear, 'info');

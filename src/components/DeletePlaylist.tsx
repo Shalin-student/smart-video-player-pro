@@ -1,5 +1,6 @@
 import React from 'react';
 import '../styles/windows.css';
+import { isApp } from '../phone/bridge';
 import type { PlayerAppState } from '../types/player';
 import { count } from './dates';
 import { Window } from './Window';
@@ -51,7 +52,7 @@ export const DeletePlaylist: React.FC<DeletePlaylistProps> = ({ state, playlistI
         <p>
           This removes {lost.length > 1 ? `${lost.slice(0, -1).join(', ')} and ${lost[lost.length - 1]}` : lost[0]} from the app. You cannot undo it.
         </p>
-        <p>Your video files stay on your disk.</p>
+        <p>Your video files stay {isApp ? 'on your phone' : 'on your disk'}.</p>
       </div>
     </Window>
   );

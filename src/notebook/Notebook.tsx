@@ -488,7 +488,10 @@ const Notebook: React.FC<NotebookProps> = ({
       onSave(videoId, done.exportedPages);
       markSaved(videoId);
       onNotify(
-        `PDF with ${done.exportedPages.length} ${done.exportedPages.length === 1 ? 'page' : 'pages'} downloaded. The notebook is saved too.`,
+        // In the Android app, the next message tells where the file is
+        isApp
+          ? 'The notebook is saved.'
+          : `PDF with ${done.exportedPages.length} ${done.exportedPages.length === 1 ? 'page' : 'pages'} downloaded. The notebook is saved too.`,
         'success'
       );
     } finally {

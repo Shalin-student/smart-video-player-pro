@@ -5,8 +5,8 @@ import { toLocalDateKey } from '../utils/format';
 import { tell } from './bridge';
 import { readWishes } from './start';
 
-/** The app rests now. Android gets what it needs for its daily reminder, and the last courses for a long press on the icon. */
-export function tellBeforeLeaving({ dailyStats, game, settings, playlists }: PlayerAppState): void {
+/** What Android needs while the app is closed: the daily reminder, and the last courses for a long press on the icon. */
+export function tellForLater({ dailyStats, game, settings, playlists }: PlayerAppState): void {
   const today = new Date();
   const { current, todaySeconds, todayQualified } = calculateStreaks(dailyStats, undefined, today, game?.frozen);
   const yesterday = new Date(today);

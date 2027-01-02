@@ -24,9 +24,9 @@ import { MonkMode, useMonk } from './game/MonkMode';
 import { deleteDirectoryHandle, supportsFileSystemAccess } from './lib/fsHandles';
 import { deleteVideoAssets } from './lib/mediaVault';
 import { isApp, onPhone } from './phone/bridge';
-import { tellBeforeLeaving } from './phone/leaving';
+import { tellForLater } from './phone/later';
 import { SAVED, SavedEvent } from './phone/saving';
-import { SHARED, takeShared } from './phone/start';
+import { SHARED, takeShared, WISHED } from './phone/start';
 import { useOpened } from './phone/useOpened';
 import { reorderArray } from './lib/miniPlayer';
 import { usePwaInstall } from './lib/pwaInstall';
@@ -579,7 +579,16 @@ export function App() {
   // `isApp` never changes, so this is the same hook every time
   if (isApp)
     useOpened(isHydrated, { playlists: state.playlists, importFiles, open: (playlistId, videoId) => open(playlistId, videoId, { play: true }) });
-  useEffect(() => (isApp && isHydrated ? onPhone('hidden', () => tellBeforeLeaving(state)) : undefined), [isHydrated, state]);
+  useEffect(() => {
+    if (!isApp || !isHydrated) return;
+    const say = () => tellForLater(state);
+    window.addEventListener(WISHED, say);
+    const stop = onPhone('hidden', say);
+    return () => {
+      window.removeEventListener(WISHED, say);
+      stop();
+    };
+  }, [isHydrated, state]);
   useEffect(() => {
     if (!isApp || !isHydrated) return;
     const onShared = () => {
