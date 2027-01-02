@@ -8,6 +8,10 @@ import { onDownload, share } from './saving';
 /** What Android tells when the app opens. */
 interface PhoneStart {
   version: string;
+  /** Counts up with every version. */
+  code: number;
+  /** It was installed by the Play Store, which also brings the next versions. */
+  fromStore: boolean;
   volumeSteps: number;
   /** A link that another app has sent here. */
   shared: string | null;
@@ -90,7 +94,9 @@ function receive(text: string): void {
   if (shared) window.dispatchEvent(new Event(SHARED));
 }
 
-export let version = '';
+let onStarted: (phone: PhoneStart) => void;
+/** Android has answered for the first time. */
+export const phoneStarted = new Promise<PhoneStart>((done) => (onStarted = done));
 
 /** Before the app is drawn: from here on, a phone can do what the app expects from a browser. */
 export function startOnPhone(): void {
@@ -124,7 +130,7 @@ export function startOnPhone(): void {
       requestAnimationFrame(() => {
         paintBars();
         void ask<PhoneStart>('start', readWishes()).then((phone) => {
-          version = phone.version;
+          onStarted(phone);
           levels.steps = phone.volumeSteps;
           if (phone.shared) receive(phone.shared);
         });

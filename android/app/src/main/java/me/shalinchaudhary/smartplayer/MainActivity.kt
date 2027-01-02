@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -81,7 +82,10 @@ class MainActivity : ComponentActivity() {
         bridge.on("start") { details, answer ->
             isDrawn = true
             playing.wish(details.optBoolean("window", true), details.optBoolean("sound"))
-            answer(JSONObject().put("version", BuildConfig.VERSION_NAME).put("volumeSteps", screen.volumeSteps).put("shared", shared ?: JSONObject.NULL))
+            answer(
+                JSONObject().put("version", BuildConfig.VERSION_NAME).put("code", BuildConfig.VERSION_CODE).put("fromStore", isFromStore())
+                    .put("volumeSteps", screen.volumeSteps).put("shared", shared ?: JSONObject.NULL)
+            )
             shared = null
             screen.tellEdges()
             tellOpened()
@@ -163,6 +167,13 @@ class MainActivity : ComponentActivity() {
             .show()
         return false
     }
+
+    /** The Play Store also brings the next versions. Otherwise, the page looks for them (src/phone/newer.ts). */
+    private fun isFromStore() = runCatching {
+        @Suppress("DEPRECATION")
+        if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName
+        else packageManager.getInstallerPackageName(packageName)
+    }.getOrNull() == "com.android.vending"
 
     /** False when [isWebNew] has stopped the start. */
     private val isRunning get() = ::playing.isInitialized

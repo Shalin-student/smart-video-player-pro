@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { addressOfFile, forWorker, pack, PhoneEntry, PhoneFile, PhoneFileHandle, PhoneFolder, sortIntoFolders, unpack } from '../phone/files';
 import { shelvesOf } from '../phone/library';
@@ -85,4 +86,11 @@ describe('files of the phone in place of files of a browser', () => {
     expect(forWorker(file)).toEqual({ url: file.url, size: 1000 });
     vi.unstubAllGlobals();
   });
+});
+
+it('the website tells about the same version as the one in android/', () => {
+  const newest = JSON.parse(readFileSync('public/android.json', 'utf8')) as { code: number; version: string };
+  const build = readFileSync('android/app/build.gradle.kts', 'utf8');
+  expect(build).toContain(`versionCode = ${newest.code}\n`);
+  expect(build).toContain(`versionName = "${newest.version}"`);
 });

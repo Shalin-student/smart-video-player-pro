@@ -144,3 +144,25 @@ html.is-small .video-box {
 .phone-reminder .field {
   max-width: 180px;
 }
+
+/* ---------- A newer version of the app ---------- */
+
+.phone-newer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--mint);
+  color: #0b0b0b;
+}
+.phone-newer > svg {
+  flex: none;
+}
+.phone-newer p {
+  flex: 1;
+  margin: 0;
+  line-height: 1.35;
+}
+.phone-newer .btn {
+  flex: none;
+}

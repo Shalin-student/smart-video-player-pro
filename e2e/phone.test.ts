@@ -463,6 +463,24 @@ describe('the app and the other apps of the phone', () => {
     await phone.back();
   });
 
+  it('a newer version of the app is offered once, and never again when the student does not want it', async () => {
+    phone = await openPhone(COURSE);
+    const message = () => phone.page.getByText(/^Version 1\.1\.0 is ready/);
+    await phone.page.getByText('New playlist').waitFor();
+    await wait(500);
+    expect(await message().count()).toBe(0);
+    phone.newest = { code: 2, version: '1.1.0', address: 'https://github.com/Shalin-student/smart-video-player-pro/releases/latest' };
+    await phone.restart();
+    await message().waitFor();
+    expect(await phone.page.getByRole('link', { name: 'Get it' }).getAttribute('href')).toBe(phone.newest.address);
+    if (process.env.SHOTS) await phone.page.screenshot({ path: '/tmp/phone-newer.png' });
+    await phone.page.getByRole('button', { name: 'Not now' }).tap();
+    await phone.restart();
+    await phone.page.getByText('New playlist').waitFor();
+    await wait(500);
+    expect(await message().count()).toBe(0);
+  });
+
   it('Android gets what it needs for its daily reminder, and for a long press on the icon', async () => {
     phone = await openPhone(COURSE, { setup: (it) => (it.allowsMessages = false) });
     const { page } = phone;

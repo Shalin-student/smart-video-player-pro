@@ -3,6 +3,7 @@ import { HardDrive, Trash2 } from 'lucide-react';
 import { getBrowserStorageEstimate } from '../../lib/idbStore';
 import { clearMediaVault, getMediaVaultStats } from '../../lib/mediaVault';
 import { HERE, isApp } from '../../phone/bridge';
+import { OwnVersion } from '../../phone/NewVersion';
 import { PlayerAppState } from '../../types/player';
 import { formatBytes } from '../../utils/format';
 import { count } from '../dates';
@@ -85,7 +86,9 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ state, onClearNotes,
         </div>
       </dl>
       {isApp ? (
-        <p>Everything is only on this phone. A backup from time to time keeps you safe.</p>
+        <p>
+          Everything is only on this phone. A backup from time to time keeps you safe. This is version <OwnVersion /> of the app.
+        </p>
       ) : (
         !copies.persistent && <p>Your browser may delete app data when the disk gets full. A backup from time to time keeps you safe.</p>
       )}

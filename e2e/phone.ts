@@ -61,6 +61,8 @@ export class Phone {
   allowsMessages = true;
   /** A link that another app has sent before this one was open. */
   shared: string | null = null;
+  /** What the website says about the newest version of the app. Null: it cannot be reached. */
+  newest: { code: number; version: string; address: string } | null = null;
   readonly saved: { name: string; type: string; data: Buffer; isShared: boolean }[] = [];
   readonly errors: string[] = [];
   levels = { brightness: 0.5, volume: 0.4 };
@@ -122,7 +124,7 @@ export class Phone {
     const { uri, file } = message as { uri?: string; file?: number };
     switch (message.what) {
       case 'start':
-        return { version: '1.0.0', volumeSteps: 15, shared: this.shared };
+        return { version: '1.0.0', code: 1, fromStore: false, volumeSteps: 15, shared: this.shared };
       case 'access':
         return this.access;
       case 'askForLibrary':
@@ -249,6 +251,11 @@ export async function openPhone(
   const phone = new Phone(videos, context, profile);
   setup?.(phone);
   await context.route(`${HOME}/**`, (route) => phone.serve(route));
+  await context.route('https://shalinchaudhary.me/**', (route) =>
+    phone.newest && route.request().url().endsWith('/android.json')
+      ? route.fulfill({ json: phone.newest, headers: { 'access-control-allow-origin': '*' } })
+      : route.abort()
+  );
   await replaceYouTube(context, youTube);
   await context.exposeBinding('askPhone', (_, text: string) => {
     const message = JSON.parse(text) as Message;

@@ -38,16 +38,16 @@ function receive({ data }: { data: string }): void {
 
 /** Tells Android something. Nobody waits for an answer. */
 export function tell(what: string, details: object = {}): void {
+  if (!isApp || !window.phonePort) return;
   const port = window.phonePort;
-  if (!port) return;
   port.onmessage ??= receive;
   port.postMessage(JSON.stringify({ what, ...details }));
 }
 
 /** Asks Android for something, for example for the videos of this phone. */
 export function ask<T = void>(what: string, details: object = {}): Promise<T> {
+  if (!isApp || !window.phonePort) return Promise.reject(new Error('This is not the Android app.'));
   return new Promise<T>((done, fail) => {
-    if (!window.phonePort) return fail(new Error('This is not the Android app.'));
     const id = ++last;
     waiting.set(id, { done: done as (value: unknown) => void, fail });
     tell(what, { id, ...details });

@@ -5,8 +5,9 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
 import { earlyApp, site } from './site/plugin';
 
-/** The film, and pages and pictures for search engines and new visitors. The app works without them, so nobody has to save them. */
-const isForVisitors = (file: string) => /^(film|pictures|licenses)\/|\.(xml|txt)$/.test(file) || (file.endsWith('.html') && file !== 'index.html');
+/** The film, pages and pictures for search engines and new visitors, and news for the Android app. The app works without them, so nobody has to save them. */
+const isForVisitors = (file: string) =>
+  /^(film|pictures|licenses)\/|\.(xml|txt)$|^android\.json$/.test(file) || (file.endsWith('.html') && file !== 'index.html');
 
 const filesIn = (folder: string) =>
   readdirSync(folder, { recursive: true, withFileTypes: true })
@@ -23,7 +24,7 @@ function phoneFiles(): Plugin {
     },
     generateBundle() {
       for (const file of filesIn(publicDir))
-        if (!/^(film|pictures)\/|\.(html|webmanifest)$|^(apple-touch|icon-maskable)/.test(file))
+        if (!/^(film|pictures)\/|\.(html|webmanifest)$|^(apple-touch|icon-maskable|android\.json)/.test(file))
           this.emitFile({ type: 'asset', fileName: file, source: readFileSync(join(publicDir, file)) });
     },
     transformIndexHtml: { order: 'pre', handler: (html) => html.replace(/^.*(<!--|rel="(manifest|apple-touch-icon)"|name="apple-).*\n/gm, '') },

@@ -25,6 +25,8 @@ import { openDay } from '../game/engine';
 import { skillOf } from '../game/skills';
 import type { GameState } from '../game/types';
 import { calculateStreaks, createDefaultState } from '../lib/storage';
+import { isApp } from '../phone/bridge';
+import { NewVersion } from '../phone/NewVersion';
 import '../styles/home.css';
 import { AppView, Bookmark, DailyWatchStats, HubCustomization, Playlist, StudioProfile, VideoItem } from '../types/player';
 import { formatDurationHuman, formatTime, getVideoDisplayMeta } from '../utils/format';
@@ -190,6 +192,7 @@ export const HomeView: React.FC<HomeViewProps> = (p) => {
       </header>
 
       <section className="home-body">
+        {isApp && <NewVersion />}
         <div className="today card">
           <button className="today-goal" onClick={() => p.onNavigate('analytics')}>
             <span>
