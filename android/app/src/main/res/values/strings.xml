@@ -5,6 +5,11 @@
     <string name="old_web">One update is missing</string>
     <string name="old_web_text">Smart Player Pro needs a newer version of “Android System WebView”. It is free and a part of your phone.</string>
     <string name="update">Update</string>
+    <string name="playing">Lecture that is playing</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next lecture</string>
+    <string name="previous">Previous lecture</string>
     <string name="reminder">Daily reminder</string>
     <string name="time_to_study">Time to study</string>
     <string name="keep_streak">Keep your streak of %1$d days</string>

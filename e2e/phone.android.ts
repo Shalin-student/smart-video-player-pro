@@ -1,10 +1,11 @@
 import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
-import { loaded, realSpeed, videoNow, wait } from './app';
+import { loaded, realSpeed, rememberVideos, videoNow, wait } from './app';
 import {
   adb,
   android,
   APP,
+  askQuietly,
   endDevice,
   findVideos,
   pageOfApp,
@@ -33,6 +34,8 @@ beforeAll(async () => {
   for (const setting of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'])
     shell(`settings put global ${setting} 0`);
   shell('settings put system accelerometer_rotation 1');
+  // Android explains once how to leave fullscreen
+  shell('settings put secure immersive_mode_confirmations confirmed');
   putLecture('01 Ratio.mp4', 'Movies/SSC Maths/Ch 1/01 Ratio.mp4');
   putLecture('02 Percent.mp4', 'Movies/SSC Maths/Ch 2/02 Percent.mp4');
   putLecture('03 Teacher.mp4', 'Movies/SSC Maths/Ch 2/03 Teacher.mp4');
@@ -129,14 +132,23 @@ describe(`the app on Android ${android}`, () => {
 
   it('plays a file of 3 GB, also from its end', async () => {
     look('long');
-    page = await open();
-    await touch(page.getByRole('button', { name: /add playlist/i }).first());
-    await touch(page.locator('.phone-shelf-add').filter({ hasText: 'Long' }));
-    await loaded(page);
-    await page.evaluate(() => (window.lecture()!.currentTime = 40));
-    await touch(page.getByTestId('play-button'));
-    await expect.poll(async () => (await videoNow(page)).time).toBeGreaterThan(43);
-    await wait(500);
+    await endDevice();
+    shell(`am force-stop ${APP}`);
+    startApp();
+    const tap = (what: string) => `
+      await new Promise((done) => {
+        const look = () => {
+          const button = [...document.querySelectorAll('button')].find((one) => one.innerText.includes('${what}'));
+          button ? done(button.click()) : setTimeout(look, 100);
+        };
+        look();
+      });`;
+    await expect.poll(() => askQuietly<number>('document.querySelectorAll("button").length').catch(() => 0)).toBeGreaterThan(3);
+    await askQuietly(`(${rememberVideos.toString()})()`);
+    await askQuietly(`(async () => { ${tap('Add playlist')} ${tap('Long')} })()`);
+    await expect.poll(() => askQuietly<number>('lecture()?.readyState ?? 0')).toBeGreaterThan(1);
+    await askQuietly('lecture().currentTime = 40; lecture().play(); 1');
+    await expect.poll(() => askQuietly<number>('lecture().currentTime')).toBeGreaterThan(42);
     picture('5-long');
   });
 

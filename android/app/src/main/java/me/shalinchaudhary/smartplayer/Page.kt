@@ -98,8 +98,8 @@ class Page(private val activity: MainActivity) : WebView(activity) {
     private inner class Chrome : WebChromeClient() {
         override fun onShowFileChooser(view: WebView, done: ValueCallback<Array<Uri>>, wanted: FileChooserParams): Boolean {
             val choose = chooseFiles ?: return false
-            // Android does not know every kind of file by its ending, for example captions. Then all files are shown
-            val type = wanted.acceptTypes.singleOrNull { '/' in it } ?: "*/*"
+            // Pictures and videos are found by their kind. Android often does not know what a backup or captions are, so there all files are shown
+            val type = wanted.acceptTypes.singleOrNull { it.endsWith("/*") } ?: "*/*"
             val most = if (wanted.mode == FileChooserParams.MODE_OPEN_MULTIPLE) Int.MAX_VALUE else 1
             choose(type) { files -> done.onReceiveValue(files.take(most).toTypedArray().ifEmpty { null }) }
             return true
@@ -126,7 +126,7 @@ private val TYPES = mapOf(
 private fun typeOf(path: String) = TYPES[path.substringAfterLast('.')] ?: "application/octet-stream"
 
 /** `/~file/<address>/<name>`: the address is written in letters that are allowed everywhere. */
-private fun addressIn(path: String): Uri {
+fun addressIn(path: String): Uri {
     val code = path.split('/').getOrNull(2) ?: throw FileNotFoundException(path)
     val address = Uri.parse(String(android.util.Base64.decode(code, android.util.Base64.URL_SAFE), Charsets.UTF_8))
     // Only videos that Android hands out by itself. Never a file of this app

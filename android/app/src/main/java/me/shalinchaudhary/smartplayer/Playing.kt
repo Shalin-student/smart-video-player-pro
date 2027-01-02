@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.graphics.Rect
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -12,9 +13,11 @@ import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
 import android.util.Rational
+import android.util.Size
 import android.view.View
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
+import java.util.concurrent.Executors
 
 /** What the page says about the open lecture. */
 private class Now(
@@ -30,17 +33,19 @@ private class Now(
     val height: Int = 9,
     /** Where the picture is on the page: left, top, right, bottom. */
     val place: List<Double> = emptyList(),
+    /** The address of the file on this phone. */
+    val file: String = "",
 )
 
 /** Connects the lecture with the rest of the phone: headphones, the lock screen, the small window, and sound with the screen off. */
 class Playing(private val activity: MainActivity, private val page: Page, private val screen: Screen, private val bridge: Bridge) {
     private val session = MediaSession(activity, "lecture")
+    private val background = Executors.newSingleThreadExecutor()
     private var now = Now()
 
     /** Two wishes of the student, from the settings of the app. */
     private var wantsWindow = true
     private var wantsSound = false
-    private var isSmall = false
 
     private val onUnplugged = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) = press("pause")
@@ -57,6 +62,8 @@ class Playing(private val activity: MainActivity, private val page: Page, privat
             override fun onRewind() = press("back")
             override fun onSeekTo(position: Long) = bridge.send("media", JSONObject().put("key", "seek").put("time", position / 1000.0))
         })
+        Listening.onKey = ::press
+        Listening.clear(activity)
         ContextCompat.registerReceiver(
             activity, onUnplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED
         )
@@ -82,8 +89,28 @@ class Playing(private val activity: MainActivity, private val page: Page, privat
             width = details.optInt("width").takeIf { it > 0 } ?: 16,
             height = details.optInt("height").takeIf { it > 0 } ?: 9,
             place = details.optJSONArray("place")?.let { all -> List(all.length()) { all.getDouble(it) } }.orEmpty(),
+            file = details.optString("file"),
         )
+        if (pictureOf != now.file) findPicture(now.file)
         update()
+    }
+
+    /** One frame of the lecture, for the lock screen. */
+    private var picture: Bitmap? = null
+    private var pictureOf = ""
+
+    private fun findPicture(file: String) {
+        pictureOf = file
+        picture = null
+        if (file.isEmpty()) return
+        background.execute {
+            val found = runCatching { page.videos?.frame(addressIn(file), Size(640, 360)) }.getOrNull() ?: return@execute
+            activity.runOnUiThread {
+                if (pictureOf != file) return@runOnUiThread
+                picture = found
+                update()
+            }
+        }
     }
 
     private fun update() {
@@ -93,6 +120,7 @@ class Playing(private val activity: MainActivity, private val page: Page, privat
                 .putString(MediaMetadata.METADATA_KEY_TITLE, now.title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, now.playlist)
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, (now.length * 1000).toLong())
+                .putBitmap(MediaMetadata.METADATA_KEY_ART, picture)
                 .build()
         )
         session.setPlaybackState(
@@ -110,9 +138,9 @@ class Playing(private val activity: MainActivity, private val page: Page, privat
                 .build()
         )
         session.isActive = now.title.isNotEmpty()
-        page.staysAwake = now.isPlaying && now.isOwn && (wantsSound || isSmall)
-        if (wantsSound && now.isOwn && now.title.isNotEmpty()) Listening.show(activity, session.sessionToken, now.title, now.playlist, now.isPlaying)
-        else Listening.end(activity)
+        page.staysAwake = now.isPlaying && now.isOwn && wantsSound
+        if (wantsSound && now.isOwn && now.title.isNotEmpty()) Listening.show(activity, session.sessionToken, now.title, now.playlist, now.isPlaying, picture)
+        else Listening.end()
         activity.setPictureInPictureParams(window())
     }
 
@@ -142,7 +170,6 @@ class Playing(private val activity: MainActivity, private val page: Page, privat
     }
 
     fun onSmall(on: Boolean, isClosed: Boolean) {
-        isSmall = on
         screen.small(on)
         bridge.send("small", on)
         // He closed the small window: then he does not want to hear the lecture either
@@ -150,15 +177,16 @@ class Playing(private val activity: MainActivity, private val page: Page, privat
         update()
     }
 
-    /** Nobody sees the app any more. */
+    /** Nobody sees the app any more, also not in a small window. */
     fun onHidden() {
-        if (!isSmall && !page.staysAwake) press("pause")
+        if (!page.staysAwake) press("pause")
         bridge.send("hidden")
     }
 
     fun end() {
         activity.unregisterReceiver(onUnplugged)
-        Listening.end(activity)
+        Listening.end()
+        background.shutdown()
         session.release()
         page.visibility = View.GONE
     }

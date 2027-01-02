@@ -149,6 +149,33 @@ export async function touch(what: Locator, at?: { x: number; y: number }): Promi
   await (await hands.get(page)!).tap([x + (at?.x ?? width / 2), y + (at?.y ?? height / 2)]);
 }
 
+/**
+ * Asks the page without the tool that the other tests use. That one keeps a copy of everything that is loaded, and for a lecture of
+ * 3 GB the page has no room for a copy.
+ */
+export async function askQuietly<T>(question: string): Promise<T> {
+  const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${shell(`pidof ${APP}`).trim()}`).trim();
+  const pages = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()) as { url: string; webSocketDebuggerUrl: string }[];
+  const line = new WebSocket(pages.find(({ url }) => url.startsWith('https://app.'))!.webSocketDebuggerUrl);
+  try {
+    await new Promise((done, fail) => {
+      line.onopen = done;
+      line.onerror = fail;
+    });
+    return await new Promise<T>((done, fail) => {
+      line.onmessage = ({ data }) => {
+        const { result } = JSON.parse(String(data)) as { result: { result: { value: T }; exceptionDetails?: { text: string } } };
+        if (result.exceptionDetails) fail(new Error(JSON.stringify(result.exceptionDetails)));
+        else done(result.result.value);
+      };
+      line.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: question, awaitPromise: true, returnByValue: true } }));
+    });
+  } finally {
+    line.close();
+    adb('forward', '--remove', `tcp:${port}`);
+  }
+}
+
 export function startApp(): string {
   return shell(`am start -W -n ${APP}/me.shalinchaudhary.smartplayer.MainActivity`);
 }
@@ -158,6 +185,7 @@ export async function restartApp(): Promise<Page> {
   startApp();
   return pageOfApp();
 }
+/** Lets go of the phone, and of the page. */
 export async function endDevice(): Promise<void> {
   await device?.close();
   device = undefined;

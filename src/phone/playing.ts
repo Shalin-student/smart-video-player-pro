@@ -1,4 +1,5 @@
 import { onPhone, tell } from './bridge';
+import { isPhoneAddress } from './files';
 
 interface Keys {
   onPlay: () => void;
@@ -33,6 +34,7 @@ function report(): void {
     width: picture?.videoWidth,
     height: picture?.videoHeight,
     place: place && [place.left, place.top, place.right, place.bottom],
+    file: picture && isPhoneAddress(picture.currentSrc) ? new URL(picture.currentSrc).pathname : '',
   });
 }
 

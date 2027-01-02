@@ -241,9 +241,12 @@ class Videos(private val activity: ComponentActivity) {
         return WebResourceResponse(type, null, 206, "Partial Content", headers, PartOfFile(file, from, to + 1))
     }
 
-    /** A small picture of a video, for the list of folders. */
+    /** One frame of a video, from the small pictures that Android keeps. */
+    fun frame(uri: Uri, size: Size): Bitmap? = if (Build.VERSION.SDK_INT >= 29) resolver.loadThumbnail(uri, size, null) else oldPicture(uri)
+
+    /** The same for the page, in the list of folders. */
     fun picture(uri: Uri): WebResourceResponse {
-        val picture = (if (Build.VERSION.SDK_INT >= 29) resolver.loadThumbnail(uri, Size(320, 180), null) else oldPicture(uri)) ?: return missing()
+        val picture = frame(uri, Size(320, 180)) ?: return missing()
         val bytes = ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
         val headers = mapOf("Cache-Control" to "max-age=86400")
         return WebResourceResponse("image/jpeg", null, 200, "OK", headers, ByteArrayInputStream(bytes))

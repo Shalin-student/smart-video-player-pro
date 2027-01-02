@@ -50,6 +50,23 @@ jobs:
           path: android/app/build/outputs/apk/**/*.apk
           retention-days: 7
 
+  # The app for real phones, still without its signature. The key belongs to its owner only, so it is signed elsewhere
+  unsigned:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Get the app
+        uses: actions/download-artifact@v8
+        with:
+          name: apk
+      - name: Write it down as text
+        run: |
+          for file in $(find . -name '*unsigned.apk') "$(ls "$ANDROID_HOME"/build-tools/*/lib/apksigner.jar | tail -1)"; do
+            echo "FILE $(basename "$file") $(sha256sum < "$file" | cut -c1-64)"
+            base64 -w 6000 "$file" | sed 's/^/DATA /'
+          done
+
   phone:
     name: Android ${{ matrix.android }}
     needs: build
