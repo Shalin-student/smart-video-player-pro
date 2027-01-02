@@ -96,7 +96,10 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
       </>,
       'Paste pictures with Ctrl + V, or drop them on the page. Scroll on at the end for a new page.',
       <>
-        <b>Save & PDF</b> downloads the pages and saves them. Until then they are only a draft that is lost when you close the app.
+        <b>Save & PDF</b> downloads the pages and saves them.{' '}
+        {isApp
+          ? 'Until then they are a draft, which is still there when you open the app again.'
+          : 'Until then they are only a draft that is lost when you close the app.'}
       </>,
     ],
   },

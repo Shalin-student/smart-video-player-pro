@@ -80,7 +80,7 @@ const look = (name: string) =>
         .map((el) => el.tagName + '.' + el.className + ' ' + Math.round(el.getBoundingClientRect().right)),
     })`;
     console.log(await askQuietly<string>(state).catch(String));
-    shell('settings put system user_rotation 0; settings put system accelerometer_rotation 1');
+    shell('wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1');
     await endDevice();
     page = await open();
   });
@@ -520,6 +520,27 @@ describe(`the app on Android ${android}`, () => {
     page = await pageOfApp();
     await page.locator('#root > *').first().waitFor();
     picture('19-after-kill');
+  });
+
+  it('fits on a tablet, also on its side', async () => {
+    look('tablet');
+    shell('wm size 1200x1920; wm density 240; settings put system accelerometer_rotation 0; settings put system user_rotation 0');
+    await wait(3000);
+    const fits = async (name: string) => {
+      await wait(1200);
+      picture(name);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    };
+    page = await open();
+    await fits('26-tablet');
+    await openCourse();
+    await fits('27-tablet-player');
+    shell('settings put system user_rotation 1');
+    await wait(1500);
+    await fits('28-tablet-wide');
+    expect(await page.evaluate(() => document.querySelector('.player-frame.is-full'))).toBeNull();
+    shell('wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1');
+    await wait(2000);
   });
 
   it('has not crashed in all this time', () => {

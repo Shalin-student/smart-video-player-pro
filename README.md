@@ -182,9 +182,10 @@ The same app in less than 3 MB, with everything that a website cannot do:
 - **A small window** when you leave the app, or **only the sound** with the screen off, with buttons on the lock screen and on your headphones. This is for your own files. YouTube does not allow it.
 - **Together with your other apps.** *Share* in the YouTube app brings a video or a whole playlist here. *Open with* in a file manager or a chat plays a file.
 - **No internet needed,** not even for the first start. Lectures of more than 2 GB play to their end.
+- **Nothing gets lost.** A notebook that you have not saved yet is still there when Android closes the app in between. And Android may delete the databases of an app on a phone that is almost full, so this one keeps a second copy of your library.
 - **A daily reminder,** but only when your goal is not reached yet. Keep a finger on the icon to see your last three playlists.
 
-It needs Android 8 or newer. Your library lives in the app, apart from the website: save a backup there, and open it here. What it asks Android for: your videos when you tap *Show my videos*, messages when you want the reminder, and nothing else.
+It needs Android 8 or newer. Your library lives in the app, apart from the website: save a backup there, and open it here. What it asks Android for: your videos when you tap *Show my videos*, messages when you want the reminder, and nothing else. Once a day, it looks on the website whether there is a newer version. Nothing about you is sent.
 
 </details>
 
@@ -217,7 +218,7 @@ YouTube does not give its sound and picture to other websites. There the app use
 - **Text:** press <kbd>Tab</kbd> and type. <kbd>Enter</kbd> places the text, <kbd>Shift</kbd> + <kbd>Enter</kbd> starts a new line.
 - **Like paper:** in the notebook, click anywhere and type. Lined, plain or squared, up to 100 pages for each lecture. Scroll on at the end, and a new page is there.
 - **Pieces of the board** are pictures like any other. Press <kbd>S</kbd> twice for a box around the whole board, without the teacher and the title bar.
-- **Save & PDF** makes a landscape PDF and stores the pages in the browser. Until then the pages are a draft in memory, which keeps the disk of small computers free. The app asks before you close it with unsaved pages.
+- **Save & PDF** makes a landscape PDF and stores the pages in the browser. Until then the pages are a draft in memory, which keeps the disk of small computers free. The browser asks before you close it with unsaved pages.
 
 </details>
 
