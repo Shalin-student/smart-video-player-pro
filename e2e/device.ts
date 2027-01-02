@@ -13,7 +13,8 @@ export const APP = 'me.shalinchaudhary.smartplayer.test';
 
 export const adb = (...args: string[]): string => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120_000 });
 export const shell = (command: string): string => adb('shell', command);
-const quiet = (command: string): string => {
+/** The same, but it does not matter if it fails. */
+export const quiet = (command: string): string => {
   try {
     return shell(command);
   } catch (error) {

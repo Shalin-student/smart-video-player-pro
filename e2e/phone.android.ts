@@ -15,6 +15,7 @@ import {
   picture,
   putLecture,
   putLongLecture,
+  quiet,
   restartApp,
   shell,
   startApp,
@@ -38,6 +39,9 @@ beforeAll(async () => {
   for (const setting of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'])
     shell(`settings put global ${setting} 0`);
   shell('settings put system accelerometer_rotation 1');
+  // An old WebView (113) gets a font from the Google services and holds on to them. When they update themselves on a new phone, Android
+  // closes every app that does this. Newer ones let go of it
+  quiet('pm disable com.google.android.gms/com.google.android.gms.fonts.provider.FontsProvider');
   // Android explains once how to leave fullscreen
   shell('settings put secure immersive_mode_confirmations confirmed');
   putLecture('01 Ratio.mp4', 'Movies/SSC Maths/Ch 1/01 Ratio.mp4');
