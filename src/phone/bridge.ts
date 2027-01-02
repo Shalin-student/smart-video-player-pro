@@ -3,6 +3,8 @@
  * The website is built without all of this: there, `isApp` is false, and the build drops what stands behind it.
  */
 export const isApp = import.meta.env.MODE === 'android';
+/** For sentences like “stored only in this browser”. */
+export const HERE = isApp ? 'app' : 'browser';
 
 interface PhonePort {
   postMessage: (message: string) => void;

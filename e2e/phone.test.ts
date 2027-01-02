@@ -316,6 +316,21 @@ describe('the app and the other apps of the phone', () => {
     await page.getByRole('dialog').waitFor({ state: 'detached' });
   });
 
+  it('a video that is opened from a chat or a file manager plays at once, and only once in the library', async () => {
+    phone = await openPhone(COURSE, { setup: (it) => (it.access = 'all') });
+    const { page } = phone;
+    await expect.poll(() => phone.last('start')).toBeTruthy();
+    await phone.send('opened', [phone.entry('Download/03 Teacher.mp4')]);
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+    await expect.poll(() => phone.last('now')).toMatchObject({ title: '03 Teacher', own: true });
+    await phone.send('opened', [phone.entry('Download/Telegram/05 Sir writes.mp4')]);
+    await expect.poll(() => phone.last('now')).toMatchObject({ title: '05 Sir writes', playing: true });
+    await phone.send('opened', [phone.entry('Download/03 Teacher.mp4')]);
+    await expect.poll(() => phone.last('now')).toMatchObject({ title: '03 Teacher', playing: true });
+    const names = async () => (await savedLibrary(page))?.playlists.map(({ name, videos }) => [name, ...videos.map((video) => video.title)]);
+    await expect.poll(names).toEqual([['Opened videos', '03 Teacher', '05 Sir writes']]);
+  });
+
   it('a link from a friend opens his room, and own links lead to the website', async () => {
     phone = await openPhone(COURSE);
     const { page } = phone;

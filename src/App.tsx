@@ -27,6 +27,7 @@ import { isApp, onPhone } from './phone/bridge';
 import { tellBeforeLeaving } from './phone/leaving';
 import { SAVED, SavedEvent } from './phone/saving';
 import { SHARED, takeShared } from './phone/start';
+import { useOpened } from './phone/useOpened';
 import { reorderArray } from './lib/miniPlayer';
 import { usePwaInstall } from './lib/pwaInstall';
 import { isFlashcardDue, scheduleSm2Card } from './lib/spacedRepetition';
@@ -575,6 +576,9 @@ export function App() {
       isHere = false;
     };
   }, [isHydrated]);
+  // `isApp` never changes, so this is the same hook every time
+  if (isApp)
+    useOpened(isHydrated, { playlists: state.playlists, importFiles, open: (playlistId, videoId) => open(playlistId, videoId, { play: true }) });
   useEffect(() => (isApp && isHydrated ? onPhone('hidden', () => tellBeforeLeaving(state)) : undefined), [isHydrated, state]);
   useEffect(() => {
     if (!isApp || !isHydrated) return;

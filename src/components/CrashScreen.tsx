@@ -3,6 +3,7 @@ import { createDefaultState, loadAppState, readLocalEpoch, sanitizeAppState, sav
 import { SafetyCopy, loadLatestSafetyCopy, loadStateFromIndexedDb, replaceStateAtomically } from '../lib/idbStore';
 import { RAW_RECOVERY_FORMAT, createBackupFile, fingerprint, rawRecoveryFileName, stripPrivateFieldsDeep, toBackupData } from '../lib/backup';
 import { downloadFile } from '../lib/download';
+import { isApp } from '../phone/bridge';
 import { PlayerAppState } from '../types/player';
 import { count, readableDate } from './dates';
 
@@ -38,7 +39,9 @@ export class CrashScreen extends React.Component<{ message: string }, CrashScree
     try {
       window.location.reload();
     } catch {
-      this.setState({ errorMessage: 'Could not reload automatically. Please refresh this tab.' });
+      this.setState({
+        errorMessage: isApp ? 'Please close the app, and open it again.' : 'Could not reload automatically. Please refresh this tab.',
+      });
     }
   };
 
@@ -234,7 +237,7 @@ export class CrashScreen extends React.Component<{ message: string }, CrashScree
       },
       reset: {
         title: 'Reset everything?',
-        text: 'This removes all playlists, progress and notes from the app. A copy is kept in this browser, but save a backup first.',
+        text: 'This removes all playlists, progress and notes from the app. A copy is kept, but save a backup first.',
         yes: 'Yes, reset',
         run: () => this.handleConfirmReset(false),
       },

@@ -30,6 +30,21 @@ interface GuideProps {
   onFilm: () => void;
 }
 
+const IN_THE_APP: React.ReactNode[] = [
+  'Turn your phone on its side, and the video fills the screen.',
+  <>
+    Leave the app while a lecture plays, and it goes on in a small window. Or switch on <b>Sound goes on with the screen off</b> in the settings of
+    the player, and only listen. YouTube does not allow both.
+  </>,
+  <>
+    In the YouTube app, tap <b>Share</b> and choose Smart Player Pro. The video or the whole playlist comes here.
+  </>,
+  <>
+    A daily reminder: tap your photo on the home page, then <b>Home & theme</b>.
+  </>,
+  'Keep a finger on the icon of the app to see your last three playlists.',
+];
+
 const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] }[] = [
   {
     title: 'Add your lectures',
@@ -146,6 +161,7 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
     title: 'Phone and tablet',
     icon: <Smartphone size={20} />,
     points: [
+      ...(isApp ? IN_THE_APP : []),
       'Tap twice on the left or right side: 10 seconds back or forward.',
       'In fullscreen, move a finger up or down: brightness on the left, volume on the right.',
       'In the Notebook, one finger draws and two fingers move and zoom the page. After you use a pen, your hand on the screen does nothing.',
@@ -155,9 +171,13 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
     title: 'Your data',
     icon: <Database size={20} />,
     points: [
-      'Progress, notes, flashcards and plans are stored only in this browser. There is no account and no server.',
-      'Deleting the website data of your browser deletes them too. So save a backup from time to time: Menu, then My progress.',
-      'A backup is also the way to a new computer or phone. The video files themselves are not in it.',
+      `Progress, notes, flashcards and plans are stored only in this ${isApp ? 'app' : 'browser'}. There is no account and no server.`,
+      isApp
+        ? 'Deleting the app deletes them too. So save a backup from time to time: Menu, then My progress.'
+        : 'Deleting the website data of your browser deletes them too. So save a backup from time to time: Menu, then My progress.',
+      isApp
+        ? 'Did you use the website before? Save a backup there, send it to this phone, and open it here. Then choose your videos once more.'
+        : 'A backup is also the way to a new computer or phone. The video files themselves are not in it.',
     ],
   },
 ];
@@ -263,19 +283,21 @@ export const Guide: React.FC<GuideProps> = ({ onGoHome, onOpenQuickMenu, onFilm 
             </ul>
           </section>
         ))}
-        <section className="card card-pad guide-topic is-browser">
-          <h2 className="card-title">
-            <MonitorSmartphone size={20} /> Which browser?
-          </h2>
-          {supportsFileSystemAccess() ? (
-            <p>This browser can remember your folders. After a restart, one click is enough to connect them again.</p>
-          ) : (
-            <p>
-              This browser cannot remember folders, so you choose the videos again after a restart. Your progress stays. Chrome, Edge and other
-              Chromium browsers can remember them, on a computer and on newer Android phones.
-            </p>
-          )}
-        </section>
+        {!isApp && (
+          <section className="card card-pad guide-topic is-browser">
+            <h2 className="card-title">
+              <MonitorSmartphone size={20} /> Which browser?
+            </h2>
+            {supportsFileSystemAccess() ? (
+              <p>This browser can remember your folders. After a restart, one click is enough to connect them again.</p>
+            ) : (
+              <p>
+                This browser cannot remember folders, so you choose the videos again after a restart. Your progress stays. Chrome, Edge and other
+                Chromium browsers can remember them, on a computer and on newer Android phones.
+              </p>
+            )}
+          </section>
+        )}
         <TellFriends />
       </div>
 

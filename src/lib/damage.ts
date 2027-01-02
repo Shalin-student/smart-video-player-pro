@@ -1,3 +1,4 @@
+import { HERE, isApp } from '../phone/bridge';
 import { formatTime } from '../utils/format';
 
 /** Why a lecture does not play, in words for a student. */
@@ -8,20 +9,25 @@ export interface PlayError {
 
 export const cannotPlay = (text: string): PlayError => ({ title: 'This video cannot play here', text });
 
+const convert = (how: string) =>
+  isApp
+    ? 'Look for this lecture as an MP4 file, or convert it once on a computer.'
+    : `Convert it once with: ffmpeg -i lecture.mkv ${how} lecture.mp4`;
+
 const UNKNOWN_FORMAT = cannotPlay(
-  'This browser cannot play this video format (often MKV with HEVC or AC-3 sound). Convert it once with: ffmpeg -i lecture.mkv -c:v libx264 -c:a aac lecture.mp4'
+  `This ${HERE} cannot play this video format (often MKV with HEVC or AC-3 sound). ${convert('-c:v libx264 -c:a aac')}`
 );
 
 /** A browser plays what it knows of a file and says nothing about the rest. */
 export const MISSING: Record<'sound' | 'picture', PlayError & { button: string }> = {
   sound: {
-    title: 'No sound in this browser',
-    text: 'The sound of this file has a format that browsers do not know, often AC-3 or DTS. Convert it once with: ffmpeg -i lecture.mkv -c:v copy -c:a aac lecture.mp4',
+    title: `No sound in this ${HERE}`,
+    text: `The sound of this file has a format that ${isApp ? 'this app does' : 'browsers do'} not know, often AC-3 or DTS. ${convert('-c:v copy -c:a aac')}`,
     button: 'Play without sound',
   },
   picture: {
-    title: 'No picture in this browser',
-    text: 'The picture of this file has a format that this browser does not know, often HEVC. Another browser may know it. Or convert it once with: ffmpeg -i lecture.mkv -c:v libx264 -c:a aac lecture.mp4',
+    title: `No picture in this ${HERE}`,
+    text: `The picture of this file has a format that this ${HERE} does not know, often HEVC.${isApp ? '' : ' Another browser may know it.'} ${convert('-c:v libx264 -c:a aac')}`,
     button: 'Play only the sound',
   },
 };

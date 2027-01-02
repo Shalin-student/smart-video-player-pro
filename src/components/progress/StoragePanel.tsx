@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { HardDrive, Trash2 } from 'lucide-react';
 import { getBrowserStorageEstimate } from '../../lib/idbStore';
 import { clearMediaVault, getMediaVaultStats } from '../../lib/mediaVault';
+import { HERE, isApp } from '../../phone/bridge';
 import { PlayerAppState } from '../../types/player';
 import { formatBytes } from '../../utils/format';
 import { count } from '../dates';
@@ -34,7 +35,7 @@ const TEXT: Record<Question, { title: string; body: string; yes: string }> = {
   },
   reset: {
     title: 'Reset everything?',
-    body: 'This deletes all playlists, progress, notes and flashcards from this browser. Your video files are not touched. Save a backup first if you may need this again.',
+    body: `This deletes all playlists, progress, notes and flashcards from this ${HERE}. Your video files are not touched. Save a backup first if you may need this again.`,
     yes: 'Reset everything',
   },
 };
@@ -71,19 +72,23 @@ export const StoragePanel: React.FC<StoragePanelProps> = ({ state, onClearNotes,
       </h2>
       <dl>
         <div data-testid="browser-storage">
-          <dt>Used by the app in this browser</dt>
+          <dt>{isApp ? 'Used by the app' : 'Used by the app in this browser'}</dt>
           <dd>{used ? formatBytes(used.usage) || '0 B' : '…'}</dd>
           <dd className="storage-note">
             Playlists, progress, notes and pictures{used && used.quota > 0 ? `. Free: ${formatBytes(used.quota - used.usage)}` : ''}
           </dd>
         </div>
         <div data-testid="linked-videos">
-          <dt>Your videos on your own disk</dt>
+          <dt>{isApp ? 'Your videos on this phone' : 'Your videos on your own disk'}</dt>
           <dd>{formatBytes(linked) || '0 B'}</dd>
           <dd className="storage-note">{count(local.length, 'video')}. They stay where they are, nothing is copied.</dd>
         </div>
       </dl>
-      {!copies.persistent && <p>Your browser may delete app data when the disk gets full. A backup from time to time keeps you safe.</p>}
+      {isApp ? (
+        <p>Everything is only on this phone. A backup from time to time keeps you safe.</p>
+      ) : (
+        !copies.persistent && <p>Your browser may delete app data when the disk gets full. A backup from time to time keeps you safe.</p>
+      )}
       <div className="btn-row">
         <button type="button" className="btn is-small" onClick={() => setQuestion('notes')}>
           <Trash2 size={15} /> Delete notes

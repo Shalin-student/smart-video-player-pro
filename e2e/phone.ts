@@ -86,6 +86,8 @@ export class Phone {
   back = () => this.send('back');
   /** The last message of this kind. */
   last = (what: string) => this.heard.filter((message) => message.what === what).pop();
+  /** What Android knows about one video. */
+  entry = (path: string) => this.about(this.videos.find((video) => video.path === path)!);
   remove(path: string): void {
     this.videos.splice(
       this.videos.findIndex((video) => video.path === path),

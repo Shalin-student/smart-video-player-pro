@@ -1,7 +1,7 @@
 import { readRoute } from '../app/routes';
 import { ask, onPhone, tell } from './bridge';
 import { paintBars } from './colours';
-import { chooseFolderOnPhone, chooseVideosOnPhone } from './files';
+import { chooseFolderOnPhone, chooseVideosOnPhone, PhoneEntry } from './files';
 import { levels } from './levels';
 import { onDownload, share } from './saving';
 
@@ -70,6 +70,16 @@ export function takeShared(): string | null {
   shared = null;
   return link;
 }
+
+/** A file manager or a chat has opened videos with this app. */
+export const OPENED = 'phone:opened';
+let opened: PhoneEntry[] = [];
+/** These videos, once. */
+export function takeOpened(): PhoneEntry[] {
+  const files = opened;
+  opened = [];
+  return files;
+}
 function receive(text: string): void {
   const room = text.match(/#(join|invite)=[\w-]+/)?.[0];
   if (room) window.location.hash = room;
@@ -90,6 +100,10 @@ export function startOnPhone(): void {
   const page = document.documentElement;
   onPhone('back', back);
   onPhone<string>('shared', receive);
+  onPhone<PhoneEntry[]>('opened', (files) => {
+    opened = files;
+    window.dispatchEvent(new Event(OPENED));
+  });
   onPhone<string>('go', (place) => (window.location.hash = place));
   // From now on, Android may close the app at any time. This saves everything
   onPhone('hidden', () => window.dispatchEvent(new Event('beforeunload')));

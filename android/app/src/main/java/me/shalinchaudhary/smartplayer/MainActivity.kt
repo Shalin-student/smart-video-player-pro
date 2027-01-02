@@ -15,6 +15,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -24,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.webkit.WebViewCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
 /** The part of Android that shows web pages has its own updates. Before this version, it does not know all that the app needs. */
 private const val OLDEST_WEB = 111
@@ -36,6 +38,9 @@ class MainActivity : ComponentActivity() {
     private var isDrawn = false
     /** A link that another app has sent here, until the page asks for it. */
     private var shared: String? = null
+    /** The same for videos that were opened with this app. */
+    private var opened = emptyList<Uri>()
+    private lateinit var videos: Videos
 
     private var onFiles: ((List<Uri>) -> Unit)? = null
     private val fileWindow = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { files ->
@@ -63,7 +68,7 @@ class MainActivity : ComponentActivity() {
         val frame = FrameLayout(this).apply { addView(page, MATCH_PARENT, MATCH_PARENT) }
         setContentView(frame)
         val screen = Screen(this, frame, bridge)
-        val videos = Videos(this)
+        videos = Videos(this)
         val saving = Saving(this)
         playing = Playing(this, page, screen, bridge)
         page.videos = videos
@@ -79,6 +84,7 @@ class MainActivity : ComponentActivity() {
             answer(JSONObject().put("version", BuildConfig.VERSION_NAME).put("volumeSteps", screen.volumeSteps).put("shared", shared ?: JSONObject.NULL))
             shared = null
             screen.tellEdges()
+            tellOpened()
         }
 
         bridge.on("access") { _, answer -> answer(videos.access()) }
@@ -135,8 +141,9 @@ class MainActivity : ComponentActivity() {
             playing.onSmall(info.isInPictureInPictureMode, isClosed)
         }
 
-        receive(intent)
-        page.loadUrl(savedInstanceState?.getString("address") ?: "$HOME/${placeIn(intent) ?: "#home"}")
+        val place = placeIn(intent)
+        if (place == null) receive(intent)
+        page.loadUrl(savedInstanceState?.getString("address") ?: "$HOME/${place ?: "#home"}")
     }
 
     private fun isWebNew(): Boolean {
@@ -173,22 +180,33 @@ class MainActivity : ComponentActivity() {
     private fun placeIn(intent: Intent?) =
         intent?.data?.takeIf { it.toString().startsWith("$HOME/#") }?.let { "#" + it.encodedFragment }
 
-    /** Another app has shared a link, for example YouTube. */
+    /** Another app has shared a link, for example YouTube, or a file manager has opened a video with this app. */
     private fun receive(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND) return
-        shared = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+        val files = when (intent?.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }.filter { it.scheme == "content" }
+        if (files.isNotEmpty()) opened = files else shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+        // Not once more when the phone is turned
         intent.action = null
-        if (isDrawn) {
-            bridge.send("shared", shared)
-            shared = null
-        }
+        if (!isDrawn) return
+        shared?.let { bridge.send("shared", it) }
+        shared = null
+        tellOpened()
+    }
+
+    private fun tellOpened() {
+        val files = opened.ifEmpty { return }
+        opened = emptyList()
+        thread { bridge.send("opened", JSONArray(files.mapNotNull { runCatching { videos.adopt(it) }.getOrNull() })) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (!isRunning) return
-        receive(intent)
-        placeIn(intent)?.let { bridge.send("go", it) }
+        placeIn(intent)?.let { bridge.send("go", it) } ?: receive(intent)
     }
 
     override fun onStart() {

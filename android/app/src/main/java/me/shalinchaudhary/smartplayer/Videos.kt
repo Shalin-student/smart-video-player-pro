@@ -8,10 +8,12 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.provider.MediaStore
 import android.provider.MediaStore.Video.Media
+import android.provider.OpenableColumns
 import android.util.Size
 import android.webkit.WebResourceResponse
 import androidx.activity.ComponentActivity
@@ -62,9 +64,14 @@ class Videos(private val activity: ComponentActivity) {
     private fun isOfLibrary(uri: String) = uri.startsWith(LIBRARY) || Uri.parse(uri).authority == MediaStore.AUTHORITY
 
     fun mayRead(uri: String): String {
-        val isAllowed = if (isOfLibrary(uri)) access() != "none" else isRemembered(Uri.parse(uri))
+        val address = Uri.parse(uri)
+        val isAllowed = (isOfLibrary(uri) && access() != "none") || isRemembered(address) || isLent(address)
         return if (isAllowed) "granted" else "prompt"
     }
+
+    /** Another app has opened this video with ours. Android allows it until ours is closed. */
+    private fun isLent(uri: Uri) =
+        activity.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     /** Android remembers a chosen folder, also after the phone was switched off. */
     private fun isRemembered(uri: Uri): Boolean {
@@ -80,7 +87,8 @@ class Videos(private val activity: ComponentActivity) {
             mayRead(uri) == "granted" -> answer("granted")
             isOfLibrary(uri) -> askForLibrary(look)
             // Android has forgotten this folder. The window opens right there, and one tap allows it again
-            else -> chooseFolder(Uri.parse(uri), look)
+            DocumentsContract.isTreeUri(Uri.parse(uri)) -> chooseFolder(Uri.parse(uri), look)
+            else -> answer("denied")
         }
     }
 
@@ -196,20 +204,37 @@ class Videos(private val activity: ComponentActivity) {
     fun look(uri: String): JSONObject {
         val address = Uri.parse(uri)
         val ofLibrary = isOfLibrary(uri)
+        // Every app that hands out files knows a name and a size
         @Suppress("InlinedApi")
-        val columns =
-            if (ofLibrary) arrayOf(Media.DISPLAY_NAME, Media.SIZE, Media.DATE_MODIFIED, Media.MIME_TYPE, Media.DURATION)
-            else arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED, Document.COLUMN_MIME_TYPE)
+        val columns = when {
+            ofLibrary -> arrayOf(Media.DISPLAY_NAME, Media.SIZE, Media.DATE_MODIFIED, Media.DURATION)
+            DocumentsContract.isDocumentUri(activity, address) -> arrayOf(Document.COLUMN_DISPLAY_NAME, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)
+            else -> arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        }
         resolver.query(address, columns, null, null, null)?.use { row ->
             if (!row.moveToFirst()) return@use
             val name = row.getString(0) ?: return@use
-            val found = file(address, name, name, row.number(1), row.number(2) * (if (ofLibrary) 1000 else 1), row.getString(3))
-            return if (ofLibrary) found.put("seconds", row.number(4) / 1000.0) else found
+            val found = file(address, name, name, row.number(1), row.number(2) * (if (ofLibrary) 1000 else 1), resolver.getType(address))
+            return if (ofLibrary) found.put("seconds", row.number(3) / 1000.0) else found
         }
         throw FileNotFoundException("This file is not there any more.")
     }
 
-    private fun Cursor.number(column: Int) = if (isNull(column)) 0L else getLong(column)
+    /**
+     * A video that another app has opened with ours. It is only lent, so the next start of the app would not find it any more.
+     * The same video in the library of the phone is better.
+     */
+    fun adopt(uri: Uri): JSONObject {
+        val lent = look(uri.toString())
+        if (isOfLibrary(uri.toString()) || access() == "none") return lent
+        val table = if (Build.VERSION.SDK_INT >= 29) Media.getContentUri(MediaStore.VOLUME_EXTERNAL) else Media.EXTERNAL_CONTENT_URI
+        val same = arrayOf(lent.getString("name"), lent.getString("size"))
+        val id = resolver.query(table, arrayOf(Media._ID), "${Media.DISPLAY_NAME} = ? AND ${Media.SIZE} = ?", same, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return lent
+        return look(Uri.withAppendedPath(table, id).toString())
+    }
+
+    private fun Cursor.number(column: Int) = if (column >= columnCount || isNull(column)) 0L else getLong(column)
 
     private fun file(uri: Uri, name: String, path: String, size: Long, modified: Long, type: String?) = JSONObject()
         .put("uri", uri.toString())
