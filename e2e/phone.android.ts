@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
 import { loaded, realSpeed, rememberVideos, videoNow, wait } from './app';
@@ -27,10 +28,14 @@ import {
 
 /*
  * The finished app on a real Android. The tests follow each other like a student who installs the app and uses it for the first time.
- * They need the version for tests: cd android && ./gradlew assembleDebug
+ * They need the version for tests: cd android && ./gradlew assembleCheck
  */
-const APK = 'android/app/build/outputs/apk/debug/app-debug.apk';
+const APK = 'android/app/build/outputs/apk/check/app-check.apk';
+/** The real one, if it has a signature. It does not let anybody look into its page. */
+const REAL = 'android/app/build/outputs/apk/release/app-release.apk';
 let page: Page;
+/** How large the screen is. A test may change it for a while. */
+let size = '';
 
 beforeAll(async () => {
   adb('root');
@@ -54,6 +59,8 @@ beforeAll(async () => {
   putLongLecture('03 Teacher.mp4', 'Movies/Long/Very long.mp4', 3_000_000_000);
   await findVideos();
   console.log(shell('ls -laR /sdcard/Movies /sdcard/Download'));
+  const override = (what: string) => /Override \w+: (\S+)/.exec(shell(`wm ${what}`))?.[1] ?? 'reset';
+  size = `wm size ${override('size')}; wm density ${override('density')}`;
   console.log(adb('install', '-r', `${process.cwd()}/${APK}`));
   console.log(shell('dumpsys webviewupdate | head -12'));
 });
@@ -80,7 +87,7 @@ const look = (name: string) =>
         .map((el) => el.tagName + '.' + el.className + ' ' + Math.round(el.getBoundingClientRect().right)),
     })`;
     console.log(await askQuietly<string>(state).catch(String));
-    shell('wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1');
+    shell(`${size}; settings put system user_rotation 0; settings put system accelerometer_rotation 1`);
     await endDevice();
     page = await open();
   });
@@ -539,8 +546,29 @@ describe(`the app on Android ${android}`, () => {
     await wait(1500);
     await fits('28-tablet-wide');
     expect(await page.evaluate(() => document.querySelector('.player-frame.is-full'))).toBeNull();
-    shell('wm size reset; wm density reset; settings put system user_rotation 0; settings put system accelerometer_rotation 1');
+    shell(`${size}; settings put system user_rotation 0; settings put system accelerometer_rotation 1`);
     await wait(2000);
+  });
+
+  it.runIf(existsSync(`${process.cwd()}/${REAL}`))('the real app can be installed, and plays a course', async () => {
+    look('real');
+    const real = APP.replace(/\.test$/, '');
+    shell(`am force-stop ${APP}`);
+    console.log(adb('install', '-r', `${process.cwd()}/${REAL}`));
+    shell(`am start -W -n ${real}/.MainActivity`);
+    await tapOn(/^Add playlist\|/);
+    await tapOn(/^Show my videos\|/);
+    await tapOn(/^Allow( all)?\|/i);
+    await wait(1500);
+    picture('29-real');
+    await tapOn(/^SSC Maths/);
+    await wait(2500);
+    await tapOn(/^Play\|/);
+    await wait(2000);
+    picture('30-real-plays');
+    expect(linesOf('dumpsys media_session', new RegExp(`${real}/|state=PlaybackState`)).join()).toMatch(/PLAYING|state=3/);
+    // Nobody can look into it
+    expect(shell('cat /proc/net/unix')).not.toContain(`webview_devtools_remote_${shell(`pidof ${real}`).trim()}`);
   });
 
   it('has not crashed in all this time', () => {

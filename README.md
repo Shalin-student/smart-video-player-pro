@@ -288,7 +288,7 @@ The Android app is the same code with a small Kotlin shell around it. The websit
 
 ```bash
 npm run build:android                                     # the web part, into dist-android/
-cd android && ./gradlew assembleDebug assembleRelease     # needs Java 17 and the Android SDK
+cd android && ./gradlew assembleCheck assembleRelease     # needs Java 17 and the Android SDK
 npm run test:android                                      # uses the app on a phone that is connected with adb
 ```
 

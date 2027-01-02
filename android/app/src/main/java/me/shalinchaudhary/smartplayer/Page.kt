@@ -50,7 +50,7 @@ class Page(private val activity: MainActivity) : WebView(activity) {
         }
         overScrollMode = OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
-        setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        setWebContentsDebuggingEnabled(BuildConfig.IS_OPEN)
         webViewClient = Client()
         webChromeClient = Chrome()
     }

@@ -36,7 +36,7 @@ jobs:
         working-directory: android
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
-          ./gradlew --no-daemon lintRelease assembleDebug assembleRelease
+          ./gradlew --no-daemon lintRelease assembleCheck assembleRelease
       - name: How large is it?
         run: find android/app/build/outputs/apk -name '*.apk' -exec ls -l {} +
       - name: Keep the app
@@ -121,6 +121,12 @@ jobs:
           "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" sign --key testkey.pk8 --cert testkey.x509.pem webview/webview.apk
           adb install -r -d webview/webview.apk
           adb shell dumpsys webviewupdate | head -12
+      # Only for this phone. The key of the real app is not here
+      - name: Sign the real app, too
+        run: |
+          cd android/app/build/outputs/apk/release
+          keytool -genkeypair -keystore test.jks -storepass android -alias test -keyalg RSA -dname CN=test
+          "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" sign --ks test.jks --ks-pass pass:android --out app-release.apk app-release-unsigned.apk
       - name: Use the app
         run: npm run test:android
       - name: What was on the screen

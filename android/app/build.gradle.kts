@@ -20,10 +20,19 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            buildConfigField("boolean", "IS_OPEN", "false")
         }
         debug {
             // Lives next to the real app, so that a test never touches its data
             applicationIdSuffix = ".test"
+            buildConfigField("boolean", "IS_OPEN", "true")
+        }
+        // For `npm run test:android`: made like the real app, but the tests can look into its page
+        create("check") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".test"
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "IS_OPEN", "true")
         }
     }
 
