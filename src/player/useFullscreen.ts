@@ -34,6 +34,8 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>, canTurn: boo
     if (!isApp || !canTurn) return;
     const side = matchMedia(ON_ITS_SIDE);
     const onTurn = () => {
+      // The small window over other apps is always on its side
+      if (document.documentElement.classList.contains('is-small')) return;
       if (side.matches) setFill((on) => on || (turned.current = true));
       else if (turned.current) {
         turned.current = false;

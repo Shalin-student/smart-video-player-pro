@@ -124,6 +124,20 @@ describe(`the app on Android ${android}`, () => {
       .toBeGreaterThanOrEqual(2);
   });
 
+  it('has everything that the app needs from Android', async () => {
+    const found = await page.evaluate(async () => ({
+      copies: await navigator.clipboard.writeText('a code').then(() => true, String),
+      picture: typeof VideoDecoder === 'function',
+      sound: typeof AudioDecoder === 'function',
+      canvas: typeof OffscreenCanvas === 'function',
+      friends: typeof RTCPeerConnection === 'function',
+      stored: await navigator.storage.estimate().then(({ quota = 0 }) => quota > 1e8),
+      locks: 'locks' in navigator,
+    }));
+    console.log(found);
+    expect(found).toEqual({ copies: true, picture: true, sound: true, canvas: true, friends: true, stored: true, locks: true });
+  });
+
   it('plays a course from where it lies', async () => {
     look('play');
     await touch(page.locator('.phone-shelf-add').filter({ hasText: 'SSC Maths' }));
@@ -367,6 +381,21 @@ describe(`the app on Android ${android}`, () => {
     startApp();
     await wait(1000);
     expect(shell('dumpsys notification --noredact | grep -c "Time to study" || true').trim()).toBe('0');
+  });
+
+  it('Smart Adaptive reads ahead', async () => {
+    look('adaptive');
+    page = await open();
+    await touch(say('Open SSC Maths').first());
+    await loaded(page);
+    await touch(page.locator('.lectures').getByText('Teacher', { exact: true }));
+    await loaded(page);
+    await showButtons();
+    await touch(page.getByTestId('settings-button'));
+    await touch(page.getByTestId('smart-adaptive-toggle'));
+    await expect.poll(() => page.getByTestId('smart-adaptive-status').textContent()).toMatch(/^(Tuned to|The teacher|Nobody talks|Once more)/);
+    picture('23-adaptive');
+    shell('input keyevent KEYCODE_BACK');
   });
 
   it('comes back after Android has taken its memory away', async () => {

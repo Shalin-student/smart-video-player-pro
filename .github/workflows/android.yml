@@ -114,12 +114,12 @@ jobs:
       - name: A new WebView
         if: matrix.needsNewWebView
         run: |
-          curl -sSfL -o webview.apk https://media.githubusercontent.com/media/LineageOS/android_external_chromium-webview_prebuilt_x86_64/main/webview.apk
+          git clone --quiet --depth 1 https://github.com/LineageOS/android_external_chromium-webview_prebuilt_x86_64 webview
           for part in testkey.pk8 testkey.x509.pem; do
             curl -sSfLO "https://raw.githubusercontent.com/aosp-mirror/platform_build/main/target/product/security/$part"
           done
-          "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" sign --key testkey.pk8 --cert testkey.x509.pem webview.apk
-          adb install -r -d webview.apk
+          "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" sign --key testkey.pk8 --cert testkey.x509.pem webview/webview.apk
+          adb install -r -d webview/webview.apk
           adb shell dumpsys webviewupdate | head -12
       - name: Use the app
         run: npm run test:android
