@@ -9,10 +9,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -75,9 +71,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: [34, 36]
+        include:
+          - { android: 30, image: default, needsNewWebView: true }
+          - { android: 33, image: default, needsNewWebView: true }
+          - { android: 34, image: google_apis }
+          - { android: 36, image: google_apis }
     env:
-      IMAGE: system-images;android-${{ matrix.android }};google_apis;x86_64
+      IMAGE: system-images;android-${{ matrix.android }};${{ matrix.image }};x86_64
       SHOTS_DIR: ${{ github.workspace }}/shots
       ANDROID_AVD_HOME: /home/runner/avd
     steps:
@@ -109,6 +109,18 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 > emulator.log 2>&1 &
           timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done'
           "$ANDROID_HOME/platform-tools/adb" shell 'wm size 720x1600; wm density 280; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'
+      # Real phones get a new WebView from the Play Store. The emulated ones have no Play Store, so they get the one of LineageOS.
+      # The public test key of Android lets it take the place of the old one
+      - name: A new WebView
+        if: matrix.needsNewWebView
+        run: |
+          curl -sSfL -o webview.apk https://media.githubusercontent.com/media/LineageOS/android_external_chromium-webview_prebuilt_x86_64/main/webview.apk
+          for part in testkey.pk8 testkey.x509.pem; do
+            curl -sSfLO "https://raw.githubusercontent.com/aosp-mirror/platform_build/main/target/product/security/$part"
+          done
+          "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)" sign --key testkey.pk8 --cert testkey.x509.pem webview.apk
+          adb install -r -d webview.apk
+          adb shell dumpsys webviewupdate | head -12
       - name: Use the app
         run: npm run test:android
       - name: What was on the screen

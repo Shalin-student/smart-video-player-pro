@@ -173,6 +173,22 @@ The mouse wheel changes the volume on the right half of the picture and the brig
 </details>
 
 <details>
+<summary><b>📱 The Android app</b></summary>
+
+The same app in less than 3 MB, with everything that a website cannot do:
+
+- **It finds the lectures on your phone** and shows them in their folders. A folder with chapters becomes one course. The videos are only read where they are, also on a memory card. Nothing is copied.
+- **Real fullscreen.** Turn the phone, and the bars of Android are gone. Move a finger up or down: brightness on the left, volume on the right.
+- **A small window** when you leave the app, or **only the sound** with the screen off, with buttons on the lock screen and on your headphones. This is for your own files. YouTube does not allow it.
+- **Together with your other apps.** *Share* in the YouTube app brings a video or a whole playlist here. *Open with* in a file manager or a chat plays a file.
+- **No internet needed,** not even for the first start. Lectures of more than 2 GB play to their end.
+- **A daily reminder,** but only when your goal is not reached yet. Keep a finger on the icon to see your last three playlists.
+
+It needs Android 8 or newer. Your library lives in the app, apart from the website: save a backup there, and open it here. What it asks Android for: your videos when you tap *Show my videos*, messages when you want the reminder, and nothing else.
+
+</details>
+
+<details>
 <summary><b>🧠 Smart Adaptive in detail</b></summary>
 
 | What happens in the lecture | Speed |
@@ -267,6 +283,16 @@ npm run build          # types and production build
 npm run preview        # look at the build
 ```
 
+The Android app is the same code with a small Kotlin shell around it. The website contains none of it: `isApp` in `src/phone/bridge.ts` is decided by the build.
+
+```bash
+npm run build:android                                     # the web part, into dist-android/
+cd android && ./gradlew assembleDebug assembleRelease     # needs Java 17 and the Android SDK
+npm run test:android                                      # uses the app on a phone that is connected with adb
+```
+
+GitHub builds it, too, and uses it on emulated phones with several versions of Android (`.github/workflows/android.yml`). The app that it builds has no signature yet. The key for that belongs to its owner and is never in this repository.
+
 On Windows, a double-click on `start.bat` gets everything ready and opens the finished app at `http://localhost:5300`. The browser tests use the Chrome of your computer. If it is not found, set `CHROME_PATH`. Set `SHOW_BROWSER=1` to watch them. For a website in a subfolder, such as GitHub Pages: `VITE_BASE_PATH=/smart-video-player-pro/ npm run build`.
 
 Every branch and every pull request is checked on GitHub, on Linux and on Windows. A push to `main` runs the same checks and updates the website only when all of them pass.
@@ -288,11 +314,13 @@ src/
 ├── game/                Rating, quests, boss, store, cards: rules without any screen
 ├── components/          Home, progress, planner, flashcards, windows
 ├── lib/                 Storage, backup, folders, captions, PDF, statistics
+├── phone/               What only the Android app has: its videos, its volume, its Back button
 ├── styles/              One style sheet for each part, base.css for all
 ├── serviceWorker.js     Offline use. The build adds the list of files
 └── __tests__/           Unit tests
 site/                    The front page, the film and the guide pages, written into HTML by the build
-e2e/                     Tests in a real Chrome
+android/                 The Kotlin shell of the Android app
+e2e/                     Tests in a real Chrome, and on a real Android
 docs/                    Pictures of this page
 ```
 
