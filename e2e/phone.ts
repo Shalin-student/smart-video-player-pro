@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type BrowserContext, chromium, type Page, type Route } from 'playwright-core';
-import { rememberVideos } from './app';
+import { rememberVideos, wait } from './app';
 import { CHROME } from './chrome';
 import { replaceYouTube, type YouTubeLists } from './youtube';
 
@@ -207,6 +207,8 @@ export class Phone {
 
   /** Android has closed the app, and the student opens it again. */
   async restart(address = '/#home'): Promise<void> {
+    await this.send('hidden');
+    await wait(50);
     await this.page.close();
     this.heard = [];
     await this.open(address);

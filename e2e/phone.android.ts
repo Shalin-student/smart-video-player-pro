@@ -41,7 +41,9 @@ beforeAll(async () => {
   shell('settings put system accelerometer_rotation 1');
   // An old WebView (113) gets a font from the Google services and holds on to them. When they update themselves on a new phone, Android
   // closes every app that does this. Newer ones let go of it
-  quiet('pm disable com.google.android.gms/com.google.android.gms.fonts.provider.FontsProvider');
+  console.log(quiet('pm disable com.google.android.gms'));
+  // The computer has a keyboard, a phone has none
+  shell('settings put secure show_ime_with_hard_keyboard 1');
   // Android explains once how to leave fullscreen
   shell('settings put secure immersive_mode_confirmations confirmed');
   putLecture('01 Ratio.mp4', 'Movies/SSC Maths/Ch 1/01 Ratio.mp4');
@@ -70,7 +72,13 @@ const look = (name: string) =>
   onTestFailed(async () => {
     picture(`failed-${name}`);
     console.log(diary());
-    const state = `[location.hash, document.documentElement.className, document.getElementById('root').innerText.slice(0, 400)].join(' | ')`;
+    const state = `JSON.stringify({
+      place: location.hash, classes: document.documentElement.className, text: document.getElementById('root').innerText.slice(0, 300),
+      size: [innerWidth, innerHeight, document.documentElement.scrollWidth], view: [visualViewport.width, visualViewport.offsetLeft, visualViewport.scale],
+      window: document.querySelector('[role=dialog]')?.getBoundingClientRect(),
+      outside: [...document.querySelectorAll('body *')].filter((el) => el.getBoundingClientRect().right > innerWidth + 1).slice(0, 12)
+        .map((el) => el.tagName + '.' + el.className + ' ' + Math.round(el.getBoundingClientRect().right)),
+    })`;
     console.log(await askQuietly<string>(state).catch(String));
     shell('settings put system user_rotation 0; settings put system accelerometer_rotation 1');
     await endDevice();
@@ -117,7 +125,14 @@ describe(`the app on Android ${android}`, () => {
       .waitFor();
     await wait(1500);
     picture('1-start');
-    console.log(await page.evaluate(() => `${navigator.userAgent} ${innerWidth}x${innerHeight} ${devicePixelRatio}`));
+    console.log(
+      await page.evaluate(() => [
+        navigator.userAgent,
+        `${innerWidth}x${innerHeight}`,
+        devicePixelRatio,
+        ...['(pointer: coarse)', '(hover: none)', '(any-pointer: fine)'].filter((query) => matchMedia(query).matches),
+      ])
+    );
     shell('svc wifi enable; svc data enable');
   });
 
@@ -435,7 +450,7 @@ describe(`the app on Android ${android}`, () => {
     shell('cmd statusbar collapse');
     startApp();
     await wait(1000);
-    expect(linesOf('dumpsys notification --noredact', /NotificationRecord.*channel=reminder/)).toEqual([]);
+    expect(linesOf('dumpsys notification --noredact', new RegExp(`NotificationRecord.*pkg=${APP} .* id=2 `))).toEqual([]);
   });
 
   it('Smart Adaptive reads ahead', async () => {
@@ -480,6 +495,8 @@ describe(`the app on Android ${android}`, () => {
     await page.getByTestId('notebook').waitFor();
     await wait(1500);
     picture('25-after-loss');
+    // One page that is not saved
+    expect(await page.getByTestId('tool-export').locator('.tool-badge').textContent()).toBe('1');
     shell('input keyevent KEYCODE_HOME');
     await wait(2000);
     expect(kept('drafts')).toContain('Ratio of ages');

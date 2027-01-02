@@ -20,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ownTouch } from '../app/ownTouch';
+import { hasFingers } from '../app/useMedia';
 import { Calculator } from '../draw/Calculator';
 import { DrawStore, useDraw } from '../draw/DrawStore';
 import { useFingers } from '../draw/fingers';
@@ -197,7 +198,7 @@ const Notebook: React.FC<NotebookProps> = ({
   /** Shows the cursor without opening the keyboard of a phone. */
   const showCursor = useCallback(
     (page: WhiteboardPage, place: Place | null) => {
-      if (place) store.startTyping({ ...place, pageId: page.id, maxWidth: roomFor(page.id, place), quiet: matchMedia('(pointer: coarse)').matches });
+      if (place) store.startTyping({ ...place, pageId: page.id, maxWidth: roomFor(page.id, place), quiet: hasFingers() });
     },
     [store, roomFor]
   );
@@ -636,7 +637,7 @@ const Notebook: React.FC<NotebookProps> = ({
       )}
       {!small && (
         <div
-          className={`notebook-bar ${bar || (tool === 'none' && matchMedia('(pointer: coarse)').matches) ? '' : 'is-hidden'}`}
+          className={`notebook-bar ${bar || (tool === 'none' && hasFingers()) ? '' : 'is-hidden'}`}
           onPointerEnter={() => {
             onBar.current = true;
             showBar();

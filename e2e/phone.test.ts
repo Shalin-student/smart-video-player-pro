@@ -180,7 +180,7 @@ describe('nothing of the student gets lost', () => {
     await phone.send('hidden');
     await wait(300);
     let isOpened = false;
-    phone.page.context().on('request', (request) => (isOpened ||= request.url().includes('/~safe')));
+    phone.page.context().on('request', (request) => (isOpened ||= request.url().endsWith('/~safe/library')));
     await phone.restart();
     await phone.page.getByRole('button', { name: 'Open SSC Maths' }).waitFor();
     await wait(500);
@@ -190,8 +190,9 @@ describe('nothing of the student gets lost', () => {
     await phone.page.evaluate(() => (window.location.hash = '#analytics'));
     await phone.page.getByRole('button', { name: 'Reset everything' }).tap();
     await phone.page.getByRole('dialog').getByRole('button', { name: 'Reset everything' }).tap();
-    await expect.poll(() => phone.safe).toEqual({});
-    await phone.restart();
+    await expect.poll(() => Object.keys(phone.safe)).toEqual([]);
+    await phone.page.close();
+    await phone.open();
     await phone.page.getByText('New playlist').waitFor();
     expect(await phone.page.getByRole('button', { name: 'Open SSC Maths' }).count()).toBe(0);
   });
@@ -212,6 +213,8 @@ describe('nothing of the student gets lost', () => {
     // The rule of the student: a notebook goes into his library only when he saves it
     expect(JSON.stringify(await savedLibrary(phone.page))).not.toContain('first line');
 
+    // Android closes the app at once, and what lies in localStorage needs some seconds until it is on the disk
+    await phone.page.evaluate(() => localStorage.clear());
     await phone.page.close();
     await reopen();
     await notebook(phone);
@@ -428,6 +431,8 @@ describe('the app and the other apps of the phone', () => {
     phone = await openPhone(COURSE, { setup: (it) => (it.shared = 'Ratio in 10 minutes https://youtu.be/abcdefghijk?si=x1') });
     const { page } = phone;
     await expect.poll(() => page.getByLabel('Links, one in each line').inputValue()).toBe('https://youtu.be/abcdefghijk?si=x1');
+    // The keyboard of the phone stays closed: there is nothing to type
+    expect(await page.evaluate(() => document.activeElement?.matches('input, textarea'))).toBe(false);
     await page.getByRole('button', { name: 'Add video' }).tap();
     await page.locator('.fake-youtube').waitFor({ state: 'attached' });
     await expect.poll(() => phone.last('now')).toMatchObject({ own: false });

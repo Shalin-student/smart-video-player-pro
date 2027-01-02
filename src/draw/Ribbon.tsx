@@ -22,6 +22,7 @@ import { PaintShapeGlyph } from '../components/PaintShapeGlyph';
 import { isShapeTool, PaintTool, SHAPE_LABELS, ShapeKind } from '../lib/pauseCanvas';
 import { endOf, useFolds } from '../app/useFolds';
 import { useMedia } from '../app/useMedia';
+import { isApp } from '../phone/bridge';
 import { Popover } from '../player/Popover';
 import '../styles/draw.css';
 import { DrawStore, useDraw } from './DrawStore';
@@ -176,7 +177,7 @@ export const Ribbon: React.FC<RibbonProps> = ({ store, label, on, lead, actions,
     return () => observer.disconnect();
   }, []);
 
-  const coarse = useMedia('(pointer: coarse)');
+  const coarse = useMedia('(pointer: coarse)') || isApp;
   const { width, height } = area ?? { width: 1280, height: 720 };
   const room: RibbonRoom = height < LOW ? 'columns' : width < ROW_FROM ? 'bars' : width < FULL_FROM || coarse ? 'row' : 'full';
   const measured = area !== null;

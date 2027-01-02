@@ -2,6 +2,8 @@ package me.shalinchaudhary.smartplayer
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -127,6 +129,10 @@ class MainActivity : ComponentActivity() {
         bridge.onSlow("keepNothing") { page.safe.empty(it.getString("name")) }
         bridge.on("open") { details, answer -> answer(saving.open(details)) }
         bridge.on("share") { details, _ -> saving.shareText(details.getString("text")) }
+        bridge.on("copy") { details, answer ->
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(null, details.getString("text")))
+            answer(null)
+        }
         bridge.onSlow("remind") { Reminder.keep(this, it) }
         bridge.on("askToNotify") { _, answer ->
             if (Reminder.isAllowed(this)) answer(true)

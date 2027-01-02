@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+import { hasFingers } from '../app/useMedia';
 
 interface WindowProps {
   title: string;
@@ -26,7 +27,10 @@ export const Window: React.FC<WindowProps> = ({ title, wide, busy = false, onClo
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const el = box.current!;
-    (el.querySelector<HTMLElement>('[data-autofocus]') ?? el).focus({ preventScroll: true });
+    const wanted = el.querySelector<HTMLElement & { value?: string }>('[data-autofocus]');
+    // The keyboard of a phone hides half of the window. It only opens when there is something to type
+    const isFilled = wanted?.matches('input, textarea') && wanted.value && hasFingers();
+    (wanted && !isFilled ? wanted : el).focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();

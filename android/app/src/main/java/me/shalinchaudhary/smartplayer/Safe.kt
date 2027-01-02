@@ -6,11 +6,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 
-private val NAMES = setOf("library", "drafts")
+private val NAMES = setOf("library", "note", "drafts")
 
 /**
  * A second copy of the student's library, as a normal file of this app. When a phone is almost full, WebView may delete what a page
- * has stored. And the notebooks that he is still writing. The page fills both files (src/phone/safe.ts). An old copy stays until the
+ * has stored. And the notebooks that he is still writing. The page fills these files (src/phone/safe.ts). An old copy stays until the
  * new one is complete.
  */
 class Safe(private val context: Context) {

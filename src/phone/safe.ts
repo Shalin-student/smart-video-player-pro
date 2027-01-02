@@ -18,20 +18,16 @@ interface Place {
 type Entry = [key: IDBValidKey, value: unknown];
 interface Content {
   library: { state: PersistedState; folders: Entry[]; files: Entry[] };
+  note: Note;
   drafts: KeptDraft[];
 }
 
-/** What is in the safe, in a few words. They lie in localStorage, which Android leaves alone. */
-const NOTE = 'svpp-safe';
-const NOTHING = { savedAt: 0, folders: 0, files: 0, drafts: 0 };
-function readNote(): typeof NOTHING {
-  try {
-    return { ...NOTHING, ...(JSON.parse(localStorage.getItem(NOTE) ?? '{}') as Partial<typeof NOTHING>) };
-  } catch {
-    return NOTHING;
-  }
+/** What the library in the safe has. It is small, so it can be read at every start. */
+interface Note {
+  savedAt: number;
+  folders: number;
+  files: number;
 }
-const note = (change: Partial<typeof NOTHING>) => localStorage.setItem(NOTE, JSON.stringify({ ...readNote(), ...change }));
 
 /* ---------- The databases ---------- */
 
@@ -81,15 +77,16 @@ async function read<K extends keyof Content>(name: K): Promise<Content[K] | null
 
 /* ---------- Filling it ---------- */
 
+let note: Note = { savedAt: 0, folders: 0, files: 0 };
 let last: PersistedState | null = null;
 async function keepLibrary(state: PersistedState): Promise<void> {
   const [folders, files] = await Promise.all([readAll(FOLDERS), readAll(FILES)]);
-  const before = readNote();
-  // How far he has watched is in localStorage too
-  if (last && onlyPlaybackChanged(last, state) && before.folders === folders.length && before.files === files.length) return;
+  // How far he has watched is in localStorage too, and that one is never deleted
+  if (last && onlyPlaybackChanged(last, state) && note.folders === folders.length && note.files === files.length) return;
   await write('library', { state, folders, files });
+  note = { savedAt: state.savedAt ?? 0, folders: folders.length, files: files.length };
+  await write('note', note);
   last = state;
-  note({ savedAt: state.savedAt ?? 0, folders: folders.length, files: files.length });
 }
 
 const wordsAbout = (drafts: KeptDraft[]) =>
@@ -104,7 +101,6 @@ async function keepDrafts(): Promise<void> {
   if (drafts.length > 0) await write('drafts', drafts);
   else await ask('keepNothing', { name: 'drafts' });
   lastDrafts = words;
-  note({ drafts: drafts.length });
 }
 
 let working = Promise.resolve();
@@ -126,7 +122,8 @@ export function emptySafe(): void {
   lectures = new Set();
   then(async () => {
     last = null;
-    localStorage.removeItem(NOTE);
+    note = { savedAt: 0, folders: 0, files: 0 };
+    await ask('keepNothing', { name: 'note' });
     await ask('keepNothing', { name: 'library' });
   });
   then(keepDrafts);
@@ -135,22 +132,21 @@ export function emptySafe(): void {
 /* ---------- Opening it ---------- */
 
 let timer = 0;
-/** At the start: puts everything back that is missing. Mostly nothing is, and then the safe stays closed. */
+/** At the start: puts everything back that is missing. Mostly nothing is, and then the library in the safe is not even read. */
 export async function mended(loaded: LoadResult): Promise<LoadResult> {
-  const known = readNote();
-  if (known.drafts > 0 && !timer) {
+  if (!timer) {
+    // Who writes for an hour without leaving the app does not lose it when his battery is empty
+    timer = window.setInterval(() => then(keepDrafts), 60_000);
     const drafts = (await read('drafts').catch(() => null)) ?? [];
     for (const draft of drafts) waitingDrafts.set(draft.videoId, draft);
     lastDrafts = wordsAbout(drafts);
   }
-  // Who writes for an hour without leaving the app does not lose it when his battery is empty
-  timer ||= window.setInterval(() => then(keepDrafts), 60_000);
-
   if (loaded.status !== 'ok' && loaded.status !== 'empty') return loaded;
   try {
+    note = (await read('note')) ?? note;
     const savedAt = loaded.status === 'ok' ? (loaded.state.savedAt ?? 0) : -1;
     const [folders, files] = await Promise.all([FOLDERS, FILES].map(async (place) => answer((await look(place)).count())));
-    if (savedAt >= known.savedAt && folders >= known.folders && files >= known.files) return loaded;
+    if (savedAt >= note.savedAt && folders >= note.folders && files >= note.files) return loaded;
     const library = await read('library');
     if (!library) return loaded;
     await Promise.all([putBack(FOLDERS, library.folders), putBack(FILES, library.files)]);

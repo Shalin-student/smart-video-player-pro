@@ -1,5 +1,6 @@
 import React, { MutableRefObject, RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Bookmark, Calculator as CalculatorIcon, Camera, Check, Crop, FileDown, Play, Sliders, StickyNote, Timer, X } from 'lucide-react';
+import { hasFingers } from '../../app/useMedia';
 import { Window } from '../../components/Window';
 import { Calculator } from '../../draw/Calculator';
 import { DrawStore, useDraw } from '../../draw/DrawStore';
@@ -389,8 +390,7 @@ const PauseStudio: React.FC<PauseStudioProps> = (p) => {
     }
     store.finishTyping();
     store.setTool('none');
-    const hasKeys = !window.matchMedia('(pointer: coarse)').matches;
-    latest.current.p.onSay(`Your drawing is still here${hasKeys ? ' · Esc again saves it' : ''}`);
+    latest.current.p.onSay(`Your drawing is still here${hasFingers() ? '' : ' · Esc again saves it'}`);
   }, [isNative, store]);
 
   const { board } = p;

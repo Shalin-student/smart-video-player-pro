@@ -103,6 +103,8 @@ export function startOnPhone(): void {
   Object.assign(window, { showDirectoryPicker: chooseFolderOnPhone, showOpenFilePicker: chooseVideosOnPhone });
   Object.defineProperty(navigator, 'share', { value: share, configurable: true });
   Object.defineProperty(navigator, 'canShare', { value: () => true, configurable: true });
+  // On an older phone, a page may not copy anything by itself
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: (text: string) => ask('copy', { text }) }, configurable: true });
   document.addEventListener('click', onDownload, true);
 
   void import('../styles/phone.css');

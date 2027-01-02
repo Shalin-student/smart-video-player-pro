@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Crown, DoorOpen, FolderOpen, LogOut, MessageCircle, Plus, Send, Share2, Users, VolumeX, X } from 'lucide-react';
+import { hasFingers } from '../app/useMedia';
 import { pickPersistentLocalFiles, supportsFilePicker } from '../lib/mediaVault';
 import '../styles/together.css';
 import { formatTime } from '../utils/format';
@@ -228,7 +229,7 @@ const Ticket: React.FC<{ room: HostRoom; view: RoomView }> = ({ room, view }) =>
     setProblem(null);
   }, [count]);
   const link = code ? joinLink(code) : '';
-  const canShare = typeof navigator.share === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const canShare = typeof navigator.share === 'function' && hasFingers();
   const byText = (
     <div className="tg-by-text">
       {!letter ? (

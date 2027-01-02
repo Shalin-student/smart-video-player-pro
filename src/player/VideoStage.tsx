@@ -641,7 +641,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
   const smallScreen = useMedia('(max-width: 680px), (max-height: 480px)');
   /** Fingers, or not much room: the buttons lie on the picture itself. */
-  const phone = useMedia('(hover: none) and (pointer: coarse)') || smallScreen;
+  const phone = useMedia('(hover: none) and (pointer: coarse)') || smallScreen || isApp;
 
   // On a small screen, panels lie over the lower half. Who goes to fullscreen or to the notebook wants to see all of it.
   const needsAll = smallScreen && (screen.active || inNotebook);
