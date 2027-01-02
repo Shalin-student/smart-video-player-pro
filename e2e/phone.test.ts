@@ -225,6 +225,17 @@ describe('the player in the Android app', () => {
     await turn(page, false);
     await wait(300);
     expect(await page.locator('.picture').boundingBox()).toEqual(before);
+
+    // Android changes the size and says so in any order. The small window is on its side, but nobody has turned the phone
+    await page.setViewportSize({ width: 240, height: 135 });
+    await wait(100);
+    await phone.send('small', true);
+    await wait(100);
+    await turn(page, false);
+    await wait(100);
+    await phone.send('small', false);
+    await expect.poll(() => isFull(page)).toBe(false);
+    await expect.poll(() => page.locator('.picture').boundingBox()).toEqual(before);
   });
 
   it('asks what should happen when the student leaves the app', async () => {

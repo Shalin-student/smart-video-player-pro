@@ -1,5 +1,5 @@
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { isApp, tell } from '../phone/bridge';
+import { isApp, onPhone, tell } from '../phone/bridge';
 
 type SafariElement = HTMLElement & { webkitRequestFullscreen?: () => void };
 
@@ -44,7 +44,12 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>, canTurn: boo
     };
     onTurn();
     side.addEventListener('change', onTurn);
-    return () => side.removeEventListener('change', onTurn);
+    // The screen may get its old size before Android says that the small window is gone
+    const stop = onPhone('small', onTurn);
+    return () => {
+      side.removeEventListener('change', onTurn);
+      stop();
+    };
   }, [canTurn]);
 
   // At once, like the keys: F may be pressed as soon as the player is there, and the answer comes only once

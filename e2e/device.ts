@@ -162,7 +162,9 @@ export async function touch(what: Locator, at?: { x: number; y: number }): Promi
         .then((cdp) => new Fingers(cdp))
     );
   const { x, y, width, height } = (await what.boundingBox())!;
-  await (await hands.get(page)!).tap([x + (at?.x ?? width / 2), y + (at?.y ?? height / 2)]);
+  // A finger can only touch the part that is on the screen
+  const bottom = Math.min(y + height, await page.evaluate(() => innerHeight));
+  await (await hands.get(page)!).tap([x + (at?.x ?? width / 2), at ? y + at.y : (Math.max(y, 0) + bottom) / 2]);
 }
 
 /**

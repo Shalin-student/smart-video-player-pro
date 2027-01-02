@@ -238,6 +238,36 @@ describe(`the app on Android ${android}`, () => {
     shell('settings put system accelerometer_rotation 1');
   });
 
+  it('turns to its side also when the phone does not turn by itself', async () => {
+    look('locked');
+    shell('settings put system accelerometer_rotation 0; settings put system user_rotation 0');
+    await openCourse();
+    const isWide = () => page.evaluate(() => innerWidth > innerHeight);
+    await showButtons();
+    await touch(page.getByTestId('fullscreen-button'));
+    await expect.poll(isWide).toBe(true);
+    shell('input keyevent KEYCODE_BACK');
+    await expect.poll(isWide).toBe(false);
+    await showButtons();
+    await touch(page.getByTestId('enter-notebook-mode-btn'));
+    await expect.poll(isWide).toBe(true);
+    await wait(2000);
+    picture('8-notebook-locked');
+    const room = await askQuietly<string>(`JSON.stringify({
+      window: [innerWidth, innerHeight], view: [visualViewport.width, visualViewport.height, visualViewport.offsetTop, visualViewport.scale],
+      ...Object.fromEntries(['.player-frame', '.stage', '.notebook', '.desk', '.ribbon', '.notebook-soon'].map((one) => {
+        const box = document.querySelector(one)?.getBoundingClientRect();
+        return [one, box && [box.left, box.top, box.width, box.height].map(Math.round).join()];
+      })),
+      style: document.documentElement.getAttribute('style'), room: document.querySelector('.ribbon')?.dataset.room,
+    })`);
+    console.log(room);
+    await expect.poll(() => page.getByTestId('tool-pen').isVisible()).toBe(true);
+    shell('input keyevent KEYCODE_BACK');
+    await expect.poll(isWide).toBe(false);
+    shell('settings put system accelerometer_rotation 1');
+  });
+
   it('goes on in a small window when the student leaves', async () => {
     look('small');
     await openCourse();
@@ -254,6 +284,7 @@ describe(`the app on Android ${android}`, () => {
     await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('is-small'))).toBe(false);
     await wait(2000);
     picture('10-back-from-small');
+    expect(await page.evaluate(() => document.querySelector('.player-frame.is-full'))).toBeNull();
     // Nothing of the small window or of fullscreen is left
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--safe-top'))).toBe('0px');
   });
