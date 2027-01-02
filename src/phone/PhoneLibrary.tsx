@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronDown, Plus, Smartphone } from 'lucide-react';
+import { ChevronDown, Film, Plus, Smartphone } from 'lucide-react';
 import { count } from '../components/dates';
 import '../styles/phone.css';
 import { formatDurationHuman } from '../utils/format';
@@ -24,7 +24,10 @@ const Shelf: React.FC<Choosing & { shelf: PhoneShelf }> = ({ shelf, busy, onChoo
     <>
       <div className="phone-shelf">
         <button type="button" className="phone-shelf-add" disabled={busy} onClick={() => onChoose(new PhoneFolder(uri, name))}>
-          <img src={pictureOf(first)} alt="" loading="lazy" onError={(event) => (event.currentTarget.style.visibility = 'hidden')} />
+          <span className="phone-shelf-picture">
+            <Film size={22} />
+            <img src={pictureOf(first)} alt="" loading="lazy" onError={(event) => event.currentTarget.remove()} />
+          </span>
           <span className="phone-shelf-text">
             <b>{name}</b>
             <span>{about.filter(Boolean).join(' · ')}</span>

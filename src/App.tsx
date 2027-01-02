@@ -22,7 +22,8 @@ import { itemOf } from './game/items';
 import { MonkMode, useMonk } from './game/MonkMode';
 import { deleteDirectoryHandle, supportsFileSystemAccess } from './lib/fsHandles';
 import { deleteVideoAssets } from './lib/mediaVault';
-import { isApp } from './phone/bridge';
+import { isApp, onPhone } from './phone/bridge';
+import { tellBeforeLeaving } from './phone/leaving';
 import { SAVED, SavedEvent } from './phone/saving';
 import { SHARED, takeShared } from './phone/start';
 import { reorderArray } from './lib/miniPlayer';
@@ -557,6 +558,7 @@ export function App() {
 
   /* ---------- Only in the Android app ---------- */
 
+  useEffect(() => (isApp && isHydrated ? onPhone('hidden', () => tellBeforeLeaving(state)) : undefined), [isHydrated, state]);
   useEffect(() => {
     if (!isApp || !isHydrated) return;
     const onShared = () => {

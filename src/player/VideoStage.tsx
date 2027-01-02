@@ -283,12 +283,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const [holding, setHolding] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [done, setDone] = useState<string | null>(null);
-  const [wishes, setWishes] = useState(() => (isApp ? readWishes() : { window: false, sound: false }));
-  const wish = (change: Partial<Wishes>) => {
-    const next = { ...wishes, ...change };
-    setWishes(next);
-    saveWishes(next);
-  };
+  const [wishes, setWishes] = useState(() => (isApp ? readWishes() : null));
+  const wish = (change: Partial<Wishes>) => setWishes(saveWishes(change));
 
   const screen = useFullscreen(stage, !mini && Boolean(video && !video.isEphemeral));
   /** The student leaves on purpose. When the browser ends the fullscreen by itself, a drawing stays open. */
@@ -932,7 +928,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     { label: 'Ambient glow', on: settings.ambientGlow, onChange: (on: boolean) => updateSettings((s) => ({ ...s, ambientGlow: on })) },
     { label: 'Repeat a part (A–B)', on: loopBar || range.a !== null, onChange: (on: boolean) => (on ? setLoopBar(true) : clearLoop()) },
     { label: 'Stats for nerds', on: stats, onChange: setStats },
-    ...(isApp && !isYouTube
+    ...(wishes && !isYouTube
       ? [
           { label: 'Small window when you leave the app', on: wishes.window, onChange: (on: boolean) => wish({ window: on }) },
           { label: 'Sound goes on with the screen off', on: wishes.sound, onChange: (on: boolean) => wish({ sound: on }) },

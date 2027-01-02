@@ -1,5 +1,6 @@
 package me.shalinchaudhary.smartplayer
 
+import android.Manifest
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -13,9 +14,13 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** The only screen of the app. It holds the page, and connects it with the functions of the phone. */
@@ -31,6 +36,12 @@ class MainActivity : ComponentActivity() {
     private val fileWindow = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { files ->
         onFiles?.invoke(files)
         onFiles = null
+    }
+
+    private var onNotify: Answer? = null
+    private val askToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { isAllowed ->
+        onNotify?.invoke(isAllowed)
+        onNotify = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,6 +104,15 @@ class MainActivity : ComponentActivity() {
         bridge.onSlow("saveEnd") { saving.end(it) }
         bridge.on("open") { details, answer -> answer(saving.open(details)) }
         bridge.on("share") { details, _ -> saving.shareText(details.getString("text")) }
+        bridge.on("remind") { details, _ -> Reminder.keep(this, details) }
+        bridge.on("askToNotify") { _, answer ->
+            if (Reminder.isAllowed(this)) answer(true)
+            else {
+                onNotify = answer
+                askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        bridge.on("shortcuts") { details, _ -> showShortcuts(details.getJSONArray("list")) }
         bridge.on("leave") { _, _ -> moveTaskToBack(true) }
         bridge.on("settings") { _, _ ->
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
@@ -107,8 +127,25 @@ class MainActivity : ComponentActivity() {
         }
 
         receive(intent)
-        page.loadUrl(savedInstanceState?.getString("address") ?: "$HOME/#home")
+        page.loadUrl(savedInstanceState?.getString("address") ?: "$HOME/${placeIn(intent) ?: "#home"}")
     }
+
+    /** A long press on the icon of the app shows the last courses. */
+    private fun showShortcuts(courses: JSONArray) {
+        val shortcuts = List(courses.length()) { i ->
+            val (name, place) = courses.getJSONObject(i).run { getString("name") to getString("place") }
+            ShortcutInfoCompat.Builder(this, place)
+                .setShortLabel(name)
+                .setIcon(IconCompat.createWithResource(this, R.drawable.shortcut))
+                .setIntent(Intent(Intent.ACTION_VIEW, "$HOME/$place".toUri(), this, MainActivity::class.java))
+                .build()
+        }
+        ShortcutManagerCompat.setDynamicShortcuts(this, shortcuts)
+    }
+
+    /** Where a shortcut leads to, for example #player/… */
+    private fun placeIn(intent: Intent?) =
+        intent?.data?.takeIf { it.toString().startsWith("$HOME/#") }?.let { "#" + it.encodedFragment }
 
     /** Another app has shared a link, for example YouTube. */
     private fun receive(intent: Intent?) {
@@ -124,6 +161,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receive(intent)
+        placeIn(intent)?.let { bridge.send("go", it) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Reminder.clear(this)
     }
 
     override fun onSaveInstanceState(state: Bundle) {

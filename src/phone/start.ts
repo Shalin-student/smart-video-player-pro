@@ -13,26 +13,33 @@ interface PhoneStart {
   shared: string | null;
 }
 
-/** What the student wants when he leaves the app or switches the screen off. */
+/** What the student wants while the app is not in front. */
 export interface Wishes {
+  /** A small window when he leaves the app */
   window: boolean;
+  /** The sound goes on with the screen off */
   sound: boolean;
+  /** A reminder every day at this time, for example 19:30. Empty: none. */
+  remind: string;
 }
 const WISHES = 'svpp-phone';
+const USUAL: Wishes = { window: true, sound: false, remind: '' };
 export function readWishes(): Wishes {
   try {
-    return { window: true, sound: false, ...(JSON.parse(localStorage.getItem(WISHES) ?? '{}') as Partial<Wishes>) };
+    return { ...USUAL, ...(JSON.parse(localStorage.getItem(WISHES) ?? '{}') as Partial<Wishes>) };
   } catch {
-    return { window: true, sound: false };
+    return USUAL;
   }
 }
-export function saveWishes(wishes: Wishes): void {
+export function saveWishes(change: Partial<Wishes>): Wishes {
+  const wishes = { ...readWishes(), ...change };
   try {
     localStorage.setItem(WISHES, JSON.stringify(wishes));
   } catch {
     // Then it counts until the app is closed
   }
   tell('wish', wishes);
+  return wishes;
 }
 
 /** Some screens close something with Back that Escape leaves alone, for example the notebook. */
@@ -40,7 +47,10 @@ export const BACK = 'phone:back';
 
 /** The Back button closes what is open, then goes to the screen before, and leaves the app from the first screen. */
 function back(): void {
-  const target = document.activeElement ?? document.body;
+  const focused = document.activeElement;
+  const isFocused = focused && focused !== document.body;
+  // A window only hears keys that are pressed inside of it
+  const target = isFocused ? focused : ([...document.querySelectorAll('[aria-modal="true"]')].pop() ?? document.body);
   // Whoever closes something says so with preventDefault()
   const escape = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
   if (!target.dispatchEvent(escape)) return;
@@ -80,6 +90,7 @@ export function startOnPhone(): void {
   const page = document.documentElement;
   onPhone('back', back);
   onPhone<string>('shared', receive);
+  onPhone<string>('go', (place) => (window.location.hash = place));
   // From now on, Android may close the app at any time. This saves everything
   onPhone('hidden', () => window.dispatchEvent(new Event('beforeunload')));
   onPhone<boolean>('small', (on) => page.classList.toggle('is-small', on));

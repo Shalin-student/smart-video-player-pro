@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { PhoneEntry } from '../phone/files';
+import { addressOfFile, forWorker, pack, PhoneEntry, PhoneFile, PhoneFileHandle, PhoneFolder, sortIntoFolders, unpack } from '../phone/files';
 import { shelvesOf } from '../phone/library';
 
 vi.mock('../phone/bridge', () => ({ isApp: true, ask: vi.fn(), tell: vi.fn(), onPhone: vi.fn() }));
@@ -45,5 +45,44 @@ describe('folders with videos on a phone', () => {
     ).toEqual(['WhatsApp Video', 'Sent']);
     expect(names(['loose.mp4'])).toEqual(['This phone']);
     expect(names([])).toEqual([]);
+  });
+});
+
+describe('files of the phone in place of files of a browser', () => {
+  const entries = [video('02.mp4'), video('Ch 1/01.mp4'), video('Ch 1/Extra/03.mp4')];
+
+  it('are walked through folder by folder', async () => {
+    const walk = async (folder: PhoneFolder, path = ''): Promise<string[]> => {
+      const found: string[] = [];
+      for await (const [name, child] of folder.entries())
+        found.push(...(child instanceof PhoneFolder ? await walk(child, `${path}${name}/`) : [path + name]));
+      return found;
+    };
+    expect(await walk(new PhoneFolder('library:Movies/', 'Movies', sortIntoFolders(entries, 'library:Movies/')))).toEqual([
+      '02.mp4',
+      'Ch 1/01.mp4',
+      'Ch 1/Extra/03.mp4',
+    ]);
+  });
+  it('are kept as a few words, and come back from them', () => {
+    const file = new PhoneFileHandle(entries[0], true);
+    const kept = structuredClone(pack(file as unknown as FileSystemHandle));
+    expect(kept).toEqual({ phone: 'file', entry: entries[0] });
+    expect(unpack(kept)).toBeInstanceOf(PhoneFileHandle);
+    const folder = unpack(structuredClone(pack(new PhoneFolder('content://tree/1', 'Maths') as unknown as FileSystemHandle)));
+    expect(folder).toMatchObject({ uri: 'content://tree/1', name: 'Maths', kind: 'directory' });
+    expect(unpack(undefined)).toBeUndefined();
+  });
+  it('have an address that is read in place', () => {
+    vi.stubGlobal('location', { origin: 'https://app.test' });
+    vi.stubGlobal('window', { location: { origin: 'https://app.test' } });
+    const file = new PhoneFile({ ...entries[0], uri: 'content://media/42?ü', name: 'गणित 01.mp4' });
+    expect(file.size).toBe(1000);
+    const [, , , kind, key, name] = addressOfFile(file).split('/');
+    expect(kind).toBe('~file');
+    expect(Buffer.from(key, 'base64url').toString()).toBe('content://media/42?ü');
+    expect(decodeURIComponent(name)).toBe('गणित 01.mp4');
+    expect(forWorker(file)).toEqual({ url: file.url, size: 1000 });
+    vi.unstubAllGlobals();
   });
 });

@@ -2,4 +2,11 @@
 <resources>
     <string name="app_name">Smart Player Pro</string>
     <string name="share_here">Add to Smart Player Pro</string>
+    <string name="reminder">Daily reminder</string>
+    <string name="time_to_study">Time to study</string>
+    <string name="keep_streak">Keep your streak of %1$d days</string>
+    <plurals name="minutes_left">
+        <item quantity="one">One minute is left for your goal today.</item>
+        <item quantity="other">%d minutes are left for your goal today.</item>
+    </plurals>
 </resources>

@@ -5,6 +5,8 @@ import { DEFAULT_HUB_CUSTOMIZATION } from '../lib/storage';
 import '../styles/windows.css';
 import { HubCustomization, PlayerSettings, StudioProfile } from '../types/player';
 import { compressImageFileToDataUrl } from '../utils/format';
+import { isApp } from '../phone/bridge';
+import { DailyReminder } from '../phone/DailyReminder';
 import { SwitchRow } from './SwitchRow';
 import { Window } from './Window';
 
@@ -121,6 +123,7 @@ export const CustomizeModal: React.FC<CustomizeModalProps> = (p) => {
                 </div>
               </div>
             </div>
+            {isApp && <DailyReminder onNotify={onNotify} />}
             <SwitchRow
               label="Show “Continue” on the Home screen"
               on={hub.showContinueBanner}

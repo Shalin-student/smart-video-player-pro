@@ -27,7 +27,7 @@ const addPlaylist = (page: Page) =>
 const addFolder = async ({ page }: Phone, name = 'SSC Maths') => {
   await addPlaylist(page);
   await page.getByRole('button', { name: 'Show my videos' }).tap();
-  await page.locator('.phone-shelf').filter({ hasText: name }).first().tap();
+  await page.locator('.phone-shelf-add').filter({ hasText: name }).first().tap();
   await loaded(page);
 };
 const source = (page: Page) => page.evaluate(() => window.lecture()?.currentSrc ?? '');
@@ -51,7 +51,11 @@ describe('the videos of the phone', () => {
     const shelves = page.locator('.phone-shelf');
     await expect.poll(() => shelves.locator('b').allTextContents()).toEqual(['SSC Maths', 'Download', 'Telegram']);
     expect(await shelves.first().locator('.phone-shelf-text > span').textContent()).toContain('2 chapters · 2 videos');
-    await shelves.first().tap();
+    // A chapter can also be taken alone
+    await page.getByRole('button', { name: 'Chapters of SSC Maths' }).tap();
+    await expect.poll(() => page.locator('.phone-chapters b').allTextContents()).toEqual(['Ch 1', 'Ch 2']);
+    if (process.env.SHOTS) await page.screenshot({ path: '/tmp/phone-chapters.png' });
+    await shelves.first().locator('.phone-shelf-add').tap();
     await loaded(page);
     expect(await source(page)).toContain('/~file/');
     await page.getByTestId('play-button').tap();

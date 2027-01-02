@@ -198,7 +198,7 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
           {target === 'new' && !captions && (
             <input
               className="field"
-              placeholder="Name, for example SSC CGL Maths (optional)"
+              placeholder="Name (optional), like SSC Maths"
               aria-label="Name of the new playlist"
               value={name}
               onChange={(event) => setName(event.target.value)}

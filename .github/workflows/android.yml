@@ -30,7 +30,7 @@ jobs:
       - name: The web part
         run: npm run build:android
       - name: Keep what Gradle has downloaded
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: |
             ~/.gradle/caches
@@ -62,6 +62,7 @@ jobs:
     env:
       IMAGE: system-images;android-${{ matrix.android }};google_apis;x86_64
       SHOTS_DIR: ${{ github.workspace }}/shots
+      ANDROID_AVD_HOME: /home/runner/avd
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -85,6 +86,7 @@ jobs:
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$tools/sdkmanager" --licenses > /dev/null || true
           "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" | grep -v '%' || true
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_6
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 > emulator.log 2>&1 &
