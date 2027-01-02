@@ -101,6 +101,9 @@ interface Desk {
   dropImages: (pageId: string, files: File[], at: { x: number; y: number }) => void;
 }
 
+/** At the start, letters are large enough to read them also on a phone. */
+const readableZoom = () => Math.min(2, Math.max(1, PAGE_W / (2 * window.innerWidth)));
+
 /** Endless pages to write and draw on, over the whole screen. The video goes on in a small window. */
 const Notebook: React.FC<NotebookProps> = ({
   videoId,
@@ -132,8 +135,7 @@ const Notebook: React.FC<NotebookProps> = ({
   const files = useRef<HTMLInputElement | null>(null);
   const [room, setRoom] = useState<RibbonRoom>('full');
   const small = room === 'bars' || room === 'columns';
-  // At the start, letters are large enough to read them also on a phone
-  const [zoom, setZoom] = useState(() => (draft.zoom ||= Math.min(2, Math.max(1, PAGE_W / (2 * window.innerWidth)))));
+  const [zoom, setZoom] = useState(() => (draft.zoom ||= readableZoom()));
   const [at, setAt] = useState(0);
   const [calculator, setCalculator] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -256,6 +258,23 @@ const Notebook: React.FC<NotebookProps> = ({
     },
     [draft]
   );
+
+  // A phone turns to its side while the notebook opens. Then there is more room, as long as the student has not zoomed himself
+  useEffect(() => {
+    let own = readableZoom();
+    const onTurn = () => {
+      const next = readableZoom();
+      if (next === own) return;
+      const isUntouched = draft.zoom === own;
+      own = next;
+      if (!isUntouched) return;
+      zoomTo(next);
+      const { typing } = store.get();
+      if (typing && !typing.value) store.set({ typing: { ...typing, maxWidth: roomFor(typing.pageId, typing) } });
+    };
+    window.addEventListener('resize', onTurn);
+    return () => window.removeEventListener('resize', onTurn);
+  }, [draft, store, zoomTo, roomFor]);
 
   /** How far the student pulled on after the end of the last page. One swing adds one page at most. */
   const pull = useRef({ by: 0, done: false });

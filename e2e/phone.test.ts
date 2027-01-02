@@ -411,6 +411,12 @@ describe('the app and the other apps of the phone', () => {
     await page.getByTestId('enter-notebook-mode-btn').tap();
     await notebook.waitFor();
     expect(await isFull(page)).toBe(true);
+    // Android turns the phone to its side now. The whole width of a page is visible then
+    const isWhole = () => page.evaluate(() => document.querySelector('.page')!.clientWidth <= document.querySelector('.desk')!.clientWidth);
+    expect(await isWhole()).toBe(false);
+    await turn(page, true);
+    await expect.poll(isWhole).toBe(true);
+    await turn(page, false);
     await phone.back();
     await notebook.waitFor({ state: 'detached' });
     expect(await isFull(page)).toBe(false);

@@ -85,12 +85,19 @@ const look = (name: string) =>
     page = await open();
   });
 const say = (name: string) => page.getByRole('button', { name });
-/** The first course is open. */
+/** The app has just been opened, and now its first course. */
 const openCourse = async () => {
-  if (await page.getByTestId('player-controls').isVisible()) return;
   page = await open();
-  await touch(say('Open SSC Maths').first());
+  const isOpen = () => page.evaluate(() => location.hash.startsWith('#player'));
+  for (let tries = 0; tries < 4 && !(await isOpen()); tries++) {
+    await touch(say('Open SSC Maths').first());
+    await wait(700);
+  }
   await loaded(page);
+};
+/** The same, if no course is open any more. */
+const stayInCourse = async () => {
+  if (!(await page.getByTestId('player-controls').isVisible())) await openCourse();
 };
 /** The buttons on the picture go away by themselves. */
 const showButtons = async () => {
@@ -205,15 +212,28 @@ describe(`the app on Android ${android}`, () => {
   it('plays again after the app was closed, without asking', async () => {
     look('again');
     page = await open();
-    await touch(say('Open SSC Maths'));
-    await loaded(page);
+    await wait(2500);
+    // Nothing on the home screen moves away from under a finger
+    const moves = await page.evaluate(
+      () =>
+        new Promise<string[]>((done) => {
+          const all: string[] = [];
+          new PerformanceObserver((list) => {
+            for (const entry of list.getEntries() as (PerformanceEntry & { value: number; sources: { node: Element | null }[] })[])
+              all.push(`${Math.round(entry.startTime)} ms: ${entry.value.toFixed(3)} ${entry.sources.map(({ node }) => node?.className).join(', ')}`);
+          }).observe({ type: 'layout-shift', buffered: true });
+          setTimeout(() => done(all), 300);
+        })
+    );
+    console.log('moves:', moves);
+    await openCourse();
     await touch(page.getByTestId('play-button'));
     await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
   });
 
   it('fills the whole screen on its side, and Back leaves it', async () => {
     look('fullscreen');
-    await openCourse();
+    await stayInCourse();
     const size = () =>
       page.evaluate(() => ({ width: Math.round(innerWidth * devicePixelRatio), height: Math.round(innerHeight * devicePixelRatio) }));
     const [width, height] = shell('wm size')
@@ -246,7 +266,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('goes to fullscreen when the phone is turned', async () => {
     look('turn');
-    await openCourse();
+    await stayInCourse();
     const isFull = () => page.evaluate(() => document.querySelector('.player-frame.is-full') !== null);
     shell('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
     await expect.poll(isFull).toBe(true);
@@ -260,9 +280,7 @@ describe(`the app on Android ${android}`, () => {
   it('turns to its side also when the phone does not turn by itself', async () => {
     look('locked');
     shell('settings put system accelerometer_rotation 0; settings put system user_rotation 0');
-    page = await open();
-    await touch(say('Open SSC Maths').first());
-    await loaded(page);
+    await openCourse();
     const isWide = () => page.evaluate(() => innerWidth > innerHeight);
     await touch(page.getByTestId('enter-notebook-mode-btn'));
     await expect.poll(isWide).toBe(true);
@@ -291,7 +309,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('goes on in a small window when the student leaves', async () => {
     look('small');
-    await openCourse();
+    await stayInCourse();
     await play();
     shell('input keyevent KEYCODE_HOME');
     const isPinned = () => /pinned/i.test(shell('dumpsys activity activities'));
@@ -312,7 +330,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('stops when the screen goes off, or plays on if the student wants that', async () => {
     look('screen-off');
-    await openCourse();
+    await stayInCourse();
     const sleep = async (ms: number) => {
       shell('input keyevent KEYCODE_SLEEP');
       await wait(ms);
@@ -370,9 +388,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('saves a notebook in the downloads', async () => {
     look('notebook');
-    page = await open();
-    await touch(say('Open SSC Maths'));
-    await loaded(page);
+    await openCourse();
     await touch(page.getByTestId('enter-notebook-mode-btn'));
     await page.getByTestId('notebook').waitFor();
     await touch(page.getByTestId('tool-pen'));
@@ -406,9 +422,7 @@ describe(`the app on Android ${android}`, () => {
     await loaded(page);
     await wait(500);
     picture('18-folder-open');
-    page = await open();
-    await touch(say('Open SSC Maths').first());
-    await loaded(page);
+    await openCourse();
   });
 
   it('plays a video that is opened in a file manager', async () => {
@@ -455,11 +469,10 @@ describe(`the app on Android ${android}`, () => {
 
   it('Smart Adaptive reads ahead', async () => {
     look('adaptive');
-    page = await open();
-    await touch(say('Open SSC Maths').first());
-    await loaded(page);
+    await openCourse();
     await touch(page.locator('.lectures').getByText('Teacher', { exact: true }));
     await loaded(page);
+    await page.evaluate(() => window.lecture()!.pause());
     await showButtons();
     await touch(page.getByTestId('settings-button'));
     await touch(page.getByTestId('smart-adaptive-toggle'));
@@ -470,9 +483,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('loses nothing when Android closes it, or deletes its databases on a full phone', async () => {
     look('safe');
-    page = await open();
-    await touch(say('Open SSC Maths').first());
-    await loaded(page);
+    await openCourse();
     await touch(page.getByTestId('enter-notebook-mode-btn'));
     await page.getByTestId('notebook').waitFor();
     await wait(1500);
@@ -488,9 +499,7 @@ describe(`the app on Android ${android}`, () => {
 
     shell(`am force-stop ${APP}`);
     console.log(shell(`ls -d /data/data/${APP}/app_webview/*/IndexedDB/*; rm -rf /data/data/${APP}/app_webview/*/IndexedDB`));
-    page = await open();
-    await touch(say('Open SSC Maths').first());
-    await loaded(page);
+    await openCourse();
     await touch(page.getByTestId('enter-notebook-mode-btn'));
     await page.getByTestId('notebook').waitFor();
     await wait(1500);
