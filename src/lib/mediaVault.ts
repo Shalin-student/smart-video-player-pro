@@ -147,6 +147,9 @@ function openMediaDb(): Promise<IDBDatabase> {
   return cachedMediaDb;
 }
 
+/** Where the files are kept that were chosen one by one, for the second copy of the Android app (phone/safe.ts). */
+export const FILES = { open: openMediaDb, store: FILE_HANDLES_STORE };
+
 export async function saveVideoBlob(videoId: string, file: File | Blob, name?: string): Promise<boolean> {
   try {
     await requestPersistentStorage();

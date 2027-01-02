@@ -142,6 +142,93 @@ describe('the videos of the phone', () => {
   });
 });
 
+describe('nothing of the student gets lost', () => {
+  const notebook = async ({ page }: Phone) => {
+    await page.getByTestId('enter-notebook-mode-btn').tap();
+    await page.getByTestId('notebook').waitFor();
+  };
+  const reopen = async () => {
+    await phone.open();
+    await phone.page.getByRole('button', { name: 'Open SSC Maths' }).tap();
+    await loaded(phone.page);
+  };
+
+  it('when the phone is almost full, and Android deletes the databases of the app', async () => {
+    phone = await openPhone(COURSE);
+    await addFolder(phone);
+    await notebook(phone);
+    await phone.page.keyboard.type('Ratio = a : b 🔥');
+    await phone.page.getByRole('button', { name: 'More tools' }).tap();
+    await phone.page.getByRole('button', { name: 'Save and PDF' }).tap();
+    await phone.page.getByText(/Saved in your downloads/).waitFor();
+    await phone.back();
+    await expect.poll(async () => JSON.stringify(await savedLibrary(phone.page))).toContain('a : b 🔥');
+    expect(phone.safe).toEqual({});
+    await phone.send('hidden');
+    await expect.poll(() => phone.safe.library ?? '').toContain('a : b 🔥');
+    const { folders, files } = JSON.parse(phone.safe.library!) as { folders: unknown[]; files: unknown[] };
+    expect(folders).toMatchObject([[expect.any(String), { phone: 'folder', name: 'SSC Maths' }]]);
+    expect(files).toHaveLength(2);
+    expect(phone.safe.drafts).toBeUndefined();
+
+    await phone.loseDatabases();
+    await reopen();
+    expect(phone.heard.some(({ what }) => what === 'askToRead' || what === 'chooseFolder')).toBe(false);
+    await expect.poll(async () => JSON.stringify(await savedLibrary(phone.page))).toContain('a : b 🔥');
+
+    // Everything is as before, so the safe is not opened at the next start
+    await phone.send('hidden');
+    await wait(300);
+    let isOpened = false;
+    phone.page.context().on('request', (request) => (isOpened ||= request.url().includes('/~safe')));
+    await phone.restart();
+    await phone.page.getByRole('button', { name: 'Open SSC Maths' }).waitFor();
+    await wait(500);
+    expect(isOpened).toBe(false);
+
+    // Who deletes everything himself does not get it back
+    await phone.page.evaluate(() => (window.location.hash = '#analytics'));
+    await phone.page.getByRole('button', { name: 'Reset everything' }).tap();
+    await phone.page.getByRole('dialog').getByRole('button', { name: 'Reset everything' }).tap();
+    await expect.poll(() => phone.safe).toEqual({});
+    await phone.restart();
+    await phone.page.getByText('New playlist').waitFor();
+    expect(await phone.page.getByRole('button', { name: 'Open SSC Maths' }).count()).toBe(0);
+  });
+
+  it('when Android closes the app while a notebook is not saved', async () => {
+    phone = await openPhone(COURSE);
+    await addFolder(phone);
+    await notebook(phone);
+    await phone.page.keyboard.type('first line');
+    await phone.page.keyboard.press('Enter');
+    await phone.page.keyboard.type('still typing');
+    await phone.send('hidden');
+    await expect.poll(() => phone.safe.drafts ?? '').toContain('still typing');
+    // He goes on with the same text when he comes back
+    await phone.page.keyboard.type(' this');
+    await phone.send('hidden');
+    await expect.poll(() => phone.safe.drafts ?? '').toContain('still typing this');
+    // The rule of the student: a notebook goes into his library only when he saves it
+    expect(JSON.stringify(await savedLibrary(phone.page))).not.toContain('first line');
+
+    await phone.page.close();
+    await reopen();
+    await notebook(phone);
+    if (process.env.SHOTS) await phone.page.screenshot({ path: '/tmp/phone-draft.png' });
+    await phone.page.keyboard.type('third line');
+    await phone.send('hidden');
+    await expect.poll(() => phone.safe.drafts ?? '').toMatch(/first line.*still typing this.*third line/);
+
+    await phone.page.getByRole('button', { name: 'More tools' }).tap();
+    await phone.page.getByRole('button', { name: 'Save and PDF' }).tap();
+    await phone.page.getByText(/Saved in your downloads/).waitFor();
+    await phone.send('hidden');
+    await expect.poll(() => phone.safe.drafts).toBeUndefined();
+    await expect.poll(() => phone.safe.library ?? '').toContain('still typing this');
+  });
+});
+
 describe('the player in the Android app', () => {
   it('fills the screen on its side, also when the phone is turned', async () => {
     phone = await openPhone(COURSE);

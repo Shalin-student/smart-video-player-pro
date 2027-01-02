@@ -245,14 +245,10 @@ describe(`the app on Android ${android}`, () => {
   it('turns to its side also when the phone does not turn by itself', async () => {
     look('locked');
     shell('settings put system accelerometer_rotation 0; settings put system user_rotation 0');
-    await openCourse();
+    page = await open();
+    await touch(say('Open SSC Maths').first());
+    await loaded(page);
     const isWide = () => page.evaluate(() => innerWidth > innerHeight);
-    await showButtons();
-    await touch(page.getByTestId('fullscreen-button'));
-    await expect.poll(isWide).toBe(true);
-    shell('input keyevent KEYCODE_BACK');
-    await expect.poll(isWide).toBe(false);
-    await showButtons();
     await touch(page.getByTestId('enter-notebook-mode-btn'));
     await expect.poll(isWide).toBe(true);
     await wait(2000);
@@ -267,6 +263,12 @@ describe(`the app on Android ${android}`, () => {
     })`);
     console.log(room);
     await expect.poll(() => page.getByTestId('tool-pen').isVisible()).toBe(true);
+    shell('input keyevent KEYCODE_BACK');
+    await expect.poll(isWide).toBe(false);
+
+    await showButtons();
+    await touch(page.getByTestId('fullscreen-button'));
+    await expect.poll(isWide).toBe(true);
     shell('input keyevent KEYCODE_BACK');
     await expect.poll(isWide).toBe(false);
     shell('settings put system accelerometer_rotation 1');
@@ -449,6 +451,39 @@ describe(`the app on Android ${android}`, () => {
     await expect.poll(() => page.getByTestId('smart-adaptive-status').textContent()).toMatch(/^(Tuned to|The teacher|Nobody talks|Once more)/);
     picture('23-adaptive');
     shell('input keyevent KEYCODE_BACK');
+  });
+
+  it('loses nothing when Android closes it, or deletes its databases on a full phone', async () => {
+    look('safe');
+    page = await open();
+    await touch(say('Open SSC Maths').first());
+    await loaded(page);
+    await touch(page.getByTestId('enter-notebook-mode-btn'));
+    await page.getByTestId('notebook').waitFor();
+    await wait(1500);
+    await touch(page.locator('[data-testid="page-1"] .sheet'), { x: 200, y: 100 });
+    await wait(1500);
+    shell('input text "Ratio%sof%sages"');
+    await wait(700);
+    picture('24-typing');
+    shell('input keyevent KEYCODE_HOME');
+    const kept = (name: string) => quiet(`cat /data/data/${APP}/files/${name}.json`);
+    await expect.poll(() => kept('drafts')).toContain('Ratio of ages');
+    await expect.poll(() => kept('library')).toContain('SSC Maths');
+
+    shell(`am force-stop ${APP}`);
+    console.log(shell(`ls -d /data/data/${APP}/app_webview/*/IndexedDB/*; rm -rf /data/data/${APP}/app_webview/*/IndexedDB`));
+    page = await open();
+    await touch(say('Open SSC Maths').first());
+    await loaded(page);
+    await touch(page.getByTestId('enter-notebook-mode-btn'));
+    await page.getByTestId('notebook').waitFor();
+    await wait(1500);
+    picture('25-after-loss');
+    shell('input keyevent KEYCODE_HOME');
+    await wait(2000);
+    expect(kept('drafts')).toContain('Ratio of ages');
+    startApp();
   });
 
   it('comes back after Android has taken its memory away', async () => {

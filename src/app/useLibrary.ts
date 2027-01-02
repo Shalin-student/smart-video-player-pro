@@ -34,6 +34,8 @@ import {
   registerTab,
   startTabPresence,
 } from '../lib/tabSync';
+import { isApp } from '../phone/bridge';
+import { emptySafe, keepSafe, mended } from '../phone/safe';
 import { clearPlans } from '../player/adaptive/speedMapStore';
 import { PlayerAppState } from '../types/player';
 import { readRoute } from './routes';
@@ -155,7 +157,8 @@ export function useLibrary({ notify, pausePlayer, collectProgress }: LibraryOpti
       else notify('Restore finished, but could not be checked. Review your playlists.', 'info');
     };
 
-    const readStorage = () => readStartupStorageInOrder({ readLocalEpoch, readMirrorEpoch, loadStateFromIndexedDb });
+    const load = isApp ? async () => mended(await loadStateFromIndexedDb()) : loadStateFromIndexedDb;
+    const readStorage = () => readStartupStorageInOrder({ readLocalEpoch, readMirrorEpoch, loadStateFromIndexedDb: load });
 
     void (async () => {
       let start = await readStorage();
@@ -299,6 +302,7 @@ export function useLibrary({ notify, pausePlayer, collectProgress }: LibraryOpti
       if (result === 'stale' && epochRef.current === epoch) stopThisTab('stale');
       // Neither copy was saved: the next progress note still belongs to the earlier copy
       if (result === 'failed' && !mirrorSaved && savedCopy.current.savedAt === savedAt) savedCopy.current = before;
+      if (isApp && unloading && result !== 'stale') keepSafe({ ...now, restoreEpoch: epoch, savedAt });
     },
     [collectProgress, maySave, stopThisTab]
   );
@@ -473,6 +477,7 @@ export function useLibrary({ notify, pausePlayer, collectProgress }: LibraryOpti
     update(() => fresh);
     setRestoreNotice(null);
     await Promise.all([deleteAllSafetyCopies(), clearPlans()]);
+    if (isApp) emptySafe();
     lockRef.current = false;
     return true;
   }, [notify, update]);

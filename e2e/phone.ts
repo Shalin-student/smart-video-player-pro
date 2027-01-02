@@ -64,6 +64,9 @@ export class Phone {
   readonly saved: { name: string; type: string; data: Buffer; isShared: boolean }[] = [];
   readonly errors: string[] = [];
   levels = { brightness: 0.5, volume: 0.4 };
+  /** The second copy of the library, and the notebooks that are not saved yet (Safe.kt). */
+  readonly safe: Record<string, string | undefined> = {};
+  private keeping = { name: '', text: '' };
   private readonly videos: Video[];
 
   constructor(
@@ -152,6 +155,18 @@ export class Phone {
         saving.data = Buffer.concat([saving.data, Buffer.from(String(message.part), 'base64')]);
         return null;
       }
+      case 'keepBegin':
+        this.keeping = { name: String(message.name), text: '' };
+        return null;
+      case 'keepPart':
+        this.keeping.text += String(message.text);
+        return null;
+      case 'keepEnd':
+        this.safe[this.keeping.name] = this.keeping.text;
+        return null;
+      case 'keepNothing':
+        delete this.safe[String(message.name)];
+        return null;
       case 'saveEnd':
         return this.saved[file!].isShared ? null : { uri: `content://media/external/downloads/${file}`, type: this.saved[file!].type };
       default:
@@ -164,6 +179,8 @@ export class Phone {
     const path = decodeURIComponent(new URL(route.request().url()).pathname);
     const [, kind, key] = path.split('/');
     if (kind === '~picture') return route.fulfill({ status: 404 });
+    if (kind === '~nothing') return route.fulfill({ body: '<title>Nothing</title>', contentType: 'text/html' });
+    if (kind === '~safe') return route.fulfill(this.safe[key] ? { body: this.safe[key], contentType: 'application/json' } : { status: 404 });
     if (kind !== '~file') {
       const file = path === '/' ? '/index.html' : path;
       try {
@@ -200,6 +217,16 @@ export class Phone {
     );
     this.page.on('pageerror', (error) => this.errors.push(error.message));
     await this.page.goto(HOME + address);
+  }
+  /** The phone is almost full, and Android has deleted the databases of the app. */
+  async loseDatabases(): Promise<void> {
+    await this.page.close();
+    const page = await this.context.newPage();
+    await page.goto(`${HOME}/~nothing`);
+    await page.evaluate(async () => {
+      for (const { name } of await indexedDB.databases()) await new Promise((done) => (indexedDB.deleteDatabase(name!).onsuccess = done));
+    });
+    await page.close();
   }
   async close(): Promise<void> {
     await this.context.close();

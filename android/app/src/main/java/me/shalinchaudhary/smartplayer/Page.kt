@@ -30,6 +30,8 @@ class Page(private val activity: MainActivity) : WebView(activity) {
     /** Gives the page one of the student's videos. */
     var videos: Videos? = null
 
+    val safe = Safe(activity)
+
     /** Opens the window of Android for choosing files of this type. */
     var chooseFiles: ((String, (List<Uri>) -> Unit) -> Unit)? = null
 
@@ -63,6 +65,7 @@ class Page(private val activity: MainActivity) : WebView(activity) {
             when {
                 path.startsWith("/~file/") -> videos!!.open(addressIn(path), request.requestHeaders["Range"])
                 path.startsWith("/~picture/") -> videos!!.picture(addressIn(path))
+                path.startsWith("/~safe/") -> WebResourceResponse("application/json", "utf-8", safe.open(path.substringAfterLast('/')))
                 else -> ownFile(if (path == "/") "/index.html" else Uri.decode(path))
             }
         } catch (_: Exception) {

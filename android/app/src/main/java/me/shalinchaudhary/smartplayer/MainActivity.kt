@@ -117,6 +117,10 @@ class MainActivity : ComponentActivity() {
         bridge.on("saveBegin") { details, answer -> saving.begin(details, answer) }
         bridge.onSlow("savePart") { saving.part(it) }
         bridge.onSlow("saveEnd") { saving.end(it) }
+        bridge.onSlow("keepBegin") { page.safe.begin(it.getString("name")) }
+        bridge.onSlow("keepPart") { page.safe.part(it.getString("text")) }
+        bridge.onSlow("keepEnd") { page.safe.end() }
+        bridge.onSlow("keepNothing") { page.safe.empty(it.getString("name")) }
         bridge.on("open") { details, answer -> answer(saving.open(details)) }
         bridge.on("share") { details, _ -> saving.shareText(details.getString("text")) }
         bridge.onSlow("remind") { Reminder.keep(this, it) }

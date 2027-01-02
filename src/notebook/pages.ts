@@ -8,6 +8,8 @@ import {
   WHITEBOARD_LOGICAL_H as PAGE_H,
   WHITEBOARD_LOGICAL_W as PAGE_W,
 } from '../lib/whiteboardExport';
+import { isApp } from '../phone/bridge';
+import { onCollectDrafts, waitingDrafts } from '../phone/drafts';
 import { WhiteboardPage } from '../types/player';
 
 /** The lines of the paper, as they are drawn in `drawWhiteboardPaper`. */
@@ -199,6 +201,20 @@ export const hasUnsavedNotebook = () => [...drafts.values()].some(isUnsaved);
 /** The page in the middle of the screen, or the one where the student was last. */
 export const pageOnScreen = ({ store, top }: Draft) => Math.max(0, Math.min(store.get().pages.length - 1, Math.floor(top + 0.42)));
 
+/** The pages as they would be if the student stopped typing now. */
+function pagesNow(store: DrawStore): WhiteboardPage[] {
+  const now = store.get();
+  if (!now.typing) return now.pages;
+  const copy = new DrawStore(now.pages, now);
+  copy.flow = (written) => flowOver(copy, written);
+  copy.finishTyping();
+  return copy.get().pages;
+}
+if (isApp)
+  onCollectDrafts(() =>
+    [...drafts].filter(([, draft]) => isUnsaved(draft)).map(([videoId, { store, top, zoom }]) => ({ videoId, pages: pagesNow(store), top, zoom }))
+  );
+
 let isGuarded = false;
 /** The browser asks before it closes the app while something is not saved. */
 function guardDrafts(): void {
@@ -214,17 +230,21 @@ export function openDraft(videoId: string, savedPages: WhiteboardPage[] = []): D
   const saved = contentOf(savedPages);
   const old = drafts.get(videoId);
   if (old && (isUnsaved(old) || old.saved === saved)) return old;
-  const pages = savedPages.length > 0 ? savedPages.map(withNormalText) : [createBlankWhiteboardPage('lined')];
+  // Android has closed the app before this one was saved
+  const kept = isApp ? waitingDrafts.get(videoId) : undefined;
+  if (kept) waitingDrafts.delete(videoId);
+  const pages = kept?.pages ?? (savedPages.length > 0 ? savedPages.map(withNormalText) : [createBlankWhiteboardPage('lined')]);
   const store = new DrawStore(pages, { color: '#0f172a' });
   store.flow = (written) => flowOver(store, written);
-  const draft: Draft = { store, saved, top: 0, zoom: 0, fresh: [] };
+  const draft: Draft = { store, saved, top: kept?.top ?? 0, zoom: kept?.zoom ?? 0, fresh: [] };
   drafts.set(videoId, draft);
   guardDrafts();
   return draft;
 }
 
 /** The pages as they are now, also when they are not saved. Null when this notebook was not open yet. */
-export const writtenPages = (videoId: string): WhiteboardPage[] | null => drafts.get(videoId)?.store.get().pages ?? null;
+export const writtenPages = (videoId: string): WhiteboardPage[] | null =>
+  drafts.get(videoId)?.store.get().pages ?? (isApp ? waitingDrafts.get(videoId)?.pages : null) ?? null;
 
 export function markSaved(videoId: string): void {
   const draft = drafts.get(videoId);

@@ -97,7 +97,9 @@ export async function tapOn(what: RegExp, until?: RegExp): Promise<void> {
     if (until && now.some(({ text }) => until.test(text))) return;
     const found = now.find(({ text }) => what.test(text));
     if (found) {
-      shell(`input tap ${found.x} ${found.y}`);
+      // A finger stays for a moment. The window for folders of Android 11 does not feel a shorter touch
+      const at = `${Math.round(found.x)} ${Math.round(found.y)}`;
+      shell(`input swipe ${at} ${at} 90`);
       await wait(700);
       if (!until) return;
     } else await wait(700);
@@ -196,14 +198,8 @@ export async function askQuietly<T>(question: string): Promise<T> {
   }
 }
 
-/** The volume of the phone. Android 11 asks for it in another way. */
-export function volumeNow(): number {
-  for (const ask of ['cmd media_session volume', 'media volume']) {
-    const found = /volume is (\d+)/.exec(quiet(`${ask} --stream 3 --get 2>&1`));
-    if (found) return Number(found[1]);
-  }
-  throw new Error('The phone does not tell its volume.');
-}
+/** The volume of the phone, in its own steps. */
+export const volumeNow = (): number => Number(/- STREAM_MUSIC:[^]*?streamVolume:\s*(\d+)/.exec(shell('dumpsys audio'))![1]);
 
 /** Android shows the page in a process of its own. Other apps have such processes too, so this one is found through its app. */
 export function pageProcess(): number {

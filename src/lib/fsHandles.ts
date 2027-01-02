@@ -58,6 +58,9 @@ function openHandlesDb(): Promise<IDBDatabase> {
   return cachedHandlesDb;
 }
 
+/** Where the folders are kept, for the second copy of the Android app (phone/safe.ts). */
+export const FOLDERS = { open: openHandlesDb, store: STORE_NAME };
+
 export async function saveDirectoryHandle(playlistId: string, handle: FileSystemDirectoryHandle): Promise<void> {
   try {
     void requestPersistentStorage();
