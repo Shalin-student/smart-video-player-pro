@@ -6,8 +6,10 @@ import {
   android,
   APP,
   askQuietly,
+  diary,
   endDevice,
   findVideos,
+  linesOf,
   pageOfApp,
   picture,
   putLecture,
@@ -48,12 +50,7 @@ beforeAll(async () => {
   console.log(shell('dumpsys webviewupdate | head -12'));
 });
 afterAll(async () => {
-  console.log(shell('logcat -d -b crash | tail -60'));
-  console.log(
-    shell(
-      'logcat -d | grep -E "ANR in|am_anr|Reason: " | tail -8; ls /data/anr; for f in $(ls /data/anr/* | head -2); do grep -A45 "^.main. prio" $f | head -50; done'
-    )
-  );
+  console.log(diary(/ANR in|FATAL|Reason: /));
   await endDevice();
 });
 
@@ -61,7 +58,7 @@ afterAll(async () => {
 const look = (name: string) =>
   onTestFailed(async () => {
     picture(`failed-${name}`);
-    console.log(shell(`logcat -d -t 400 | grep -iE "chromium|smartplayer|AndroidRuntime" | grep -vE "AppsFilter|BackPreview" | tail -40`));
+    console.log(diary());
   });
 const open = async (): Promise<Page> => {
   const opened = await restartApp();
@@ -207,11 +204,11 @@ describe(`the app on Android ${android}`, () => {
     shell(`input swipe ${Math.round(height * 0.12)} ${Math.round(width * 0.7)} ${Math.round(height * 0.12)} ${Math.round(width * 0.35)} 400`);
     await wait(250);
     picture('7-brightness');
-    expect(shell('dumpsys window windows | grep -o "sbrt=[0-9.]*" | head -1')).toMatch(/sbrt=0?\.[5-9]|sbrt=1/);
+    expect(shell('dumpsys window windows')).toMatch(/sbrt=(0?\.[5-9]|1)/);
 
     shell('input keyevent KEYCODE_BACK');
     await expect.poll(size).toEqual(upright);
-    expect(shell('dumpsys activity activities | grep -m1 -E "mResumedActivity|topResumedActivity"')).toContain(APP);
+    expect(linesOf('dumpsys activity activities', /mResumedActivity|topResumedActivity/)[0]).toContain(APP);
   });
 
   it('goes to fullscreen when the phone is turned', async () => {
@@ -230,7 +227,7 @@ describe(`the app on Android ${android}`, () => {
     look('small');
     await play();
     shell('input keyevent KEYCODE_HOME');
-    const isPinned = () => /pinned/i.test(shell('dumpsys activity activities | grep -iE "pinned|windowingMode=2" || true'));
+    const isPinned = () => /pinned/i.test(shell('dumpsys activity activities'));
     await expect.poll(isPinned).toBe(true);
     await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('is-small'))).toBe(true);
     const before = (await videoNow(page)).time;
@@ -269,9 +266,9 @@ describe(`the app on Android ${android}`, () => {
     const from = { video: (await videoNow(page)).time, clock: Date.now() };
     await wait(20_000);
     const to = await videoNow(page);
-    console.log('screen off', from, to, shell('dumpsys media_session | grep -E "state=|description=" | head -8'));
+    console.log('screen off', from, to, linesOf('dumpsys media_session', /state=|description=/).slice(0, 8));
     expect(to.playing).toBe(true);
-    expect(shell('dumpsys notification --noredact | grep -A3 smartplayer | head -20')).toContain(APP);
+    expect(shell('dumpsys notification --noredact')).toMatch(new RegExp(`NotificationRecord.*${APP}`));
     // Headphones
     shell('cmd media_session dispatch pause');
     await expect.poll(async () => (await videoNow(page)).playing).toBe(false);
@@ -312,7 +309,7 @@ describe(`the app on Android ${android}`, () => {
     await touch(page.getByTestId('tool-pen'));
     const box = (await page.locator('[data-testid="page-1"] .sheet').boundingBox())!;
     const ratio = await page.evaluate(() => devicePixelRatio);
-    const top = Number(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/.exec(shell('dumpsys window | grep statusBars'))?.[1] ?? 0);
+    const top = Number(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/.exec(shell('dumpsys window'))?.[1] ?? 0);
     const at = (x: number, y: number) => `${Math.round((box.x + x) * ratio)} ${Math.round((box.y + y) * ratio + top)}`;
     shell(`input swipe ${at(40, 80)} ${at(260, 160)} 500`);
     await wait(500);
@@ -372,9 +369,9 @@ describe(`the app on Android ${android}`, () => {
     shell('input keyevent KEYCODE_BACK');
     shell('input keyevent KEYCODE_HOME');
     await wait(2000);
-    const alarms = shell(`dumpsys alarm | grep -A4 "${APP}" | head -12`);
-    console.log(alarms, shell(`dumpsys shortcut | grep -E "ShortcutInfo.*${APP}|shortLabel" | head -6`));
-    expect(alarms).toContain('ring');
+    const alarms = linesOf('dumpsys alarm', new RegExp(`${APP}|ring`));
+    console.log(alarms.slice(0, 8), linesOf('dumpsys shortcut', /shortLabel=(SSC|Long|Opened)/));
+    expect(alarms.join()).toMatch(/\*walarm\*:ring|tag=.*ring/);
     shell(`am broadcast -a ring -n ${APP}/me.shalinchaudhary.smartplayer.Reminder`);
     await wait(1500);
     shell('cmd statusbar expand-notifications');
@@ -384,7 +381,7 @@ describe(`the app on Android ${android}`, () => {
     shell('cmd statusbar collapse');
     startApp();
     await wait(1000);
-    expect(shell('dumpsys notification --noredact | grep -c "Time to study" || true').trim()).toBe('0');
+    expect(linesOf('dumpsys notification --noredact', /NotificationRecord/).filter((line) => line.includes(APP))).toEqual([]);
   });
 
   it('Smart Adaptive reads ahead', async () => {
@@ -404,9 +401,8 @@ describe(`the app on Android ${android}`, () => {
 
   it('comes back after Android has taken its memory away', async () => {
     look('killed');
-    const renderer = shell('ps -A -o PID,NAME | grep -E "webview.*sandboxed|sandboxed_process" || true').trim().split(/\s+/)[0];
-    console.log(shell('ps -A -o PID,NAME | grep -iE "webview|smartplayer"'));
-    shell(`kill -9 ${renderer}`);
+    const [renderer] = linesOf('ps -A -o PID,NAME', /sandboxed_process/);
+    shell(`kill -9 ${renderer.trim().split(/\s+/)[0]}`);
     await wait(4000);
     page = await pageOfApp();
     await page.locator('#root > *').first().waitFor();
@@ -414,6 +410,6 @@ describe(`the app on Android ${android}`, () => {
   });
 
   it('has not crashed in all this time', () => {
-    expect(shell('logcat -d -b crash')).not.toContain('smartplayer');
+    expect(diary(/Process: me\.shalin|>>> (me\.shalin|.*sandboxed)|ANR in me\.shalin/)).toBe('');
   });
 });

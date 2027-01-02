@@ -21,6 +21,12 @@ const quiet = (command: string): string => {
   }
 };
 
+/** The lines of an answer of Android that are interesting. */
+export const linesOf = (command: string, what: RegExp): string[] =>
+  shell(command)
+    .split('\n')
+    .filter((line) => what.test(line));
+
 /** The version of Android, for example 34. */
 export const android = Number(quiet('getprop ro.build.version.sdk'));
 
@@ -100,6 +106,15 @@ export async function tapOn(what: RegExp): Promise<void> {
       .join(', ')}`
   );
 }
+
+const NOISE = /AppsFilter|BackPreview|MediaPlayerWrapper|ImeTracker|InputMethod|PackageConfig|HeterodyneSyncer/;
+/** What Android has written about this app. It is sorted out here, because `grep` itself crashes on some emulated phones. */
+export const diary = (what = /chromium|smartplayer|AndroidRuntime|sandboxed_process|lowmemorykiller|F DEBUG|F libc/, lines = 60): string =>
+  linesOf('logcat -d -b main,system,crash -t 6000', what)
+    .filter((line) => !NOISE.test(line))
+    .slice(-lines)
+    .map((line) => line.slice(0, 260))
+    .join('\n');
 
 const shots = process.env.SHOTS_DIR ?? join(tmpdir(), 'android');
 /** A picture of the whole phone, as its user sees it. */
