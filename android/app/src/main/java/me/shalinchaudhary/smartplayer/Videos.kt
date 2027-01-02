@@ -20,6 +20,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
@@ -289,19 +290,24 @@ class Videos(private val activity: ComponentActivity) {
  * there, so this first skip only counts as done. If a later WebView stops skipping, the bytes are still the right ones.
  */
 private class PartOfFile(file: ParcelFileDescriptor, from: Long, private val end: Long) : InputStream() {
-    private val source = ParcelFileDescriptor.AutoCloseInputStream(file).apply { channel.position(from) }
+    private val input = ParcelFileDescriptor.AutoCloseInputStream(file).apply { channel.position(from) }
+    private val source = BufferedInputStream(input, 1 shl 16)
     private var at = from
     private var alreadySkipped = from
+    private var isMeasured = false
 
-    /** Zero means: unknown. A number would have to fit into an Int, and a long lecture can be larger than 2 GB. */
-    override fun available() = 0
+    /**
+     * First, WebView compares this with the range that it has asked for, and zero means: unknown. After that, it only wants to know
+     * how much it can read at once.
+     */
+    override fun available(): Int = if (isMeasured) atMost(end - at) else 0.also { isMeasured = true }
 
+    /** WebView counts in numbers up to 2 GB, and skips again until it is there. */
     override fun skip(count: Long): Long {
-        if (alreadySkipped > 0) return min(count, alreadySkipped).also { alreadySkipped -= it }
-        return min(count, end - at).also {
-            at += it
-            source.channel.position(at)
-        }
+        if (alreadySkipped == 0L) return 0
+        val done = atMost(min(count, alreadySkipped)).toLong()
+        alreadySkipped -= done
+        return done
     }
 
     override fun read(): Int {
@@ -310,12 +316,13 @@ private class PartOfFile(file: ParcelFileDescriptor, from: Long, private val end
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        alreadySkipped = 0
         if (at >= end) return -1
-        val count = source.read(buffer, offset, min(length.toLong(), end - at).toInt())
+        val count = source.read(buffer, offset, atMost(min(length.toLong(), end - at)))
         if (count > 0) at += count
         return count
     }
 
     override fun close() = source.close()
+
+    private fun atMost(count: Long) = min(count, Int.MAX_VALUE.toLong()).toInt()
 }

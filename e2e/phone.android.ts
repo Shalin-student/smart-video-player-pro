@@ -75,12 +75,18 @@ const showButtons = async () => {
   if (await isHidden()) await touch(page.locator('.picture'), { x: 60, y: 60 });
   await expect.poll(isHidden).toBe(false);
 };
+/** Opens the longest lecture of the course and plays it. It starts again at its end, so that nothing else comes in between. */
 const play = async () => {
-  if ((await videoNow(page)).playing) return;
-  await page.evaluate(() => (window.lecture()!.currentTime = 1));
-  await showButtons();
-  await touch(page.getByTestId('play-button'));
-  await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+  if (!(await page.locator('.lecture.is-active').getByText('Teacher').isVisible()))
+    await touch(page.locator('.lectures').getByText('Teacher', { exact: true }));
+  await loaded(page);
+  await page.evaluate(() => (window.lecture()!.loop = true));
+  for (let tries = 0; tries < 4 && !(await videoNow(page)).playing; tries++) {
+    await showButtons();
+    if (!(await videoNow(page)).playing) await touch(page.getByTestId('play-button'));
+    await wait(700);
+  }
+  expect((await videoNow(page)).playing).toBe(true);
 };
 
 describe(`the app on Android ${android}`, () => {
@@ -243,7 +249,6 @@ describe(`the app on Android ${android}`, () => {
     await touch(page.getByRole('switch', { name: 'Sound goes on with the screen off' }));
     shell('input keyevent KEYCODE_BACK');
     await play();
-    await page.evaluate(() => (window.lecture()!.loop = true));
     await sleep(500);
     const from = { video: (await videoNow(page)).time, clock: Date.now() };
     await wait(20_000);
@@ -271,6 +276,7 @@ describe(`the app on Android ${android}`, () => {
       `am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Big Buck Bunny https://youtu.be/aqz-KE-bpKQ' -n ${APP}/me.shalinchaudhary.smartplayer.MainActivity`
     );
     await expect.poll(() => page.getByLabel('Links, one in each line').inputValue()).toBe('https://youtu.be/aqz-KE-bpKQ');
+    await wait(900);
     picture('12-shared');
     await touch(say('Add video'));
     await wait(8000);
@@ -294,7 +300,6 @@ describe(`the app on Android ${android}`, () => {
     shell(`input swipe ${at(40, 80)} ${at(260, 160)} 500`);
     await wait(500);
     picture('14-notebook');
-    await touch(say('More tools'));
     await touch(say('Save and PDF'));
     await page.getByText(/Saved in your downloads/).waitFor();
     picture('15-saved');
@@ -321,6 +326,47 @@ describe(`the app on Android ${android}`, () => {
     page = await open();
     await touch(say('Open SSC Maths').first());
     await loaded(page);
+  });
+
+  it('plays a video that is opened in a file manager', async () => {
+    look('opened');
+    const known = shell('content query --uri content://media/external/video/media --projection _id:_display_name');
+    const id = /_id=(\d+), _display_name=Sir writes\.mp4/.exec(known)![1];
+    shell(
+      `am start -a android.intent.action.VIEW -t video/mp4 -d content://media/external/video/media/${id} --grant-read-uri-permission -n ${APP}/me.shalinchaudhary.smartplayer.MainActivity`
+    );
+    await expect.poll(() => page.locator('.lecture.is-active').textContent()).toContain('Sir writes');
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+    await wait(700);
+    picture('20-opened');
+  });
+
+  it('reminds the student in the evening, and knows his last courses', async () => {
+    look('reminder');
+    await page.evaluate(() => (window.location.hash = '#home'));
+    await touch(page.getByTitle('Profile, photo and PIN'));
+    await touch(page.getByRole('tab', { name: 'Home & theme' }));
+    await touch(page.getByRole('switch', { name: /Remind me every day/ }));
+    if (android >= 33) await tapOn(/^Allow\|/);
+    await page.getByLabel('Time of the reminder').waitFor();
+    await wait(400);
+    picture('21-reminder');
+    shell('input keyevent KEYCODE_BACK');
+    shell('input keyevent KEYCODE_HOME');
+    await wait(2000);
+    const alarms = shell(`dumpsys alarm | grep -A4 "${APP}" | head -12`);
+    console.log(alarms, shell(`dumpsys shortcut | grep -E "ShortcutInfo.*${APP}|shortLabel" | head -6`));
+    expect(alarms).toContain('ring');
+    shell(`am broadcast -a ring -n ${APP}/me.shalinchaudhary.smartplayer.Reminder`);
+    await wait(1500);
+    shell('cmd statusbar expand-notifications');
+    await wait(1200);
+    picture('22-reminder-message');
+    expect(shell('dumpsys notification --noredact')).toMatch(/Time to study|Keep your streak/);
+    shell('cmd statusbar collapse');
+    startApp();
+    await wait(1000);
+    expect(shell('dumpsys notification --noredact | grep -c "Time to study" || true').trim()).toBe('0');
   });
 
   it('comes back after Android has taken its memory away', async () => {
