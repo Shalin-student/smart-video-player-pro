@@ -7,60 +7,62 @@ export interface PhoneShelf {
   /** Where it is, for example `Movies` */
   place: string;
   videos: number;
-  /** More than one: a course with chapters */
-  chapters: number;
   seconds: number;
   /** One of its videos, for the picture */
   first: string;
+  /** The chapters of a course. Empty when all videos lie in one folder. */
+  chapters: PhoneShelf[];
 }
 
-interface Node {
+interface Folder {
   name: string;
   path: string;
   files: PhoneEntry[];
-  folders: Map<string, Node>;
+  folders: Map<string, Folder>;
 }
 
-const LIBRARY = 'library:';
 const byName = new Intl.Collator('en', { numeric: true }).compare;
+/** Every phone has these folders. What lies in them does not belong together. */
+const PLACES = /^(android|bluetooth|dcim|documents|downloads?|movies|music|pictures|telegram|videos?|whatsapp)\/$/i;
 
-/** All folders with videos. A folder with chapters in it is one course, but a place like `Download` is not. */
+const everythingIn = (folder: Folder): PhoneEntry[] => [...folder.files, ...[...folder.folders.values()].flatMap(everythingIn)];
+
+/** A folder with chapters. The folders of other apps are only long ways to one folder with videos. */
+const isCourse = ({ path, files, folders }: Folder) =>
+  (files.length > 0 ? 1 : 0) + folders.size > 1 && !PLACES.test(path) && !path.startsWith('Android/');
+
+function shelfOf({ name, path, folders }: Folder, files: PhoneEntry[], chapters: PhoneShelf[] = []): PhoneShelf {
+  return {
+    // With a star, it means only the videos right in this place, and not in its folders
+    uri: `library:${path}${chapters.length === 0 && folders.size > 0 ? '*' : ''}`,
+    name: name || 'This phone',
+    place: path.split('/').slice(0, -2).join(' / '),
+    videos: files.length,
+    seconds: files.reduce((sum, file) => sum + (file.seconds ?? 0), 0),
+    first: files.reduce((a, b) => (byName(b.path, a.path) < 0 ? b : a)).uri,
+    chapters,
+  };
+}
+
+const shelvesIn = (folder: Folder): PhoneShelf[] => [
+  ...(folder.files.length > 0 ? [shelfOf(folder, folder.files)] : []),
+  ...[...folder.folders.values()]
+    .sort((a, b) => byName(a.name, b.name))
+    .flatMap((inside) => (isCourse(inside) ? [shelfOf(inside, everythingIn(inside), shelvesIn(inside))] : shelvesIn(inside))),
+];
+
+/** All folders with videos. A folder with chapters in it is one course. */
 export function shelvesOf(entries: PhoneEntry[]): PhoneShelf[] {
-  const root: Node = { name: '', path: '', files: [], folders: new Map() };
+  const root: Folder = { name: '', path: '', files: [], folders: new Map() };
   for (const entry of entries) {
-    let node = root;
+    let folder = root;
     for (const name of entry.path.split('/').slice(0, -1)) {
-      let next = node.folders.get(name);
-      if (!next) node.folders.set(name, (next = { name, path: `${node.path}${name}/`, files: [], folders: new Map() }));
-      node = next;
+      let inside = folder.folders.get(name);
+      if (!inside) folder.folders.set(name, (inside = { name, path: `${folder.path}${name}/`, files: [], folders: new Map() }));
+      folder = inside;
     }
-    node.files.push(entry);
+    folder.files.push(entry);
   }
-
-  const shelves: PhoneShelf[] = [];
-  const everything = (node: Node): PhoneEntry[] => [...node.files, ...[...node.folders.values()].flatMap(everything)];
-  const chaptersIn = (node: Node): number =>
-    (node.files.length > 0 ? 1 : 0) + [...node.folders.values()].reduce((sum, inside) => sum + chaptersIn(inside), 0);
-  const add = (node: Node, files: PhoneEntry[], chapters: number) => {
-    const first = [...files].sort((a, b) => byName(a.path, b.path))[0];
-    shelves.push({
-      // With a star, it means only the videos right in this place, and not in its folders
-      uri: `${LIBRARY}${node.path}${chapters === 1 && node.folders.size > 0 ? '*' : ''}`,
-      name: node.name || 'This phone',
-      place: node.path.split('/').slice(0, -2).join(' / '),
-      videos: files.length,
-      chapters,
-      seconds: files.reduce((sum, file) => sum + (file.seconds ?? 0), 0),
-      first: first.uri,
-    });
-  };
-  const walk = (node: Node, depth: number) => {
-    const chapters = chaptersIn(node);
-    if (depth >= 2 && chapters > 1) return add(node, everything(node), chapters);
-    if (node.files.length > 0) add(node, node.files, 1);
-    for (const inside of node.folders.values()) walk(inside, depth + 1);
-  };
-  walk(root, 0);
   // Courses are long, and clips from a chat are short
-  return shelves.sort((a, b) => b.seconds - a.seconds);
+  return shelvesIn(root).sort((a, b) => b.seconds - a.seconds);
 }

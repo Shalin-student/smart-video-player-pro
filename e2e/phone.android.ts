@@ -1,0 +1,331 @@
+import type { Page } from 'playwright-core';
+import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest';
+import { loaded, realSpeed, videoNow, wait } from './app';
+import {
+  adb,
+  android,
+  APP,
+  endDevice,
+  findVideos,
+  pageOfApp,
+  picture,
+  putLecture,
+  putLongLecture,
+  restartApp,
+  shell,
+  startApp,
+  tapOn,
+  watch,
+} from './device';
+
+/*
+ * The finished app on a real Android. The tests follow each other like a student who installs the app and uses it for the first time.
+ * They need the version for tests: cd android && ./gradlew assembleDebug
+ */
+const APK = 'android/app/build/outputs/apk/debug/app-debug.apk';
+let page: Page;
+
+beforeAll(async () => {
+  adb('root');
+  await wait(3000);
+  adb('wait-for-device');
+  for (const setting of ['window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'])
+    shell(`settings put global ${setting} 0`);
+  shell('settings put system accelerometer_rotation 1');
+  putLecture('01 Ratio.mp4', 'Movies/SSC Maths/Ch 1/01 Ratio.mp4');
+  putLecture('02 Percent.mp4', 'Movies/SSC Maths/Ch 2/02 Percent.mp4');
+  putLecture('03 Teacher.mp4', 'Movies/SSC Maths/Ch 2/03 Teacher.mp4');
+  putLecture('03 Teacher.srt', 'Movies/SSC Maths/Ch 2/03 Teacher.srt');
+  putLecture('05 Sir writes.mp4', 'Download/Sir writes.mp4');
+  putLongLecture('03 Teacher.mp4', 'Movies/Long/Very long.mp4', 3_000_000_000);
+  await findVideos();
+  console.log(shell('ls -laR /sdcard/Movies /sdcard/Download'));
+  console.log(adb('install', '-r', `${process.cwd()}/${APK}`));
+  console.log(shell('dumpsys webviewupdate | head -12'));
+});
+afterAll(async () => {
+  console.log(shell('logcat -d -b crash | tail -60'));
+  await endDevice();
+});
+
+/** What the phone shows when a test fails. */
+const look = (name: string) =>
+  onTestFailed(async () => {
+    picture(`failed-${name}`);
+    console.log(shell(`logcat -d -t 150 | grep -iE "chromium|smartplayer|AndroidRuntime|ActivityTaskManager" | tail -60`));
+  });
+const open = async (): Promise<Page> => {
+  const opened = await restartApp();
+  await watch(opened);
+  return opened;
+};
+const say = (name: string) => page.getByRole('button', { name });
+/** The buttons on the picture go away by themselves. */
+const showButtons = async () => {
+  const isHidden = async () => (await page.getByTestId('player-controls').getAttribute('class'))!.includes('is-hidden');
+  if (await isHidden()) await page.locator('.picture').tap({ position: { x: 60, y: 60 } });
+  await expect.poll(isHidden).toBe(false);
+};
+const play = async () => {
+  if ((await videoNow(page)).playing) return;
+  await page.evaluate(() => (window.lecture()!.currentTime = 1));
+  await showButtons();
+  await page.getByTestId('play-button').tap();
+  await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+};
+
+describe(`the app on Android ${android}`, () => {
+  it('starts without internet', async () => {
+    look('start');
+    shell('svc wifi disable; svc data disable');
+    shell('logcat -c');
+    console.log(startApp());
+    page = await pageOfApp();
+    await page
+      .getByRole('button', { name: /add playlist/i })
+      .first()
+      .waitFor();
+    await wait(1500);
+    picture('1-start');
+    console.log(await page.evaluate(() => `${navigator.userAgent} ${innerWidth}x${innerHeight} ${devicePixelRatio}`));
+    shell('svc wifi enable; svc data enable');
+  });
+
+  it('asks for the videos of the phone, and shows them in their folders', async () => {
+    look('videos');
+    await watch(page);
+    await page
+      .getByRole('button', { name: /add playlist/i })
+      .first()
+      .tap();
+    await say('Show my videos').tap();
+    await wait(1500);
+    picture('2-permission');
+    await tapOn(/^Allow( all)?\|/i);
+    await page.locator('.phone-shelf').first().waitFor();
+    await wait(1500);
+    picture('3-folders');
+    expect(await page.locator('.phone-shelf b').allTextContents()).toEqual(expect.arrayContaining(['SSC Maths', 'Long', 'Download']));
+    // Their pictures are made by Android
+    await expect
+      .poll(() => page.locator('.phone-shelf img').evaluateAll((all) => all.filter((img) => (img as HTMLImageElement).naturalWidth > 0).length))
+      .toBeGreaterThanOrEqual(2);
+  });
+
+  it('plays a course from where it lies', async () => {
+    look('play');
+    await page.locator('.phone-shelf-add').filter({ hasText: 'SSC Maths' }).tap();
+    await loaded(page);
+    await wait(800);
+    picture('4-player');
+    await page.getByTestId('play-button').tap();
+    await expect.poll(async () => (await videoNow(page)).time).toBeGreaterThan(2);
+    console.log('real speed', await realSpeed(page, 3000));
+    expect(await page.evaluate(() => window.lecture()!.currentSrc)).toContain('/~file/');
+  });
+
+  it('plays a file of 3 GB, also from its end', async () => {
+    look('long');
+    page = await open();
+    await page
+      .getByRole('button', { name: /add playlist/i })
+      .first()
+      .tap();
+    await page.locator('.phone-shelf-add').filter({ hasText: 'Long' }).tap();
+    await loaded(page);
+    await page.evaluate(() => (window.lecture()!.currentTime = 40));
+    await page.getByTestId('play-button').tap();
+    await expect.poll(async () => (await videoNow(page)).time).toBeGreaterThan(43);
+    await wait(500);
+    picture('5-long');
+  });
+
+  it('plays again after the app was closed, without asking', async () => {
+    look('again');
+    page = await open();
+    await say('Open SSC Maths').tap();
+    await loaded(page);
+    await page.getByTestId('play-button').tap();
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+  });
+
+  it('fills the whole screen on its side, and Back leaves it', async () => {
+    look('fullscreen');
+    const size = () =>
+      page.evaluate(() => ({ width: Math.round(innerWidth * devicePixelRatio), height: Math.round(innerHeight * devicePixelRatio) }));
+    const [width, height] = shell('wm size')
+      .match(/(\d+)x(\d+)\s*$/)!
+      .slice(1)
+      .map(Number);
+    const upright = await size();
+    expect(upright.width).toBe(width);
+    await showButtons();
+    await page.getByTestId('fullscreen-button').tap();
+    await expect.poll(async () => (await size()).width).toBeGreaterThan(height - 3);
+    expect((await size()).height).toBeGreaterThan(width - 3);
+    await wait(1000);
+    picture('6-fullscreen');
+
+    // Real fingers on the glass
+    const volume = () => Number(/volume is (\d+)/.exec(shell('cmd media_session volume --stream 3 --get'))![1]);
+    const before = volume();
+    shell(`input swipe ${Math.round(height * 0.85)} ${Math.round(width * 0.7)} ${Math.round(height * 0.85)} ${Math.round(width * 0.35)} 400`);
+    await wait(500);
+    expect(volume()).toBeGreaterThan(before);
+    shell(`input swipe ${Math.round(height * 0.12)} ${Math.round(width * 0.7)} ${Math.round(height * 0.12)} ${Math.round(width * 0.35)} 400`);
+    await wait(250);
+    picture('7-brightness');
+    expect(shell('dumpsys window windows | grep -o "sbrt=[0-9.]*" | head -1')).toMatch(/sbrt=0?\.[5-9]|sbrt=1/);
+
+    shell('input keyevent KEYCODE_BACK');
+    await expect.poll(size).toEqual(upright);
+    expect(shell('dumpsys activity activities | grep -m1 -E "mResumedActivity|topResumedActivity"')).toContain(APP);
+  });
+
+  it('goes to fullscreen when the phone is turned', async () => {
+    look('turn');
+    const isFull = () => page.evaluate(() => document.querySelector('.player-frame.is-full') !== null);
+    shell('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
+    await expect.poll(isFull).toBe(true);
+    await wait(700);
+    picture('8-turned');
+    shell('settings put system user_rotation 0');
+    await expect.poll(isFull).toBe(false);
+    shell('settings put system accelerometer_rotation 1');
+  });
+
+  it('goes on in a small window when the student leaves', async () => {
+    look('small');
+    await play();
+    shell('input keyevent KEYCODE_HOME');
+    const isPinned = () => /pinned/i.test(shell('dumpsys activity activities | grep -iE "pinned|windowingMode=2" || true'));
+    await expect.poll(isPinned).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('is-small'))).toBe(true);
+    const before = (await videoNow(page)).time;
+    await wait(3000);
+    picture('9-small-window');
+    expect((await videoNow(page)).time).toBeGreaterThan(before + 1.5);
+    startApp();
+    await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('is-small'))).toBe(false);
+    await wait(700);
+    picture('10-back-from-small');
+  });
+
+  it('stops when the screen goes off, or plays on if the student wants that', async () => {
+    look('screen-off');
+    const sleep = async (ms: number) => {
+      shell('input keyevent KEYCODE_SLEEP');
+      await wait(ms);
+    };
+    const wake = async () => {
+      shell('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard');
+      await wait(1500);
+    };
+    await play();
+    await sleep(3000);
+    expect((await videoNow(page)).playing).toBe(false);
+    await wake();
+
+    await showButtons();
+    await page.getByTestId('settings-button').tap();
+    await page.getByRole('switch', { name: 'Sound goes on with the screen off' }).tap();
+    shell('input keyevent KEYCODE_BACK');
+    await play();
+    await page.evaluate(() => (window.lecture()!.loop = true));
+    await sleep(500);
+    const from = { video: (await videoNow(page)).time, clock: Date.now() };
+    await wait(20_000);
+    const to = await videoNow(page);
+    console.log('screen off', from, to, shell('dumpsys media_session | grep -E "state=|description=" | head -8'));
+    expect(to.playing).toBe(true);
+    expect(shell('dumpsys notification --noredact | grep -A3 smartplayer | head -20')).toContain(APP);
+    // Headphones
+    shell('cmd media_session dispatch pause');
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(false);
+    shell('cmd media_session dispatch play');
+    await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
+    shell('cmd media_session dispatch pause');
+    await wake();
+    shell('cmd statusbar expand-notifications');
+    await wait(1200);
+    picture('11-message');
+    shell('cmd statusbar collapse');
+    await wait(500);
+  });
+
+  it('takes a link that was shared in the YouTube app', async () => {
+    look('youtube');
+    shell(
+      `am start -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Big Buck Bunny https://youtu.be/aqz-KE-bpKQ' -n ${APP}/me.shalinchaudhary.smartplayer.MainActivity`
+    );
+    await expect.poll(() => page.getByLabel('Links, one in each line').inputValue()).toBe('https://youtu.be/aqz-KE-bpKQ');
+    picture('12-shared');
+    await say('Add video').tap();
+    await wait(8000);
+    picture('13-youtube');
+    const frame = page.frames().find((one) => one.url().includes('youtube'));
+    console.log('YouTube:', frame?.url().slice(0, 200), await frame?.evaluate(() => document.body.innerText.slice(0, 300)).catch(String));
+  });
+
+  it('saves a notebook in the downloads', async () => {
+    look('notebook');
+    page = await open();
+    await say('Open SSC Maths').tap();
+    await loaded(page);
+    await page.getByTestId('enter-notebook-mode-btn').tap();
+    await page.getByTestId('notebook').waitFor();
+    await page.getByTestId('tool-pen').tap();
+    const box = (await page.locator('[data-testid="page-1"] .sheet').boundingBox())!;
+    const ratio = await page.evaluate(() => devicePixelRatio);
+    const top = Number(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/.exec(shell('dumpsys window | grep statusBars'))?.[1] ?? 0);
+    const at = (x: number, y: number) => `${Math.round((box.x + x) * ratio)} ${Math.round((box.y + y) * ratio + top)}`;
+    shell(`input swipe ${at(40, 80)} ${at(260, 160)} 500`);
+    await wait(500);
+    picture('14-notebook');
+    await say('More tools').tap();
+    await say('Save and PDF').tap();
+    await page.getByText(/Saved in your downloads/).waitFor();
+    picture('15-saved');
+    const folder = '/sdcard/Download/Smart Video Player Pro';
+    console.log(shell(`ls -la "${folder}"`));
+    expect(shell(`head -c 5 "${folder}"/*.pdf`)).toBe('%PDF-');
+  });
+
+  it('opens a folder that the student chooses himself, and remembers it', async () => {
+    look('folder');
+    page = await open();
+    await page
+      .getByRole('button', { name: /add playlist/i })
+      .first()
+      .tap();
+    await say('Another folder').tap();
+    await wait(2500);
+    picture('16-folder-window');
+    await tapOn(/^Movies\|/);
+    await tapOn(/^SSC Maths\|/);
+    picture('17-folder-chosen');
+    await tapOn(/^use this folder/i);
+    await tapOn(/^allow\|/i);
+    await loaded(page);
+    await wait(500);
+    picture('18-folder-open');
+    page = await open();
+    await say('Open SSC Maths').first().tap();
+    await loaded(page);
+  });
+
+  it('comes back after Android has taken its memory away', async () => {
+    look('killed');
+    const renderer = shell('ps -A -o PID,NAME | grep -E "webview.*sandboxed|sandboxed_process" || true').trim().split(/\s+/)[0];
+    console.log(shell('ps -A -o PID,NAME | grep -iE "webview|smartplayer"'));
+    shell(`kill -9 ${renderer}`);
+    await wait(4000);
+    page = await pageOfApp();
+    await page.locator('#root > *').first().waitFor();
+    picture('19-after-kill');
+  });
+
+  it('has not crashed in all this time', () => {
+    expect(shell('logcat -d -b crash')).not.toContain('smartplayer');
+  });
+});

@@ -49,3 +49,61 @@ jobs:
           name: apk
           path: android/app/build/outputs/apk/**/*.apk
           retention-days: 7
+
+  phone:
+    name: Android ${{ matrix.android }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        android: [34, 36]
+    env:
+      IMAGE: system-images;android-${{ matrix.android }};google_apis;x86_64
+      SHOTS_DIR: ${{ github.workspace }}/shots
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Get the app
+        uses: actions/download-artifact@v8
+        with:
+          name: apk
+          path: android/app/build/outputs/apk
+      - name: Start a phone
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$tools/sdkmanager" --licenses > /dev/null || true
+          "$tools/sdkmanager" --install platform-tools emulator "$IMAGE" | grep -v '%' || true
+          echo no | "$tools/avdmanager" create avd --name phone --package "$IMAGE" --device pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 -cores 4 -partition-size 8192 > emulator.log 2>&1 &
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done'
+          "$ANDROID_HOME/platform-tools/adb" shell 'wm size 720x1600; wm density 280; input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'
+      - name: Use the app
+        run: npm run test:android
+      - name: What was on the screen
+        if: always()
+        run: |
+          pip install --quiet pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for path in sorted(glob.glob(os.environ['SHOTS_DIR'] + '/*.png')):
+              picture = Image.open(path).convert('RGB')
+              picture.thumbnail((760, 760))
+              out = io.BytesIO()
+              picture.save(out, 'JPEG', quality=72)
+              print('PICTURE', os.path.basename(path)[:-4], base64.b64encode(out.getvalue()).decode())
+          PY
+          tail -20 emulator.log

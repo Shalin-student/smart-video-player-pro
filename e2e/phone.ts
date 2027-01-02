@@ -49,7 +49,7 @@ interface Message {
 
 /**
  * A phone that is only pretended: it answers the same messages as the Android part of the app (Bridge.kt and MainActivity.kt),
- * and hands out the same files (Page.kt). The real one is tested in android.test.ts.
+ * and hands out the same files (Page.kt). The real one is tested in phone.android.ts.
  */
 export class Phone {
   page!: Page;

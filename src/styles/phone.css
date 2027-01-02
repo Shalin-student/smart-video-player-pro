@@ -30,21 +30,45 @@
   gap: 8px;
 }
 .phone-shelf {
+  display: flex;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  overflow: hidden;
+}
+.phone-shelf button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.phone-shelf button:active {
+  background: var(--sunken);
+}
+.phone-shelf-add {
   display: grid;
+  flex: 1;
   grid-template-columns: 96px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   min-height: 64px;
   padding: 5px 10px 5px 5px;
-  border: var(--bw-thin) solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-  text-align: left;
 }
-.phone-shelf:active {
-  background: var(--sunken);
+.phone-shelf .phone-shelf-more {
+  display: grid;
+  width: 52px;
+  place-items: center;
+  border-left: var(--bw-thin) solid var(--line);
+}
+.phone-shelf-more[aria-expanded='true'] svg {
+  rotate: 180deg;
+}
+.phone-chapters {
+  display: grid;
+  gap: 8px;
+  padding-left: 18px;
 }
 .phone-shelf img {
   width: 96px;

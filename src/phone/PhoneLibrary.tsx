@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ChevronRight, Smartphone } from 'lucide-react';
+import { ChevronDown, Plus, Smartphone } from 'lucide-react';
+import { count } from '../components/dates';
 import '../styles/phone.css';
 import { formatDurationHuman } from '../utils/format';
 import { ask, tell } from './bridge';
@@ -9,10 +10,53 @@ import { PhoneShelf, shelvesOf } from './library';
 /** On newer phones, the student can also show only some of his videos to the app. */
 type Access = 'all' | 'some' | 'none';
 const FIRST = 12;
-const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+interface Choosing {
+  busy: boolean;
+  onChoose: (folder: PhoneFolder) => void;
+}
+
+const Shelf: React.FC<Choosing & { shelf: PhoneShelf }> = ({ shelf, busy, onChoose }) => {
+  const { uri, name, place, videos, seconds, first, chapters } = shelf;
+  const [isOpen, setIsOpen] = useState(false);
+  const about = [chapters.length > 0 && count(chapters.length, 'chapter'), count(videos, 'video'), formatDurationHuman(seconds)];
+  return (
+    <>
+      <div className="phone-shelf">
+        <button type="button" className="phone-shelf-add" disabled={busy} onClick={() => onChoose(new PhoneFolder(uri, name))}>
+          <img src={pictureOf(first)} alt="" loading="lazy" onError={(event) => (event.currentTarget.style.visibility = 'hidden')} />
+          <span className="phone-shelf-text">
+            <b>{name}</b>
+            <span>{about.filter(Boolean).join(' · ')}</span>
+            {place && <small>{place}</small>}
+          </span>
+          {chapters.length === 0 && <Plus size={18} />}
+        </button>
+        {chapters.length > 0 && (
+          <button
+            type="button"
+            className="phone-shelf-more"
+            aria-expanded={isOpen}
+            aria-label={`Chapters of ${name}`}
+            onClick={() => setIsOpen(!isOpen)}
+          >
+            <ChevronDown size={20} />
+          </button>
+        )}
+      </div>
+      {isOpen && (
+        <div className="phone-chapters">
+          {chapters.map((chapter) => (
+            <Shelf key={chapter.uri} shelf={chapter} busy={busy} onChoose={onChoose} />
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
 
 /** The folders with videos on this phone. One tap makes a playlist of a folder. */
-export const PhoneLibrary: React.FC<{ busy: boolean; onChoose: (folder: PhoneFolder) => void }> = ({ busy, onChoose }) => {
+export const PhoneLibrary: React.FC<Choosing> = ({ busy, onChoose }) => {
   const [shelves, setShelves] = useState<PhoneShelf[] | null>(null);
   const [state, setState] = useState<'asking' | 'locked' | 'denied' | 'reading' | 'ready' | 'broken'>('asking');
   const [all, setAll] = useState(false);
@@ -71,25 +115,7 @@ export const PhoneLibrary: React.FC<{ busy: boolean; onChoose: (folder: PhoneFol
       )}
       {!isPart && shelves.length === 0 && <p className="phone-part">There are no videos on this phone yet.</p>}
       {shelves.slice(0, all ? undefined : FIRST).map((shelf) => (
-        <button
-          key={shelf.uri}
-          type="button"
-          className="phone-shelf"
-          disabled={busy}
-          onClick={() => onChoose(new PhoneFolder(shelf.uri, shelf.name))}
-        >
-          <img src={pictureOf(shelf.first)} alt="" loading="lazy" onError={(event) => (event.currentTarget.style.visibility = 'hidden')} />
-          <span className="phone-shelf-text">
-            <b>{shelf.name}</b>
-            <span>
-              {[shelf.chapters > 1 && count(shelf.chapters, 'chapter'), count(shelf.videos, 'video'), formatDurationHuman(shelf.seconds)]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            {shelf.place && <small>{shelf.place}</small>}
-          </span>
-          <ChevronRight size={18} />
-        </button>
+        <Shelf key={shelf.uri} shelf={shelf} busy={busy} onChoose={onChoose} />
       ))}
       {!all && shelves.length > FIRST && (
         <button type="button" className="btn" onClick={() => setAll(true)}>
