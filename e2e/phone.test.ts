@@ -302,6 +302,30 @@ describe('the app and the other apps of the phone', () => {
     await expect.poll(() => phone.last('open')).toMatchObject({ uri: 'content://media/external/downloads/0', type: 'application/pdf' });
   });
 
+  it('Back closes the notebook, and the screen stays full if it was full before', async () => {
+    phone = await openPhone(COURSE);
+    const { page } = phone;
+    await addFolder(phone);
+    const notebook = page.getByTestId('notebook');
+    await page.getByTestId('enter-notebook-mode-btn').tap();
+    await notebook.waitFor();
+    expect(await isFull(page)).toBe(true);
+    await phone.back();
+    await notebook.waitFor({ state: 'detached' });
+    expect(await isFull(page)).toBe(false);
+
+    await turn(page, true);
+    await expect.poll(() => isFull(page)).toBe(true);
+    await showButtons(page);
+    await page.getByTestId('enter-notebook-mode-btn').tap();
+    await notebook.waitFor();
+    await phone.back();
+    await notebook.waitFor({ state: 'detached' });
+    expect(await isFull(page)).toBe(true);
+    await phone.back();
+    await expect.poll(() => isFull(page)).toBe(false);
+  });
+
   it('a video that was shared in the YouTube app is added with two taps', async () => {
     phone = await openPhone(COURSE, { setup: (it) => (it.shared = 'Ratio in 10 minutes https://youtu.be/abcdefghijk?si=x1') });
     const { page } = phone;

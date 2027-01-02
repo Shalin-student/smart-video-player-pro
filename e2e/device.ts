@@ -89,16 +89,17 @@ const onScreen = (): { text: string; x: number; y: number }[] => {
   });
 };
 
-/** Taps on a button of Android itself. */
-export async function tapOn(what: RegExp): Promise<void> {
+/** Taps on a button of Android itself, until something else is there. A window that is still opening does not feel the first tap. */
+export async function tapOn(what: RegExp, until?: RegExp): Promise<void> {
   for (let tries = 0; tries < 15; tries++) {
-    const found = onScreen().find(({ text }) => what.test(text));
+    const now = onScreen();
+    if (until && now.some(({ text }) => until.test(text))) return;
+    const found = now.find(({ text }) => what.test(text));
     if (found) {
       shell(`input tap ${found.x} ${found.y}`);
       await wait(700);
-      return;
-    }
-    await wait(700);
+      if (!until) return;
+    } else await wait(700);
   }
   throw new Error(
     `Nothing on the screen is like ${what}. There is: ${onScreen()
@@ -178,6 +179,7 @@ export async function askQuietly<T>(question: string): Promise<T> {
       line.onerror = fail;
     });
     return await new Promise<T>((done, fail) => {
+      setTimeout(() => fail(new Error('The page does not answer.')), 20_000);
       line.onmessage = ({ data }) => {
         const { result } = JSON.parse(String(data)) as { result: { result: { value: T }; exceptionDetails?: { text: string } } };
         if (result.exceptionDetails) fail(new Error(JSON.stringify(result.exceptionDetails)));
@@ -189,6 +191,22 @@ export async function askQuietly<T>(question: string): Promise<T> {
     line.close();
     adb('forward', '--remove', `tcp:${port}`);
   }
+}
+
+/** The volume of the phone. Android 11 asks for it in another way. */
+export function volumeNow(): number {
+  for (const ask of ['cmd media_session volume', 'media volume']) {
+    const found = /volume is (\d+)/.exec(quiet(`${ask} --stream 3 --get 2>&1`));
+    if (found) return Number(found[1]);
+  }
+  throw new Error('The phone does not tell its volume.');
+}
+
+/** Android shows the page in a process of its own. Other apps have such processes too, so this one is found through its app. */
+export function pageProcess(): number {
+  const found = /app=ProcessRecord\{\S+ (\d+):\S*sandboxed_process/.exec(shell(`dumpsys activity services ${APP}`));
+  if (!found) throw new Error('The page has no process.');
+  return Number(found[1]);
 }
 
 export function startApp(): string {

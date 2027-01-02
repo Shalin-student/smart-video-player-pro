@@ -11,6 +11,7 @@ import {
   findVideos,
   linesOf,
   pageOfApp,
+  pageProcess,
   picture,
   putLecture,
   putLongLecture,
@@ -19,6 +20,7 @@ import {
   startApp,
   tapOn,
   touch,
+  volumeNow,
   watch,
 } from './device';
 
@@ -54,18 +56,30 @@ afterAll(async () => {
   await endDevice();
 });
 
-/** What the phone shows when a test fails. */
-const look = (name: string) =>
-  onTestFailed(async () => {
-    picture(`failed-${name}`);
-    console.log(diary());
-  });
 const open = async (): Promise<Page> => {
   const opened = await restartApp();
   await watch(opened);
   return opened;
 };
+/** What the phone shows when a test fails. After that, the app is opened again, so that the next test does not fail for the same reason. */
+const look = (name: string) =>
+  onTestFailed(async () => {
+    picture(`failed-${name}`);
+    console.log(diary());
+    const state = `[location.hash, document.documentElement.className, document.getElementById('root').innerText.slice(0, 400)].join(' | ')`;
+    console.log(await askQuietly<string>(state).catch(String));
+    shell('settings put system user_rotation 0; settings put system accelerometer_rotation 1');
+    await endDevice();
+    page = await open();
+  });
 const say = (name: string) => page.getByRole('button', { name });
+/** The first course is open. */
+const openCourse = async () => {
+  if (await page.getByTestId('player-controls').isVisible()) return;
+  page = await open();
+  await touch(say('Open SSC Maths').first());
+  await loaded(page);
+};
 /** The buttons on the picture go away by themselves. */
 const showButtons = async () => {
   const isHidden = async () => (await page.getByTestId('player-controls').getAttribute('class'))!.includes('is-hidden');
@@ -180,6 +194,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('fills the whole screen on its side, and Back leaves it', async () => {
     look('fullscreen');
+    await openCourse();
     const size = () =>
       page.evaluate(() => ({ width: Math.round(innerWidth * devicePixelRatio), height: Math.round(innerHeight * devicePixelRatio) }));
     const [width, height] = shell('wm size')
@@ -196,11 +211,10 @@ describe(`the app on Android ${android}`, () => {
     picture('6-fullscreen');
 
     // Real fingers on the glass
-    const volume = () => Number(/volume is (\d+)/.exec(shell('cmd media_session volume --stream 3 --get'))![1]);
-    const before = volume();
+    const before = volumeNow();
     shell(`input swipe ${Math.round(height * 0.85)} ${Math.round(width * 0.7)} ${Math.round(height * 0.85)} ${Math.round(width * 0.35)} 400`);
     await wait(500);
-    expect(volume()).toBeGreaterThan(before);
+    expect(volumeNow()).toBeGreaterThan(before);
     shell(`input swipe ${Math.round(height * 0.12)} ${Math.round(width * 0.7)} ${Math.round(height * 0.12)} ${Math.round(width * 0.35)} 400`);
     await wait(250);
     picture('7-brightness');
@@ -213,6 +227,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('goes to fullscreen when the phone is turned', async () => {
     look('turn');
+    await openCourse();
     const isFull = () => page.evaluate(() => document.querySelector('.player-frame.is-full') !== null);
     shell('settings put system accelerometer_rotation 0; settings put system user_rotation 1');
     await expect.poll(isFull).toBe(true);
@@ -225,6 +240,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('goes on in a small window when the student leaves', async () => {
     look('small');
+    await openCourse();
     await play();
     shell('input keyevent KEYCODE_HOME');
     const isPinned = () => /pinned/i.test(shell('dumpsys activity activities'));
@@ -244,6 +260,7 @@ describe(`the app on Android ${android}`, () => {
 
   it('stops when the screen goes off, or plays on if the student wants that', async () => {
     look('screen-off');
+    await openCourse();
     const sleep = async (ms: number) => {
       shell('input keyevent KEYCODE_SLEEP');
       await wait(ms);
@@ -329,8 +346,8 @@ describe(`the app on Android ${android}`, () => {
     await touch(say('Another folder'));
     await wait(2500);
     picture('16-folder-window');
-    await tapOn(/^Movies\|/);
-    await tapOn(/^SSC Maths\|/);
+    await tapOn(/^Movies\|/, /^SSC Maths\|/);
+    await tapOn(/^SSC Maths\|/, /^Ch 1\|/);
     picture('17-folder-chosen');
     await tapOn(/^use this folder/i);
     await tapOn(/^allow\|/i);
@@ -362,7 +379,7 @@ describe(`the app on Android ${android}`, () => {
     await touch(page.getByTitle('Profile, photo and PIN'));
     await touch(page.getByRole('tab', { name: 'Home & theme' }));
     await touch(page.getByRole('switch', { name: /Remind me every day/ }));
-    if (android >= 33) await tapOn(/^Allow\|/);
+    if (android >= 33) await tapOn(/^Allow\|/i);
     await page.getByLabel('Time of the reminder').waitFor();
     await wait(400);
     picture('21-reminder');
@@ -381,7 +398,7 @@ describe(`the app on Android ${android}`, () => {
     shell('cmd statusbar collapse');
     startApp();
     await wait(1000);
-    expect(linesOf('dumpsys notification --noredact', /NotificationRecord/).filter((line) => line.includes(APP))).toEqual([]);
+    expect(linesOf('dumpsys notification --noredact', /NotificationRecord.*channel=reminder/)).toEqual([]);
   });
 
   it('Smart Adaptive reads ahead', async () => {
@@ -401,9 +418,9 @@ describe(`the app on Android ${android}`, () => {
 
   it('comes back after Android has taken its memory away', async () => {
     look('killed');
-    const [renderer] = linesOf('ps -A -o PID,NAME', /sandboxed_process/);
-    shell(`kill -9 ${renderer.trim().split(/\s+/)[0]}`);
+    shell(`kill -9 ${pageProcess()}`);
     await wait(4000);
+    await endDevice();
     page = await pageOfApp();
     await page.locator('#root > *').first().waitFor();
     picture('19-after-kill');

@@ -696,7 +696,10 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   }, [mini, enterScreen, leaveScreen]);
   /** The page of the notebook that shows first. Null: where the student was. */
   const [firstPage, setFirstPage] = useState<number | null>(null);
+  /** The screen was full already when the notebook was opened. */
+  const wasFull = useRef(false);
   const openNotebook = (page: number | null = null) => {
+    wasFull.current = screen.active;
     setFirstPage(page);
     setMenu(null);
     chooseSidebar(null);
@@ -724,7 +727,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     const onBack = (event: Event) => {
       event.preventDefault();
       setInNotebook(false);
-      screen.exit();
+      if (!wasFull.current) screen.exit();
     };
     window.addEventListener(BACK, onBack);
     return () => window.removeEventListener(BACK, onBack);
