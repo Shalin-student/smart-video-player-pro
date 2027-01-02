@@ -166,7 +166,8 @@ export function videoNow(page: Page): Promise<VideoNow> {
       time: el?.currentTime ?? -1,
       rate: el?.playbackRate ?? 0,
       playing: Boolean(el && !el.paused && !el.ended),
-      title: navigator.mediaSession.metadata?.title ?? '',
+      // The Android app has no such words for the system. It tells them itself
+      title: navigator.mediaSession?.metadata?.title ?? '',
     };
   });
 }

@@ -15,7 +15,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
-import { WEBSITE } from '../app/address';
+import { WEBSITE } from '../app/routes';
 import { FILM, playLight } from '../app/film';
 import { isApp } from '../phone/bridge';
 import { SHORTCUTS } from '../player/shortcutList';

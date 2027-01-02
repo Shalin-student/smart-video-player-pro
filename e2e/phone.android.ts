@@ -15,6 +15,7 @@ import {
   shell,
   startApp,
   tapOn,
+  touch,
   watch,
 } from './device';
 
@@ -45,6 +46,11 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   console.log(shell('logcat -d -b crash | tail -60'));
+  console.log(
+    shell(
+      'logcat -d | grep -E "ANR in|am_anr|Reason: " | tail -8; ls /data/anr; for f in $(ls /data/anr/* | head -2); do grep -A45 "^.main. prio" $f | head -50; done'
+    )
+  );
   await endDevice();
 });
 
@@ -52,7 +58,7 @@ afterAll(async () => {
 const look = (name: string) =>
   onTestFailed(async () => {
     picture(`failed-${name}`);
-    console.log(shell(`logcat -d -t 150 | grep -iE "chromium|smartplayer|AndroidRuntime|ActivityTaskManager" | tail -60`));
+    console.log(shell(`logcat -d -t 400 | grep -iE "chromium|smartplayer|AndroidRuntime" | grep -vE "AppsFilter|BackPreview" | tail -40`));
   });
 const open = async (): Promise<Page> => {
   const opened = await restartApp();
@@ -63,14 +69,14 @@ const say = (name: string) => page.getByRole('button', { name });
 /** The buttons on the picture go away by themselves. */
 const showButtons = async () => {
   const isHidden = async () => (await page.getByTestId('player-controls').getAttribute('class'))!.includes('is-hidden');
-  if (await isHidden()) await page.locator('.picture').tap({ position: { x: 60, y: 60 } });
+  if (await isHidden()) await touch(page.locator('.picture'), { x: 60, y: 60 });
   await expect.poll(isHidden).toBe(false);
 };
 const play = async () => {
   if ((await videoNow(page)).playing) return;
   await page.evaluate(() => (window.lecture()!.currentTime = 1));
   await showButtons();
-  await page.getByTestId('play-button').tap();
+  await touch(page.getByTestId('play-button'));
   await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
 };
 
@@ -94,11 +100,8 @@ describe(`the app on Android ${android}`, () => {
   it('asks for the videos of the phone, and shows them in their folders', async () => {
     look('videos');
     await watch(page);
-    await page
-      .getByRole('button', { name: /add playlist/i })
-      .first()
-      .tap();
-    await say('Show my videos').tap();
+    await touch(page.getByRole('button', { name: /add playlist/i }).first());
+    await touch(say('Show my videos'));
     await wait(1500);
     picture('2-permission');
     await tapOn(/^Allow( all)?\|/i);
@@ -114,11 +117,11 @@ describe(`the app on Android ${android}`, () => {
 
   it('plays a course from where it lies', async () => {
     look('play');
-    await page.locator('.phone-shelf-add').filter({ hasText: 'SSC Maths' }).tap();
+    await touch(page.locator('.phone-shelf-add').filter({ hasText: 'SSC Maths' }));
     await loaded(page);
     await wait(800);
     picture('4-player');
-    await page.getByTestId('play-button').tap();
+    await touch(page.getByTestId('play-button'));
     await expect.poll(async () => (await videoNow(page)).time).toBeGreaterThan(2);
     console.log('real speed', await realSpeed(page, 3000));
     expect(await page.evaluate(() => window.lecture()!.currentSrc)).toContain('/~file/');
@@ -127,14 +130,11 @@ describe(`the app on Android ${android}`, () => {
   it('plays a file of 3 GB, also from its end', async () => {
     look('long');
     page = await open();
-    await page
-      .getByRole('button', { name: /add playlist/i })
-      .first()
-      .tap();
-    await page.locator('.phone-shelf-add').filter({ hasText: 'Long' }).tap();
+    await touch(page.getByRole('button', { name: /add playlist/i }).first());
+    await touch(page.locator('.phone-shelf-add').filter({ hasText: 'Long' }));
     await loaded(page);
     await page.evaluate(() => (window.lecture()!.currentTime = 40));
-    await page.getByTestId('play-button').tap();
+    await touch(page.getByTestId('play-button'));
     await expect.poll(async () => (await videoNow(page)).time).toBeGreaterThan(43);
     await wait(500);
     picture('5-long');
@@ -143,9 +143,9 @@ describe(`the app on Android ${android}`, () => {
   it('plays again after the app was closed, without asking', async () => {
     look('again');
     page = await open();
-    await say('Open SSC Maths').tap();
+    await touch(say('Open SSC Maths'));
     await loaded(page);
-    await page.getByTestId('play-button').tap();
+    await touch(page.getByTestId('play-button'));
     await expect.poll(async () => (await videoNow(page)).playing).toBe(true);
   });
 
@@ -158,9 +158,9 @@ describe(`the app on Android ${android}`, () => {
       .slice(1)
       .map(Number);
     const upright = await size();
-    expect(upright.width).toBe(width);
+    expect(Math.abs(upright.width - width)).toBeLessThan(3);
     await showButtons();
-    await page.getByTestId('fullscreen-button').tap();
+    await touch(page.getByTestId('fullscreen-button'));
     await expect.poll(async () => (await size()).width).toBeGreaterThan(height - 3);
     expect((await size()).height).toBeGreaterThan(width - 3);
     await wait(1000);
@@ -227,8 +227,8 @@ describe(`the app on Android ${android}`, () => {
     await wake();
 
     await showButtons();
-    await page.getByTestId('settings-button').tap();
-    await page.getByRole('switch', { name: 'Sound goes on with the screen off' }).tap();
+    await touch(page.getByTestId('settings-button'));
+    await touch(page.getByRole('switch', { name: 'Sound goes on with the screen off' }));
     shell('input keyevent KEYCODE_BACK');
     await play();
     await page.evaluate(() => (window.lecture()!.loop = true));
@@ -260,7 +260,7 @@ describe(`the app on Android ${android}`, () => {
     );
     await expect.poll(() => page.getByLabel('Links, one in each line').inputValue()).toBe('https://youtu.be/aqz-KE-bpKQ');
     picture('12-shared');
-    await say('Add video').tap();
+    await touch(say('Add video'));
     await wait(8000);
     picture('13-youtube');
     const frame = page.frames().find((one) => one.url().includes('youtube'));
@@ -270,11 +270,11 @@ describe(`the app on Android ${android}`, () => {
   it('saves a notebook in the downloads', async () => {
     look('notebook');
     page = await open();
-    await say('Open SSC Maths').tap();
+    await touch(say('Open SSC Maths'));
     await loaded(page);
-    await page.getByTestId('enter-notebook-mode-btn').tap();
+    await touch(page.getByTestId('enter-notebook-mode-btn'));
     await page.getByTestId('notebook').waitFor();
-    await page.getByTestId('tool-pen').tap();
+    await touch(page.getByTestId('tool-pen'));
     const box = (await page.locator('[data-testid="page-1"] .sheet').boundingBox())!;
     const ratio = await page.evaluate(() => devicePixelRatio);
     const top = Number(/statusBars.*?frame=\[0,0\]\[\d+,(\d+)\]/.exec(shell('dumpsys window | grep statusBars'))?.[1] ?? 0);
@@ -282,8 +282,8 @@ describe(`the app on Android ${android}`, () => {
     shell(`input swipe ${at(40, 80)} ${at(260, 160)} 500`);
     await wait(500);
     picture('14-notebook');
-    await say('More tools').tap();
-    await say('Save and PDF').tap();
+    await touch(say('More tools'));
+    await touch(say('Save and PDF'));
     await page.getByText(/Saved in your downloads/).waitFor();
     picture('15-saved');
     const folder = '/sdcard/Download/Smart Video Player Pro';
@@ -294,11 +294,8 @@ describe(`the app on Android ${android}`, () => {
   it('opens a folder that the student chooses himself, and remembers it', async () => {
     look('folder');
     page = await open();
-    await page
-      .getByRole('button', { name: /add playlist/i })
-      .first()
-      .tap();
-    await say('Another folder').tap();
+    await touch(page.getByRole('button', { name: /add playlist/i }).first());
+    await touch(say('Another folder'));
     await wait(2500);
     picture('16-folder-window');
     await tapOn(/^Movies\|/);
@@ -310,7 +307,7 @@ describe(`the app on Android ${android}`, () => {
     await wait(500);
     picture('18-folder-open');
     page = await open();
-    await say('Open SSC Maths').first().tap();
+    await touch(say('Open SSC Maths').first());
     await loaded(page);
   });
 

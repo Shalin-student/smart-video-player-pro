@@ -58,6 +58,7 @@ export class Phone {
   /** What the student allows when Android asks him. */
   allows: 'all' | 'some' | 'none' = 'all';
   access: 'all' | 'some' | 'none' = 'none';
+  allowsMessages = true;
   /** A link that another app has sent before this one was open. */
   shared: string | null = null;
   readonly saved: { name: string; type: string; data: Buffer; isShared: boolean }[] = [];
@@ -139,6 +140,8 @@ export class Phone {
         return (this.levels[message.what] = (message.value as number | undefined) ?? this.levels[message.what]);
       case 'shrink':
         return true;
+      case 'askToNotify':
+        return this.allowsMessages;
       case 'saveBegin':
         this.saved.push({ name: String(message.name), type: String(message.type), data: Buffer.alloc(0), isShared: Boolean(message.share) });
         return this.saved.length - 1;

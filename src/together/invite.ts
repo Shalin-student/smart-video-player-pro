@@ -1,4 +1,4 @@
-import { addressForFriends } from '../app/address';
+import { addressForFriends } from '../app/routes';
 import { cleanName, LANGUAGE } from './wire';
 
 /** What two friends send each other in a chat when there is no helper: first the invite, then the answer to it. */

@@ -928,7 +928,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     { label: 'Ambient glow', on: settings.ambientGlow, onChange: (on: boolean) => updateSettings((s) => ({ ...s, ambientGlow: on })) },
     { label: 'Repeat a part (A–B)', on: loopBar || range.a !== null, onChange: (on: boolean) => (on ? setLoopBar(true) : clearLoop()) },
     { label: 'Stats for nerds', on: stats, onChange: setStats },
-    ...(wishes && !isYouTube
+    ...(isApp && wishes && !isYouTube
       ? [
           { label: 'Small window when you leave the app', on: wishes.window, onChange: (on: boolean) => wish({ window: on }) },
           { label: 'Sound goes on with the screen off', on: wishes.sound, onChange: (on: boolean) => wish({ sound: on }) },

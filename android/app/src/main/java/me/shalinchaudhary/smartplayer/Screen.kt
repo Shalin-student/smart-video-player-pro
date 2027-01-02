@@ -30,6 +30,7 @@ class Screen(private val activity: Activity, private val frame: View, private va
     private val edges = Edges()
     private var isFull = false
     private var isSmall = false
+    private var room = Insets.NONE
 
     init {
         activity.volumeControlStream = AudioManager.STREAM_MUSIC
@@ -38,20 +39,23 @@ class Screen(private val activity: Activity, private val frame: View, private va
         ViewCompat.setOnApplyWindowInsetsListener(frame) { _, insets ->
             val around = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             val keyboard = insets.getInsets(WindowInsetsCompat.Type.ime())
-            if (isFull || isSmall) {
-                frame.setPadding(0, 0, 0, if (isFull) keyboard.bottom else 0)
+            room = when {
+                isSmall -> Insets.NONE
                 // The picture goes to the edge of the glass. Only the buttons stay away from the camera
-                tellEdges(if (isFull) insets.getInsets(WindowInsetsCompat.Type.displayCutout()) else Insets.NONE)
-            } else {
-                frame.setPadding(around.left, around.top, around.right, max(around.bottom, keyboard.bottom))
-                tellEdges(Insets.NONE)
+                isFull -> insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                // On its side, the colours of the page go below the camera and the buttons of the phone
+                else -> Insets.of(around.left, 0, around.right, 0)
             }
+            tellEdges()
+            if (isFull || isSmall) frame.setPadding(0, 0, 0, if (isFull) keyboard.bottom else 0)
+            else frame.setPadding(0, around.top, 0, max(around.bottom, keyboard.bottom))
             frame.invalidate()
             WindowInsetsCompat.CONSUMED
         }
     }
 
-    private fun tellEdges(room: Insets) {
+    /** Tells the page where it may not put anything that has to be read or tapped. */
+    fun tellEdges() {
         val one = activity.resources.displayMetrics.density
         bridge.send(
             "edges",

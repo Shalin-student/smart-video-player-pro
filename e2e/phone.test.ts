@@ -325,4 +325,34 @@ describe('the app and the other apps of the phone', () => {
     await page.getByTestId('room-come-in').waitFor();
     await phone.back();
   });
+
+  it('Android gets what it needs for its daily reminder, and for a long press on the icon', async () => {
+    phone = await openPhone(COURSE, { setup: (it) => (it.allowsMessages = false) });
+    const { page } = phone;
+    await addFolder(phone);
+    await page.getByTestId('play-button').tap();
+    await wait(2500);
+    await phone.back();
+    await page.getByTitle('Profile, photo and PIN').tap();
+    await page.getByRole('tab', { name: 'Home & theme' }).tap();
+    const reminder = page.getByRole('switch', { name: /Remind me every day/ });
+    await reminder.tap();
+    await expect.poll(() => phone.last('settings')).toBeTruthy();
+    expect(await reminder.getAttribute('aria-checked')).toBe('false');
+    phone.allowsMessages = true;
+    await reminder.tap();
+    await page.getByLabel('Time of the reminder').fill('18:30');
+    await phone.back();
+    await phone.send('hidden');
+    const today = new Date().toLocaleDateString('sv');
+    await expect.poll(() => phone.last('remind')).toMatchObject({ at: '18:30', day: today, goal: 50, done: 0, streak: 0 });
+    const { list } = phone.last('shortcuts') as unknown as { list: { name: string; place: string }[] };
+    expect(list).toEqual([{ name: 'SSC Maths', place: expect.stringMatching(/^#player\/.+\/.+/) }]);
+
+    // The shortcut leads back to the lecture
+    expect(await page.evaluate(() => location.hash)).toBe('#home');
+    await phone.send('go', list[0].place);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe(list[0].place);
+    await loaded(page);
+  });
 });

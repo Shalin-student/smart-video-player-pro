@@ -1,6 +1,7 @@
 package me.shalinchaudhary.smartplayer
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -20,8 +21,12 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
+import androidx.webkit.WebViewCompat
 import org.json.JSONArray
 import org.json.JSONObject
+
+/** The part of Android that shows web pages has its own updates. Before this version, it does not know all that the app needs. */
+private const val OLDEST_WEB = 111
 
 /** The only screen of the app. It holds the page, and connects it with the functions of the phone. */
 class MainActivity : ComponentActivity() {
@@ -49,8 +54,11 @@ class MainActivity : ComponentActivity() {
         installSplashScreen().setKeepOnScreenCondition { !isDrawn }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        if (!isWebNew()) return
 
         page = Page(this)
+        // Something is wrong when the page does not answer. Then the student should see it, and not the logo for ever
+        page.postDelayed({ isDrawn = true }, 10_000)
         bridge = Bridge(page)
         val frame = FrameLayout(this).apply { addView(page, MATCH_PARENT, MATCH_PARENT) }
         setContentView(frame)
@@ -70,6 +78,7 @@ class MainActivity : ComponentActivity() {
             playing.wish(details.optBoolean("window", true), details.optBoolean("sound"))
             answer(JSONObject().put("version", BuildConfig.VERSION_NAME).put("volumeSteps", screen.volumeSteps).put("shared", shared ?: JSONObject.NULL))
             shared = null
+            screen.tellEdges()
         }
 
         bridge.on("access") { _, answer -> answer(videos.access()) }
@@ -104,7 +113,7 @@ class MainActivity : ComponentActivity() {
         bridge.onSlow("saveEnd") { saving.end(it) }
         bridge.on("open") { details, answer -> answer(saving.open(details)) }
         bridge.on("share") { details, _ -> saving.shareText(details.getString("text")) }
-        bridge.on("remind") { details, _ -> Reminder.keep(this, details) }
+        bridge.onSlow("remind") { Reminder.keep(this, it) }
         bridge.on("askToNotify") { _, answer ->
             if (Reminder.isAllowed(this)) answer(true)
             else {
@@ -112,7 +121,7 @@ class MainActivity : ComponentActivity() {
                 askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
-        bridge.on("shortcuts") { details, _ -> showShortcuts(details.getJSONArray("list")) }
+        bridge.onSlow("shortcuts") { showShortcuts(it.getJSONArray("list")) }
         bridge.on("leave") { _, _ -> moveTaskToBack(true) }
         bridge.on("settings") { _, _ ->
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
@@ -129,6 +138,23 @@ class MainActivity : ComponentActivity() {
         receive(intent)
         page.loadUrl(savedInstanceState?.getString("address") ?: "$HOME/${placeIn(intent) ?: "#home"}")
     }
+
+    private fun isWebNew(): Boolean {
+        val web = WebViewCompat.getCurrentWebViewPackage(this)
+        if ((web?.versionName?.substringBefore('.')?.toIntOrNull() ?: 0) >= OLDEST_WEB) return true
+        isDrawn = true
+        val update = Intent(Intent.ACTION_VIEW, "market://details?id=${web?.packageName ?: "com.google.android.webview"}".toUri())
+        AlertDialog.Builder(this)
+            .setTitle(R.string.old_web)
+            .setMessage(R.string.old_web_text)
+            .setPositiveButton(R.string.update) { _, _ -> runCatching { startActivity(update) } }
+            .setOnDismissListener { finish() }
+            .show()
+        return false
+    }
+
+    /** False when [isWebNew] has stopped the start. */
+    private val isRunning get() = ::playing.isInitialized
 
     /** A long press on the icon of the app shows the last courses. */
     private fun showShortcuts(courses: JSONArray) {
@@ -160,6 +186,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (!isRunning) return
         receive(intent)
         placeIn(intent)?.let { bridge.send("go", it) }
     }
@@ -172,27 +199,29 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(state: Bundle) {
         super.onSaveInstanceState(state)
         // After Android has closed the app in the background, it opens at the same place
-        state.putString("address", page.url)
+        if (isRunning) state.putString("address", page.url)
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        playing.onLeave()
+        if (isRunning) playing.onLeave()
     }
 
     override fun onStop() {
         super.onStop()
-        playing.onHidden()
+        if (isRunning) playing.onHidden()
     }
 
     override fun onDestroy() {
-        playing.end()
-        page.destroy()
+        if (isRunning) {
+            playing.end()
+            page.destroy()
+        }
         super.onDestroy()
     }
 
     override fun onConfigurationChanged(config: Configuration) {
         super.onConfigurationChanged(config)
-        page.requestLayout()
+        if (isRunning) page.requestLayout()
     }
 }

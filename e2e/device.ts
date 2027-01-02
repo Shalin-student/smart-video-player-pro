@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { _android, type AndroidDevice, type Page } from 'playwright-core';
+import { _android, type AndroidDevice, type Locator, type Page } from 'playwright-core';
 import { rememberVideos, wait } from './app';
+import { Fingers } from './fingers';
 
 const lectures = fileURLToPath(new URL('./lectures/', import.meta.url));
 /** The version for tests lives next to the real app on a phone. */
@@ -111,10 +112,41 @@ let device: AndroidDevice | undefined;
 /** The page inside of the app. The app must be open. */
 export async function pageOfApp(): Promise<Page> {
   device ??= (await _android.devices())[0];
-  const view = await device.webView({ pkg: APP }, { timeout: 60_000 });
-  const page = await view.page();
-  page.setDefaultTimeout(40_000);
-  return page;
+  let why: unknown = 'The app has no page.';
+  for (let tries = 0; tries < 60; tries++) {
+    // After a restart, the page of the old app is still known for a moment
+    const pid = Number(quiet(`pidof ${APP}`).trim());
+    const view = device.webViews().find((one) => one.pid() === pid);
+    try {
+      const page = await view?.page();
+      if (page?.url().startsWith('https://app.')) {
+        page.setDefaultTimeout(40_000);
+        await page.evaluate(() => 1);
+        return page;
+      }
+    } catch (error) {
+      why = error;
+    }
+    await wait(500);
+  }
+  throw why;
+}
+
+const hands = new WeakMap<Page, Promise<Fingers>>();
+/** One tap of a finger. First it waits until nothing lies on the button any more. */
+export async function touch(what: Locator, at?: { x: number; y: number }): Promise<void> {
+  await what.click({ trial: true });
+  const page = what.page();
+  if (!hands.has(page))
+    hands.set(
+      page,
+      page
+        .context()
+        .newCDPSession(page)
+        .then((cdp) => new Fingers(cdp))
+    );
+  const { x, y, width, height } = (await what.boundingBox())!;
+  await (await hands.get(page)!).tap([x + (at?.x ?? width / 2), y + (at?.y ?? height / 2)]);
 }
 
 export function startApp(): string {
