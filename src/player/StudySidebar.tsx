@@ -139,7 +139,10 @@ const NotesTab: React.FC<StudySidebarProps> = (p) => {
                 onKeyDown={(event) => {
                   event.stopPropagation();
                   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) save(note);
-                  if (event.key === 'Escape') setEditing(null);
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    setEditing(null);
+                  }
                 }}
               />
               <button type="button" className="btn is-small is-blue" onClick={() => save(note)}>

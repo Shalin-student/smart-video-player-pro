@@ -1,3 +1,5 @@
+import { addressOfFile, knownSeconds } from '../phone/files';
+
 export function formatTime(seconds: number, showMs = false): string {
   if (!Number.isFinite(seconds) || seconds < 0) return showMs ? '00:00.000' : '0:00';
   const hrs = Math.floor(seconds / 3600);
@@ -381,8 +383,9 @@ export async function probeFileDurationsPooled(
       const item = items[idx];
       let tempUrl = '';
       try {
-        tempUrl = URL.createObjectURL(item.file);
-        const dur = await probeVideoDuration(tempUrl);
+        const known = knownSeconds(item.file);
+        if (!known) tempUrl = addressOfFile(item.file);
+        const dur = known || (await probeVideoDuration(tempUrl));
         if (dur > 0) onResult(item.id, dur);
       } catch {
         // ignore unreadable metadata

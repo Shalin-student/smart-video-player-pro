@@ -29,6 +29,7 @@ export const Window: React.FC<WindowProps> = ({ title, wide, busy = false, onClo
     (el.querySelector<HTMLElement>('[data-autofocus]') ?? el).focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
         if (!latest.current.busy) latest.current.onClose?.();
       }

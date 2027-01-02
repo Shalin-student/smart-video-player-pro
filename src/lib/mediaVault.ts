@@ -2,6 +2,8 @@
 // Default mode: Direct Folder Playback — stores ONLY lightweight directory/file handles in IndexedDB
 // (0 bytes of duplicate video Blobs, File objects, or ArrayBuffers persisted in IndexedDB, Cache Storage, or OPFS).
 
+import { addressOfFile, pack, unpack } from '../phone/files';
+
 export type LocalStorageMode = 'direct-handle';
 export const DEFAULT_LOCAL_STORAGE_MODE: LocalStorageMode = 'direct-handle';
 
@@ -83,7 +85,7 @@ export function releaseUnusedVideoObjectUrls(keepVideoIds: Iterable<string>): nu
 function trackVideoObjectUrl(videoId: string, blobOrFile: Blob): string {
   const existing = activeVideoUrls.get(videoId);
   if (existing) return existing;
-  const url = URL.createObjectURL(blobOrFile);
+  const url = addressOfFile(blobOrFile);
   activeVideoUrls.set(videoId, url);
   return url;
 }
@@ -229,7 +231,7 @@ export async function saveFileHandlesBatch(
       const tx = db.transaction(FILE_HANDLES_STORE, 'readwrite');
       const store = tx.objectStore(FILE_HANDLES_STORE);
       for (const { videoId, handle } of entries) {
-        store.put(handle, videoId);
+        store.put(pack(handle), videoId);
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
@@ -260,7 +262,7 @@ export async function getFileHandle(videoId: string): Promise<FileHandleWithPerm
     return await new Promise<FileHandleWithPermission | null>((resolve, reject) => {
       const tx = db.transaction(FILE_HANDLES_STORE, 'readonly');
       const req = tx.objectStore(FILE_HANDLES_STORE).get(videoId);
-      req.onsuccess = () => resolve((req.result as FileHandleWithPermission) ?? null);
+      req.onsuccess = () => resolve(unpack(req.result as FileHandleWithPermission | undefined) ?? null);
       req.onerror = () => reject(req.error);
     });
   } catch {

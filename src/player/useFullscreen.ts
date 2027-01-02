@@ -1,4 +1,5 @@
 import { RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { isApp, tell } from '../phone/bridge';
 
 type SafariElement = HTMLElement & { webkitRequestFullscreen?: () => void };
 
@@ -13,11 +14,36 @@ export interface Fullscreen {
   setSticky: (sticky: boolean) => void;
 }
 
-/** System fullscreen where it exists, otherwise the player fills the window (iPhone). */
-export function useFullscreen(stage: RefObject<HTMLElement | null>): Fullscreen {
+const ON_ITS_SIDE = '(orientation: landscape) and (max-height: 540px)';
+
+/**
+ * System fullscreen where it exists, otherwise the player fills the window (iPhone). The Android app fills the window too, and
+ * hides the bars of Android. There, turning the phone on its side is enough. `canTurn`: a lecture is open on this screen.
+ */
+export function useFullscreen(stage: RefObject<HTMLElement | null>, canTurn: boolean): Fullscreen {
   const [native, setNative] = useState(false);
   const [fill, setFill] = useState(false);
   const sticky = useRef(false);
+  /** The student has turned his phone, and did not press the button. */
+  const turned = useRef(false);
+
+  useEffect(() => {
+    if (isApp) tell('fill', { on: fill, wide: !turned.current });
+  }, [fill]);
+  useEffect(() => {
+    if (!isApp || !canTurn) return;
+    const side = matchMedia(ON_ITS_SIDE);
+    const onTurn = () => {
+      if (side.matches) setFill((on) => on || (turned.current = true));
+      else if (turned.current) {
+        turned.current = false;
+        setFill(false);
+      }
+    };
+    onTurn();
+    side.addEventListener('change', onTurn);
+    return () => side.removeEventListener('change', onTurn);
+  }, [canTurn]);
 
   // At once, like the keys: F may be pressed as soon as the player is there, and the answer comes only once
   useLayoutEffect(() => {
@@ -33,7 +59,7 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>): Fullscreen 
   const enter = useCallback(() => {
     const el = stage.current as SafariElement | null;
     if (!el || document.fullscreenElement) return;
-    if (!el.requestFullscreen) {
+    if (isApp || !el.requestFullscreen) {
       setFill(true);
       return;
     }
@@ -48,6 +74,7 @@ export function useFullscreen(stage: RefObject<HTMLElement | null>): Fullscreen 
   }, [stage]);
 
   const exit = useCallback(() => {
+    turned.current = false;
     setFill(false);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   }, []);

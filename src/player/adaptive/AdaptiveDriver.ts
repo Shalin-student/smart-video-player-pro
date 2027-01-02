@@ -1,3 +1,4 @@
+import { forWorker } from '../../phone/files';
 import { SubtitleCue } from '../../types/player';
 import { SpeedController } from '../speed/SpeedController';
 import { planFromCues, slowDownForDenseCues } from './cuePlanner';
@@ -197,7 +198,7 @@ export class AdaptiveDriver {
 
   private scanFrom(from: number): void {
     if (!this.file || !this.source) return;
-    this.worker?.postMessage({ type: 'scan', file: this.file, from, duration: this.source.duration });
+    this.worker?.postMessage({ type: 'scan', file: forWorker(this.file), from, duration: this.source.duration });
   }
 
   /** Reads the picture from here on, unless all of it is known. */
@@ -207,7 +208,7 @@ export class AdaptiveDriver {
     const unseen = firstUnseen(scenes, from);
     if (source.duration > 0 && unseen >= source.duration - 1) return;
     this.looking = { from: unseen, to: unseen };
-    this.worker?.postMessage({ type: 'look', file, from, duration: source.duration, seen: scenes });
+    this.worker?.postMessage({ type: 'look', file: forWorker(file), from, duration: source.duration, seen: scenes });
   }
 
   private save(): void {

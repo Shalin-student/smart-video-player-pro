@@ -242,6 +242,7 @@ export const UniverseView: React.FC<UniverseViewProps> = ({ state, isCovered, on
     if (isCovered || event.ctrlKey || event.metaKey || event.altKey) return;
     const isTyping = event.target === field.current;
     if (event.key === 'Escape') {
+      event.preventDefault();
       if (isTyping || isSearching) {
         setQuery('');
         setListOpen(false);

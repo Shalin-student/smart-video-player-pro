@@ -1,3 +1,4 @@
+import { addressForFriends } from '../app/address';
 import { cleanName, LANGUAGE } from './wire';
 
 /** What two friends send each other in a chat when there is no helper: first the invite, then the answer to it. */
@@ -51,5 +52,5 @@ export async function readLetter(pasted: string): Promise<Letter | null> {
   }
 }
 
-export const inviteLink = (letter: string) => `${window.location.origin}${window.location.pathname}#invite=${letter}`;
-export const joinLink = (code: string) => `${window.location.origin}${window.location.pathname}#join=${code}`;
+export const inviteLink = (letter: string) => `${addressForFriends()}#invite=${letter}`;
+export const joinLink = (code: string) => `${addressForFriends()}#join=${code}`;

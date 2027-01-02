@@ -20,6 +20,7 @@ export const Popover: React.FC<{
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      event.preventDefault();
       event.stopPropagation();
       onClose();
     };

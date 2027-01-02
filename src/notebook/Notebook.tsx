@@ -36,6 +36,7 @@ import {
   WHITEBOARD_LOGICAL_H as PAGE_H,
   WHITEBOARD_LOGICAL_W as PAGE_W,
 } from '../lib/whiteboardExport';
+import { isApp } from '../phone/bridge';
 import { isTyping } from '../player/keys';
 import { useFlash } from '../player/useFlash';
 import '../styles/notebook.css';
@@ -436,8 +437,11 @@ const Notebook: React.FC<NotebookProps> = ({
     },
     onKey: (event) => {
       const el = desk.current!;
-      if (event.key === 'Escape') store.setTool('none');
-      else if ((event.ctrlKey || event.metaKey) && event.key === 'Home') firstPage();
+      if (event.key === 'Escape') {
+        // In the Android app this is the Back button, and without a tool it leaves the notebook
+        if (isApp && store.get().tool === 'none') return false;
+        store.setTool('none');
+      } else if ((event.ctrlKey || event.metaKey) && event.key === 'Home') firstPage();
       else if (event.ctrlKey || event.metaKey || event.altKey) return false;
       else if (event.key === 'PageDown') el.scrollBy({ top: el.clientHeight * 0.9, behavior: 'smooth' });
       else if (event.key === 'PageUp') el.scrollBy({ top: -el.clientHeight * 0.9, behavior: 'smooth' });

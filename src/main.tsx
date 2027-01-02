@@ -5,7 +5,10 @@ import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { fetchAgain } from './lib/fetchAgain';
 import { initPwaInstallListener } from './lib/pwaInstall';
+import { isApp } from './phone/bridge';
+import { startOnPhone } from './phone/start';
 
+if (isApp) startOnPhone();
 initPwaInstallListener();
 
 const root = ReactDOM.createRoot(document.getElementById('root')!);
@@ -30,7 +33,8 @@ window.addEventListener('vite:preloadError', (event) => {
   void fetchAgain([...parts].map((link) => link.href)).then(() => window.location.reload());
 });
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
+// The files of the Android app lie on the phone anyway
+if (!isApp && 'serviceWorker' in navigator && import.meta.env.PROD) {
   const register = () => void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {});
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register);

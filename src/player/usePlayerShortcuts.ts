@@ -85,8 +85,8 @@ export function usePlayerShortcuts(enabled: boolean, actions: PlayerActions, own
       const run = commandFor(event, act());
       if (!run) return;
       if (isKeyboardFocused(event.target) && event.key.startsWith('Arrow')) return;
-      event.preventDefault();
-      run();
+      // Only Escape can find nothing to do
+      if (run() !== false) event.preventDefault();
     };
 
     const onKeyUp = (event: KeyboardEvent) => {
@@ -122,7 +122,7 @@ export function usePlayerShortcuts(enabled: boolean, actions: PlayerActions, own
 }
 
 /** What a key does in the player. The guide shows the same keys, see `shortcutList.ts`. */
-export function commandFor(event: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey'>, act: PlayerActions): (() => void) | null {
+export function commandFor(event: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey'>, act: PlayerActions): (() => unknown) | null {
   const { key, code, shiftKey } = event;
   // Also with a Hindi or Gujarati keyboard, where these keys give other letters
   if (key === '<' || (shiftKey && code === 'Comma')) return () => act.stepSpeed(-1);
@@ -149,7 +149,7 @@ export function commandFor(event: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey
     case '?':
       return act.openShortcuts;
     case 'Escape':
-      return () => void act.escape();
+      return act.escape;
   }
   if (/^[0-9]$/.test(key)) return () => act.seekToPart(Number(key) / 10);
   switch (key.toLowerCase()) {

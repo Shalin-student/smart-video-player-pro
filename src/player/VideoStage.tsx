@@ -25,6 +25,10 @@ import type { GameState } from '../game/types';
 import { MISSING } from '../lib/damage';
 import type { Moment } from '../lib/pauseCanvas';
 import { bindMediaSessionHandlers, updateMediaSessionMetadata, updateMediaSessionPosition } from '../lib/mediaSession';
+import { ask, isApp } from '../phone/bridge';
+import { levels, setLevel as setPhoneLevel } from '../phone/levels';
+import { tellPicture } from '../phone/playing';
+import { BACK, readWishes, saveWishes, Wishes } from '../phone/start';
 import {
   Bookmark,
   BookmarkTag,
@@ -279,8 +283,14 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const [holding, setHolding] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const [wishes, setWishes] = useState(() => (isApp ? readWishes() : { window: false, sound: false }));
+  const wish = (change: Partial<Wishes>) => {
+    const next = { ...wishes, ...change };
+    setWishes(next);
+    saveWishes(next);
+  };
 
-  const screen = useFullscreen(stage);
+  const screen = useFullscreen(stage, !mini && Boolean(video && !video.isEphemeral));
   /** The student leaves on purpose. When the browser ends the fullscreen by itself, a drawing stays open. */
   const leaveFullscreen = useCallback(() => {
     keeper.current?.();
@@ -326,7 +336,8 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     clock,
     speed,
     start,
-    volume: settings.volume,
+    // The buttons of a phone change the volume of the phone
+    volume: isApp ? 1 : settings.volume,
     muted: settings.muted,
     range: isLed ? NO_RANGE : range,
     skipIntro: isLed ? 0 : (playlist.skipIntroSeconds ?? 0),
@@ -494,14 +505,20 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
 
   const setVolume = useCallback(
     (wanted: number) => {
+      if (isApp) {
+        const level = setPhoneLevel('volume', wanted);
+        if (settings.muted) updateSettings((s) => ({ ...s, muted: false }));
+        return say(level === 0 ? 'Sound off' : `Volume ${Math.round(level * 100)}%`);
+      }
       const volume = Math.max(0, Math.min(1, Math.round(wanted * 100) / 100));
       updateSettings((s) => ({ ...s, volume, muted: volume === 0 }));
       say(volume === 0 ? 'Sound off' : `Volume ${Math.round(volume * 100)}%`);
     },
-    [updateSettings, say]
+    [settings.muted, updateSettings, say]
   );
   const setBrightness = useCallback(
     (wanted: number) => {
+      if (isApp) return say(`Brightness ${Math.round(setPhoneLevel('brightness', wanted / 100) * 100)}%`);
       const brightness = Math.max(35, Math.min(180, Math.round(wanted)));
       updateSettings((s) => ({ ...s, filters: { ...s.filters, brightness } }));
       say(`Brightness ${brightness}%`);
@@ -587,6 +604,7 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   const togglePip = useCallback(async () => {
     const el = player.videoRef.current;
     try {
+      if (isApp && !isYouTube && (await ask<boolean>('shrink'))) return;
       if (document.pictureInPictureElement) await document.exitPictureInPicture();
       else if (el && !isYouTube && el.readyState > 0 && document.pictureInPictureEnabled) await el.requestPictureInPicture();
       else openMini();
@@ -705,6 +723,16 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     screen.enter();
     play();
   }, [pipDrag.reset, screen.enter, play]);
+  useEffect(() => {
+    if (!isApp || !inNotebook) return;
+    const onBack = (event: Event) => {
+      event.preventDefault();
+      setInNotebook(false);
+      screen.exit();
+    };
+    window.addEventListener(BACK, onBack);
+    return () => window.removeEventListener(BACK, onBack);
+  }, [inNotebook, screen.exit]);
 
   /* ---------- Pause Studio ---------- */
 
@@ -810,7 +838,16 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     onClick: toggle,
     onDoubleTap: (side) => (side === 'center' ? toggleFullscreen() : seekBy(side === 'left' ? -10 : 10)),
     onHold: setHold,
-    getLevel: (kind) => (kind === 'volume' ? (settings.muted ? 0 : settings.volume) : settings.filters.brightness),
+    getLevel: (kind) =>
+      isApp
+        ? kind === 'volume'
+          ? levels.volume
+          : levels.brightness * 100
+        : kind === 'volume'
+          ? settings.muted
+            ? 0
+            : settings.volume
+          : settings.filters.brightness,
     setLevel: (kind, value) => (kind === 'volume' ? setVolume(value) : setBrightness(value)),
     onWheelSeek: (direction) => seekBy(direction * 5),
   });
@@ -839,6 +876,10 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
   useEffect(() => {
     if (video) updateMediaSessionMetadata(video.title, playlist.name, video.folder || 'Smart Video Player Pro');
   }, [video?.title, video?.folder, playlist.name]);
+  // Android shows the picture of a file in its small window. YouTube does not allow that
+  useEffect(() => {
+    if (isApp) tellPicture(connected && !isYouTube ? player.videoRef.current : null);
+  }, [connected, isYouTube, video?.src, playing, player.videoRef]);
   const { next, previous } = actions;
   useEffect(
     () =>
@@ -891,6 +932,12 @@ export const VideoStage: React.FC<VideoStageProps> = memo((props) => {
     { label: 'Ambient glow', on: settings.ambientGlow, onChange: (on: boolean) => updateSettings((s) => ({ ...s, ambientGlow: on })) },
     { label: 'Repeat a part (A–B)', on: loopBar || range.a !== null, onChange: (on: boolean) => (on ? setLoopBar(true) : clearLoop()) },
     { label: 'Stats for nerds', on: stats, onChange: setStats },
+    ...(isApp && !isYouTube
+      ? [
+          { label: 'Small window when you leave the app', on: wishes.window, onChange: (on: boolean) => wish({ window: on }) },
+          { label: 'Sound goes on with the screen off', on: wishes.sound, onChange: (on: boolean) => wish({ sound: on }) },
+        ]
+      : []),
   ];
   const phoneActions: PhoneAction[] = [
     { label: 'Watch together', icon: <Users size={20} />, run: openTogether },

@@ -290,7 +290,11 @@ const GoalField: React.FC<{ goal: number; onGoal: (minutes: number) => void }> =
         aria-label="Daily goal in minutes"
         onChange={(event) => setDraft(event.target.value)}
         onBlur={save}
-        onKeyDown={(event) => event.key === 'Escape' && setDraft(null)}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          setDraft(null);
+        }}
       />
       minutes
     </form>

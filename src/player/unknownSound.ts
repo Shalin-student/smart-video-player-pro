@@ -1,4 +1,5 @@
 import { getPlayableFile } from '../lib/mediaVault';
+import { forWorker } from '../phone/files';
 import { createWorker } from './adaptive/createWorker';
 
 /** Has this lecture a sound that nobody here can decode? Only asked when nothing came out of it. */
@@ -12,7 +13,7 @@ export async function hasUnknownSound(videoId: string): Promise<boolean> {
       worker.onmessage = ({ data }) => {
         if (data.type === 'sound') resolve(data.isUnknown);
       };
-      worker.postMessage({ type: 'sound', file });
+      worker.postMessage({ type: 'sound', file: forWorker(file) });
     });
   } finally {
     worker.terminate();

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isApp } from '../phone/bridge';
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms?: string[];
@@ -23,6 +24,7 @@ let initialized = false;
 const listeners = new Set<Listener>();
 
 export function detectStandaloneMode(win: Window | undefined = typeof window !== 'undefined' ? window : undefined): boolean {
+  if (isApp) return true;
   if (!win) return false;
   try {
     if (typeof win.matchMedia === 'function') {

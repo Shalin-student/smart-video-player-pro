@@ -1,0 +1,101 @@
+/* Only in the Android app */
+
+/* ---------- The list of videos on this phone ---------- */
+
+.phone-ask {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 24px 18px;
+  border: var(--bw) dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--sunken);
+  color: var(--ink);
+  text-align: center;
+}
+.phone-ask p {
+  max-width: 34ch;
+  margin: 0;
+}
+.phone-part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+}
+.phone-shelves {
+  display: grid;
+  gap: 8px;
+}
+.phone-shelf {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 5px 10px 5px 5px;
+  border: var(--bw-thin) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.phone-shelf:active {
+  background: var(--sunken);
+}
+.phone-shelf img {
+  width: 96px;
+  height: 54px;
+  border-radius: calc(var(--radius-sm) / 2);
+  background: var(--sunken);
+  object-fit: cover;
+}
+.phone-shelf-text {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+}
+.phone-shelf-text b {
+  overflow: hidden;
+  font: 800 15px/1.25 var(--font-head);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-shelf-text small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone-other {
+  justify-content: center;
+}
+
+/* ---------- The small window over other apps: only the picture ---------- */
+
+html.is-small {
+  overflow: hidden;
+  background: #000;
+}
+html.is-small body *:not(:has(.video-box), .video-box) {
+  display: none !important;
+}
+html.is-small :has(.video-box) {
+  position: static !important;
+  overflow: visible !important;
+  transform: none !important;
+  translate: none !important;
+  filter: none !important;
+  contain: none !important;
+}
+html.is-small .video-box {
+  position: fixed !important;
+  z-index: 99999;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  background: #000;
+}

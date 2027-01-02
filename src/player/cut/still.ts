@@ -1,4 +1,5 @@
 import { getPlayableFile } from '../../lib/mediaVault';
+import { forWorker } from '../../phone/files';
 import { createWorker } from '../adaptive/createWorker';
 import { LOOK_H, LOOK_W } from './frame';
 
@@ -84,7 +85,7 @@ async function read(videoId: string, duration: number): Promise<Uint8Array[] | n
         if (data.type !== 'glances') return;
         resolve(data.looks.filter((look) => look !== null));
       };
-      worker.postMessage({ type: 'glance', file, times: [30, 90, duration * 0.85, duration * 0.95] });
+      worker.postMessage({ type: 'glance', file: forWorker(file), times: [30, 90, duration * 0.85, duration * 0.95] });
     });
   } finally {
     clearTimeout(timer);

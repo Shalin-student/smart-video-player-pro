@@ -8,6 +8,28 @@ import { earlyApp, site } from './site/plugin';
 /** The film, and pages and pictures for search engines and new visitors. The app works without them, so nobody has to save them. */
 const isForVisitors = (file: string) => /^(film|pictures|licenses)\/|\.(xml|txt)$/.test(file) || (file.endsWith('.html') && file !== 'index.html');
 
+const filesIn = (folder: string) =>
+  readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(folder, join(entry.parentPath, entry.name)).split(sep).join('/'));
+
+/** The Android app gets only what it needs: no film, no pages for visitors and nothing for the browser around the page. */
+function phoneFiles(): Plugin {
+  let publicDir = '';
+  return {
+    name: 'phone-files',
+    configResolved(config) {
+      publicDir = config.publicDir;
+    },
+    generateBundle() {
+      for (const file of filesIn(publicDir))
+        if (!/^(film|pictures)\/|\.(html|webmanifest)$|^(apple-touch|icon-maskable)/.test(file))
+          this.emitFile({ type: 'asset', fileName: file, source: readFileSync(join(publicDir, file)) });
+    },
+    transformIndexHtml: { order: 'pre', handler: (html) => html.replace(/^.*(<!--|rel="(manifest|apple-touch-icon)"|name="apple-).*\n/gm, '') },
+  };
+}
+
 /** Writes sw.js with the list of all files of this version, so that the whole app works without internet. */
 function serviceWorker(): Plugin {
   let publicDir = '';
@@ -21,9 +43,7 @@ function serviceWorker(): Plugin {
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
-        const extra = readdirSync(publicDir, { recursive: true, withFileTypes: true })
-          .filter((entry) => entry.isFile())
-          .map((entry) => relative(publicDir, join(entry.parentPath, entry.name)).split(sep).join('/'));
+        const extra = filesIn(publicDir);
         const files = [...new Set([...Object.keys(bundle), 'index.html', ...extra])]
           .filter((file) => !file.endsWith('.map') && !isForVisitors(file))
           .sort();
@@ -43,15 +63,22 @@ function serviceWorker(): Plugin {
   };
 }
 
-export default defineConfig({
-  base: process.env.VITE_BASE_PATH || '/',
-  plugins: [react(), site(), earlyApp(), serviceWorker()],
-  // Small fonts stay files of their own: inside of the styles, everybody would load them. The public pages need the portrait as a file
-  build: { assetsInlineLimit: (file) => (/\.woff2$|\/shalin-small\.webp$/.test(file.replaceAll('\\', '/')) ? false : undefined) },
-  // Used only inside a worker, where Vite would find it late and reload the page while developing
-  optimizeDeps: { include: ['mediabunny'] },
-  server: {
-    port: 5199,
-    strictPort: true,
-  },
+export default defineConfig(({ mode }) => {
+  // `npm run build:android` makes the files that lie inside of the Android app (see android/)
+  const isAndroid = mode === 'android';
+  return {
+    base: process.env.VITE_BASE_PATH || '/',
+    plugins: isAndroid ? [react(), earlyApp(), phoneFiles()] : [react(), site(), earlyApp(), serviceWorker()],
+    build: {
+      copyPublicDir: !isAndroid,
+      // Small fonts stay files of their own: inside of the styles, everybody would load them. The public pages need the portrait as a file
+      assetsInlineLimit: (file) => (/\.woff2$|\/shalin-small\.webp$/.test(file.replaceAll('\\', '/')) ? false : undefined),
+    },
+    // Used only inside a worker, where Vite would find it late and reload the page while developing
+    optimizeDeps: { include: ['mediabunny'] },
+    server: {
+      port: 5199,
+      strictPort: true,
+    },
+  };
 });

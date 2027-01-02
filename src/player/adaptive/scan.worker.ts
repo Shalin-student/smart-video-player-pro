@@ -1,11 +1,13 @@
 /// <reference lib="webworker" />
-import { AudioSampleSink, BlobSource, EncodedPacketSink, Input, MATROSKA, MP4, QTFF, VideoSampleSink, WEBM } from 'mediabunny';
+import { AudioSampleSink, BlobSource, CustomSource, EncodedPacketSink, Input, MATROSKA, MP4, QTFF, VideoSampleSink, WEBM } from 'mediabunny';
+import { isApp } from '../../phone/bridge';
+import { readPart } from '../../phone/files';
 import { LOOK_HEIGHT, LOOK_WIDTH, toGrey } from './board';
 import { FaceFinder } from './faces';
 import { FRAMES_PER_SEC, FrameMeter } from './frames';
 import { pictures } from './pictures';
 import { planFromFrames } from './planner';
-import type { ScanReply, ScanRequest } from './scanTypes';
+import type { ScanFile, ScanReply, ScanRequest } from './scanTypes';
 import { addScenes, firstUnseen, SceneReader, type SceneSpan } from './scenes';
 
 // Reads a lecture ahead of the player: its sound for a speed plan, and its picture to know what the teacher does.
@@ -57,12 +59,16 @@ self.onmessage = (event: MessageEvent<ScanRequest>) => {
   look(lookJob, message).catch(() => {});
 };
 
-const inputs = new WeakMap<Blob, Input>();
+const inputs = new WeakMap<ScanFile, Input>();
 /** Reading the table of contents of a long lecture takes a moment, so it is read only once. */
-function open(file: Blob): Input {
+function open(file: ScanFile): Input {
   let input = inputs.get(file);
   if (!input) {
-    input = new Input({ source: new BlobSource(file), formats: [MP4, QTFF, WEBM, MATROSKA] });
+    const source =
+      isApp && 'url' in file
+        ? new CustomSource({ getSize: () => file.size, read: (from, to) => readPart(file.url, from, to), prefetchProfile: 'network' })
+        : new BlobSource(file as Blob);
+    input = new Input({ source, formats: [MP4, QTFF, WEBM, MATROSKA] });
     inputs.set(file, input);
   }
   return input;
@@ -230,7 +236,7 @@ async function look(id: number, request: Extract<ScanRequest, { type: 'look' }>)
 }
 
 /** The complete picture right before each moment. Opening those costs almost nothing. */
-async function glance(file: Blob, times: number[]): Promise<(Uint8Array | null)[]> {
+async function glance(file: ScanFile, times: number[]): Promise<(Uint8Array | null)[]> {
   const track = await open(file).getPrimaryVideoTrack();
   if (!track || !(await track.canDecode())) return [];
   const packets = new EncodedPacketSink(track);

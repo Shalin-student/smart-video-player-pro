@@ -1,5 +1,7 @@
 import { RefObject, useEffect, useLayoutEffect, useRef } from 'react';
 import { ownTouch } from '../app/ownTouch';
+import { isApp } from '../phone/bridge';
+import { refreshLevels } from '../phone/levels';
 
 interface Gestures {
   /** Up / down swipes change brightness (left) and volume (right). Only while the player fills the screen. */
@@ -15,7 +17,8 @@ interface Gestures {
 
 const DOUBLE_MS = 260;
 const HOLD_MS = 420;
-const RANGE = { volume: [0, 1], brightness: [35, 180] } as const;
+/** In the browser, only the picture can be made brighter or darker. The Android app changes the screen itself. */
+const RANGE = { volume: [0, 1], brightness: isApp ? [1, 100] : [35, 180] } as const;
 
 const sideOf = (x: number, box: DOMRect) => {
   const part = (x - box.left) / box.width;
@@ -61,6 +64,7 @@ export function useStageGestures(area: RefObject<HTMLElement | null>, enabled: b
         endTouch(); // a second finger is never a tap
         return;
       }
+      if (isApp && latest.current.swipes) refreshLevels();
       touch = { id: event.pointerId, x: event.clientX, y: event.clientY, held: false, swipe: null, level: 0, moved: false };
       holdTimer = window.setTimeout(() => {
         if (!touch || touch.moved) return;

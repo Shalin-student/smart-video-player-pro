@@ -13,6 +13,7 @@ import {
   requestPersistentStorage,
   saveFileHandlesBatch,
 } from './mediaVault';
+import { pack, unpack } from '../phone/files';
 import { parseSubtitleText } from '../utils/subtitles';
 import { FoundFile, normalizeFolder, normalizeTitle } from './relink';
 import { parseAndMatchSubtitleEntries, parseSubtitleFilename } from './subtitleMatcher';
@@ -63,7 +64,7 @@ export async function saveDirectoryHandle(playlistId: string, handle: FileSystem
     const db = await openHandlesDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(handle, playlistId);
+      tx.objectStore(STORE_NAME).put(pack(handle), playlistId);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });
@@ -86,7 +87,7 @@ export async function getDirectoryHandles(playlistId: string): Promise<Directory
       const first = store.get(playlistId);
       const more = store.getAll(extraKeys(playlistId));
       more.onsuccess = () =>
-        resolve([first.result, ...more.result].filter(Boolean) as DirectoryHandleWithPermission[]);
+        resolve([first.result, ...more.result].filter(Boolean).map(unpack) as DirectoryHandleWithPermission[]);
       more.onerror = () => reject(more.error);
     });
   } catch {
@@ -299,16 +300,14 @@ export async function pickPersistentLocalFolder(): Promise<{
         showDirectoryPicker: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<DirectoryHandleWithPermission>;
       }
     ).showDirectoryPicker;
-    const handle = await picker({ mode: 'read' });
-    const videos = await scanDirectoryHandleToVideos(handle);
-    return {
-      handle,
-      folderName: handle.name || 'Local Course',
-      videos,
-    };
+    return await openLocalFolder(await picker({ mode: 'read' }));
   } catch {
     return null;
   }
+}
+
+export async function openLocalFolder(handle: DirectoryHandleWithPermission) {
+  return { handle, folderName: handle.name || 'Local Course', videos: await scanDirectoryHandleToVideos(handle) };
 }
 
 export interface FolderRead {

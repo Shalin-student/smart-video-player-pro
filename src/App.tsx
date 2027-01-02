@@ -22,6 +22,9 @@ import { itemOf } from './game/items';
 import { MonkMode, useMonk } from './game/MonkMode';
 import { deleteDirectoryHandle, supportsFileSystemAccess } from './lib/fsHandles';
 import { deleteVideoAssets } from './lib/mediaVault';
+import { isApp } from './phone/bridge';
+import { SAVED, SavedEvent } from './phone/saving';
+import { SHARED, takeShared } from './phone/start';
 import { reorderArray } from './lib/miniPlayer';
 import { usePwaInstall } from './lib/pwaInstall';
 import { isFlashcardDue, scheduleSm2Card } from './lib/spacedRepetition';
@@ -222,6 +225,8 @@ export function App() {
   /* ---------- Windows and layout ---------- */
 
   const [importTarget, setImportTarget] = useState<string | null>(null);
+  /** A link that came from another app on the phone. */
+  const [sharedLink, setSharedLink] = useState<string>();
   const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [customizeTab, setCustomizeTab] = useState<'hub' | 'profile' | null>(null);
@@ -538,15 +543,41 @@ export function App() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         setPaletteOpen((on) => !on);
-      } else if (event.key === 'Escape') setMenuOpen(false);
-      else if (event.altKey && !event.ctrlKey && !event.metaKey && VIEW_KEYS[event.key]) {
+      } else if (event.key === 'Escape' && menuOpen) {
+        event.preventDefault();
+        setMenuOpen(false);
+      } else if (event.altKey && !event.ctrlKey && !event.metaKey && VIEW_KEYS[event.key]) {
         event.preventDefault();
         go(VIEW_KEYS[event.key]);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [locked, go]);
+  }, [locked, menuOpen, go]);
+
+  /* ---------- Only in the Android app ---------- */
+
+  useEffect(() => {
+    if (!isApp || !isHydrated) return;
+    const onShared = () => {
+      const link = takeShared();
+      if (!link) return;
+      setSharedLink(link);
+      setImportTarget('new');
+    };
+    const onSaved = (event: Event) => {
+      const { detail } = event as SavedEvent;
+      if ('failed' in detail) toasts.show(`${detail.name} could not be saved. Is there enough space on your phone?`, 'info');
+      else toasts.show(`Saved in your downloads: ${detail.name}`, 'success', { label: 'Open', run: detail.open });
+    };
+    onShared();
+    window.addEventListener(SHARED, onShared);
+    window.addEventListener(SAVED, onSaved);
+    return () => {
+      window.removeEventListener(SHARED, onShared);
+      window.removeEventListener(SAVED, onSaved);
+    };
+  }, [isHydrated, toasts]);
 
   const today = toLocalDateKey();
   const plannedToday = useMemo(
@@ -877,8 +908,13 @@ export function App() {
         {importTarget !== null && (
           <ImportModal
             playlists={state.playlists}
+            key={sharedLink}
             initialTarget={importTarget}
-            onClose={() => setImportTarget(null)}
+            link={sharedLink}
+            onClose={() => {
+              setImportTarget(null);
+              setSharedLink(undefined);
+            }}
             onImportLocalFiles={files.importFiles}
             onImportPersistentFolder={files.importFolder}
             onImportUrls={files.importLinks}

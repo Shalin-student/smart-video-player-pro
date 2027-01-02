@@ -1,9 +1,10 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { Captions, FolderOpen, Link2, ShieldCheck, Upload } from 'lucide-react';
-import { addDirectoryHandle, pickPersistentLocalFolder, supportsFileSystemAccess } from '../lib/fsHandles';
+import { addDirectoryHandle, openLocalFolder, pickPersistentLocalFolder, supportsFileSystemAccess } from '../lib/fsHandles';
 import { pickPersistentLocalFiles, supportsFilePicker } from '../lib/mediaVault';
 import { pickSubtitleFolderEntries, SubtitleFileEntry } from '../lib/subtitleMatcher';
 import { playlistLink } from '../lib/youtubePlaylist';
+import { isApp } from '../phone/bridge';
 import '../styles/windows.css';
 import { Playlist, VideoItem } from '../types/player';
 import { isSubtitleFile } from '../utils/format';
@@ -11,10 +12,14 @@ import { LinkImport, WebVideo } from './import/LinkImport';
 import { Select } from './Select';
 import { Window } from './Window';
 
+const PhoneLibrary = isApp ? lazy(() => import('../phone/PhoneLibrary').then((m) => ({ default: m.PhoneLibrary }))) : () => null;
+
 interface ImportModalProps {
   playlists: Playlist[];
   /** A playlist ID, or 'new' */
   initialTarget: string;
+  /** Another app has sent this link here. */
+  link?: string;
   onClose: () => void;
   onImportLocalFiles: (files: FileList | File[], target: string, name?: string, handles?: Map<File, FileSystemFileHandle>) => void;
   onImportPersistentFolder: (
@@ -71,7 +76,7 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
   const chosen = playlists.find((pl) => pl.id === target);
   // In a playlist from YouTube, the window looks for new videos right away
   const [youtubeList] = useState(() => chosen?.youtubeList);
-  const [tab, setTab] = useState<Tab>(youtubeList ? 'links' : 'videos');
+  const [tab, setTab] = useState<Tab>(youtubeList || p.link ? 'links' : 'videos');
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -125,11 +130,13 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
         await p.onBulkImportSubtitles(picked.entries, captionTarget);
         return;
       }
-      const picked = await pickPersistentLocalFolder();
-      if (!picked) return null;
-      if (picked.videos.length === 0) return 'No videos (.mp4, .webm, .mkv, .mov) were found in that folder.';
-      p.onImportPersistentFolder(picked.folderName, picked.videos, target, newName, (id) => void addDirectoryHandle(id, picked.handle));
+      return addFolder(await pickPersistentLocalFolder());
     });
+  };
+  const addFolder = (picked: Awaited<ReturnType<typeof pickPersistentLocalFolder>>): string | null | void => {
+    if (!picked) return null;
+    if (picked.videos.length === 0) return 'No videos (.mp4, .webm, .mkv, .mov) were found in that folder.';
+    p.onImportPersistentFolder(picked.folderName, picked.videos, target, newName, (id) => void addDirectoryHandle(id, picked.handle));
   };
 
   const pickFiles = () => {
@@ -201,13 +208,30 @@ export const ImportModal: React.FC<ImportModalProps> = (p) => {
 
         {tab === 'links' ? (
           <LinkImport
-            initialLinks={youtubeList ? playlistLink(youtubeList) : ''}
+            initialLinks={p.link ?? (youtubeList ? playlistLink(youtubeList) : '')}
             there={there}
             onAdd={(videos, { listId, listName }) => {
               p.onImportUrls(videos, target, newName ?? listName, listId);
               onClose();
             }}
           />
+        ) : isApp && !captions ? (
+          <>
+            <Suspense fallback={null}>
+              <PhoneLibrary
+                busy={busy}
+                onChoose={(folder) => void run(async () => addFolder(await openLocalFolder(folder as unknown as FileSystemDirectoryHandle)))}
+              />
+            </Suspense>
+            <div className="btn-row phone-other">
+              <button type="button" className="btn" disabled={busy} onClick={pickFolder}>
+                <FolderOpen size={17} /> Another folder
+              </button>
+              <button type="button" className="btn" disabled={busy} onClick={pickFiles}>
+                <Upload size={17} /> Pick files
+              </button>
+            </div>
+          </>
         ) : (
           <div
             className={`import-drop ${dropping ? 'is-target' : ''}`}

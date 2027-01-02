@@ -1,0 +1,51 @@
+name: Android app
+
+# Builds the Android app and tries it on real (emulated) phones
+on:
+  push:
+    branches: ['mobile-app']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: The web part
+        run: npm run build:android
+      - name: Keep what Gradle has downloaded
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('android/**/*.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: The Android part
+        working-directory: android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon lintRelease assembleDebug assembleRelease
+      - name: How large is it?
+        run: find android/app/build/outputs/apk -name '*.apk' -exec ls -l {} +
+      - name: Keep the app
+        uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: android/app/build/outputs/apk/**/*.apk
+          retention-days: 7

@@ -1,5 +1,8 @@
 // OS-level Media Session API bridge for hardware media keys, Windows/macOS lock screen & taskbar controls.
 
+import { isApp } from '../phone/bridge';
+import { onMediaKeys, tellLecture, tellPosition } from '../phone/playing';
+
 export interface MediaSessionHandlers {
   onPlay: () => void;
   onPause: () => void;
@@ -15,6 +18,7 @@ export function updateMediaSessionMetadata(
   album: string,
   artworkUrl = `${import.meta.env.BASE_URL}logo.svg`
 ): void {
+  if (isApp) return tellLecture(title, artist);
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   try {
     navigator.mediaSession.metadata = new MediaMetadata({
@@ -32,6 +36,7 @@ export function updateMediaSessionMetadata(
 }
 
 export function bindMediaSessionHandlers(handlers: MediaSessionHandlers): () => void {
+  if (isApp) return onMediaKeys(handlers);
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return () => {};
   const ms = navigator.mediaSession;
   const safeSet = (action: MediaSessionAction, fn: MediaSessionActionHandler | null) => {
@@ -74,6 +79,7 @@ export function updateMediaSessionPosition(
   playbackRate: number,
   isPlaying: boolean
 ): void {
+  if (isApp) return tellPosition(duration, position, playbackRate, isPlaying);
   if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
   try {
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';

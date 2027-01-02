@@ -39,6 +39,18 @@ interface AppOptions extends Pick<BrowserContextOptions, 'viewport' | 'hasTouch'
   helper?: string;
 }
 
+/** Runs in the page before the app. */
+export function rememberVideos(): void {
+  const videos: HTMLVideoElement[] = [];
+  const create = document.createElement;
+  document.createElement = ((...args: Parameters<Document['createElement']>) => {
+    const made = create.apply(document, args);
+    if (made instanceof HTMLVideoElement) videos.push(made);
+    return made;
+  }) as Document['createElement'];
+  Object.assign(window, { lecture: () => videos.filter((el) => el.isConnected && el.getRootNode() !== document).pop() ?? null });
+}
+
 /**
  * Opens the app in a real Chrome with an empty profile.
  * Only the folder window of the system is replaced: it gives back a real folder of the browser's private file system.
@@ -67,17 +79,10 @@ export async function openApp({
     if (message.type() === 'error' && !/ERR_|Failed to load resource/.test(message.text())) errors.push(message.text());
   });
   page.on('pageerror', (error) => errors.push(error.message));
+  await context.addInitScript(rememberVideos);
   await context.addInitScript(() => {
-    const videos: HTMLVideoElement[] = [];
-    const create = document.createElement;
-    document.createElement = ((...args: Parameters<Document['createElement']>) => {
-      const made = create.apply(document, args);
-      if (made instanceof HTMLVideoElement) videos.push(made);
-      return made;
-    }) as Document['createElement'];
     Object.assign(window, {
       showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('SSC Maths'),
-      lecture: () => videos.filter((el) => el.isConnected && el.getRootNode() !== document).pop() ?? null,
     });
   });
   if (!isNew) await page.addInitScript(() => localStorage.setItem('svpp-opened', '1'));

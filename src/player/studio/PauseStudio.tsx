@@ -597,7 +597,9 @@ const NoteBox: React.FC<NoteBoxProps> = ({ time, text, shots, onText, onRemove, 
       onChange={(event) => onText(event.target.value)}
       onKeyDown={(event) => {
         event.stopPropagation();
-        if (event.key === 'Escape') onClose();
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        onClose();
       }}
     />
     {shots.length > 0 && (

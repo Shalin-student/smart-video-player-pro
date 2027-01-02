@@ -23,6 +23,7 @@ import type { Party } from '../game/parties';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
 import type { YTPlayerInstance } from '../lib/youtubeBridge';
 import { VideoItem } from '../types/player';
+import { isApp } from '../phone/bridge';
 import { formatTime } from '../utils/format';
 import { PlaybackClock, useClock } from './clock';
 import { PauseIcon, PlayIcon } from './icons';
@@ -337,16 +338,18 @@ export const ConnectVideoCard: React.FC<{
   };
   return (
     <div className="stage-card" data-testid="connect-video">
-      <h2>{known ? 'Reconnect your videos' : 'Connect this video'}</h2>
+      <h2>{!known ? 'Connect this video' : isApp ? 'This video was not found' : 'Reconnect your videos'}</h2>
       <p>
         Your progress ({formatTime(video.lastPosition)}), notes and captions are safe.{' '}
         {!remembers
           ? 'This browser cannot remember your files. Choose all files of this course at once.'
-          : hasFolder
-            ? 'The browser needs one click to open your folder again. Plug in the drive first if the videos are on one.'
-            : video.hasFileHandle
-              ? 'The browser needs one click to open the file again.'
-              : 'Choose the folder or file that holds this lecture.'}
+          : known && isApp
+            ? 'Did you delete it, or move it to another folder? If it is on a memory card, put the card in.'
+            : hasFolder
+              ? 'The browser needs one click to open your folder again. Plug in the drive first if the videos are on one.'
+              : video.hasFileHandle
+                ? 'The browser needs one click to open the file again.'
+                : 'Choose the folder or file that holds this lecture.'}
       </p>
       {remembers ? (
         <div className="stage-card-actions">

@@ -1,0 +1,11 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+*.apk
+*.aab
+# The key that signs the app belongs to its owner only
+*.jks
+*.keystore
+keystore.properties

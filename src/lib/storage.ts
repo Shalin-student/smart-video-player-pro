@@ -10,7 +10,11 @@ import {
   VideoFilters,
 } from '../types/player';
 import { readGame, readSeen } from '../game/read';
+import { isPhoneAddress } from '../phone/files';
 import { toLocalDateKey } from '../utils/format';
+
+/** The address of a file is only good until the app is closed. */
+const isFileAddress = (src: string) => src.startsWith('blob:') || isPhoneAddress(src);
 
 const STORAGE_KEY = 'smart-video-player-pro:v2';
 export const LOCAL_EPOCH_KEY = 'smart-video-player-pro:restore-epoch';
@@ -197,7 +201,7 @@ export function sanitizeAppState(
           chapters: Array.isArray(v.chapters) ? v.chapters : [],
           ...(v.seen === undefined ? {} : { seen: readSeen(v.seen) }),
           src:
-            markBlobsEphemeral && v.sourceType === 'local' && typeof v.src === 'string' && v.src.startsWith('blob:')
+            markBlobsEphemeral && v.sourceType === 'local' && typeof v.src === 'string' && isFileAddress(v.src)
               ? ''
               : typeof v.src === 'string'
               ? v.src
@@ -205,7 +209,7 @@ export function sanitizeAppState(
           isEphemeral:
             markBlobsEphemeral &&
             v.sourceType === 'local' &&
-            (!v.src || (typeof v.src === 'string' && v.src.startsWith('blob:')))
+            (!v.src || (typeof v.src === 'string' && isFileAddress(v.src)))
               ? true
               : Boolean(v.isEphemeral),
         })),

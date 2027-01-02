@@ -8,6 +8,7 @@ interface Toast {
   id: number;
   text: string;
   tone: Tone;
+  button?: { label: string; run: () => void };
 }
 
 const SHOWN_MS = 3200;
@@ -18,10 +19,10 @@ export class ToastStore {
   private nextId = 1;
   private readonly listeners = new Set<() => void>();
 
-  show = (text: string, tone: Tone = 'default'): void => {
+  show = (text: string, tone: Tone = 'default', button?: Toast['button']): void => {
     const id = this.nextId++;
-    this.set([...this.toasts.slice(-2), { id, text, tone }]);
-    window.setTimeout(() => this.set(this.toasts.filter((toast) => toast.id !== id)), SHOWN_MS + text.length * 25);
+    this.set([...this.toasts.slice(-2), { id, text, tone, button }]);
+    window.setTimeout(() => this.set(this.toasts.filter((toast) => toast.id !== id)), (button ? 2 : 1) * SHOWN_MS + text.length * 25);
   };
 
   get = (): Toast[] => this.toasts;
@@ -47,6 +48,11 @@ export const ToastStack: React.FC<{ store: ToastStore; children?: React.ReactNod
         <div key={toast.id} className={`toast-item ${toast.tone}`}>
           <Sparkles size={14} />
           <span>{toast.text}</span>
+          {toast.button && (
+            <button type="button" className="btn is-small" onClick={toast.button.run}>
+              {toast.button.label}
+            </button>
+          )}
         </div>
       ))}
       {children}

@@ -15,7 +15,9 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { WEBSITE } from '../app/address';
 import { FILM, playLight } from '../app/film';
+import { isApp } from '../phone/bridge';
 import { SHORTCUTS } from '../player/shortcutList';
 import { supportsFileSystemAccess } from '../lib/fsHandles';
 import '../styles/guide.css';
@@ -160,16 +162,14 @@ const TOPICS: { title: string; icon: React.ReactNode; points: React.ReactNode[] 
   },
 ];
 
-const ADDRESS = 'https://shalinchaudhary.me/smart-video-player-pro/';
-
 const TellFriends: React.FC = () => {
   const [isCopied, setIsCopied] = useState(false);
   const share = async () => {
     if (typeof navigator.share === 'function') {
-      await navigator.share({ title: 'Smart Video Player Pro', text: 'A free video player for students', url: ADDRESS }).catch(() => {});
+      await navigator.share({ title: 'Smart Video Player Pro', text: 'A free video player for students', url: WEBSITE }).catch(() => {});
       return;
     }
-    await navigator.clipboard.writeText(ADDRESS).then(
+    await navigator.clipboard.writeText(WEBSITE).then(
       () => setIsCopied(true),
       () => {}
     );
@@ -184,7 +184,7 @@ const TellFriends: React.FC = () => {
         <button type="button" className="btn is-yellow" onClick={() => void share()}>
           {isCopied ? 'Link copied' : 'Share the link'}
         </button>
-        <a className="btn" href={`${import.meta.env.BASE_URL}?about`}>
+        <a className="btn" href={`${isApp ? WEBSITE : import.meta.env.BASE_URL}?about`}>
           Front page
         </a>
       </div>
@@ -200,7 +200,8 @@ const letGo = (film: HTMLVideoElement | null) => () => {
 
 /** It is loaded only when somebody presses play. Without internet there is nothing to show. */
 const Film: React.FC<{ onPlay: () => void }> = ({ onPlay }) => {
-  const { BASE_URL } = import.meta.env;
+  // The film is larger than the whole Android app, so it stays on the website
+  const BASE_URL = isApp ? WEBSITE : import.meta.env.BASE_URL;
   const [isThere, setIsThere] = useState(() => navigator.onLine);
   if (!isThere) return null;
   return (
